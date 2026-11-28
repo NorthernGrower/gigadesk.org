@@ -33,7 +33,7 @@ assert(merged[0].reasons.length === 2, "and says so in its own reasons");
 assert(String(merged[0].reasons[1]).includes("3 rules agree"), "the reason line counts the agreement");
 
 // ---- coins only one rule found keep that rule alone
-const solo = mergeCandidates([gated, [{ symbol: "SOL", entry: 20, stop: 19, top_pick: true }], patterns]);
+const solo = mergeCandidates([gated, [{ symbol: "SOL", entry: 20, stop: 19, top_pick: true }]]);
 assert(solo.length === 2, "two coins, two trades");
 assert(solo.every((row) => row.sources.length === 1), "a coin one rule found carries one source");
 const sol = solo.find((row) => row.symbol === "SOL");
