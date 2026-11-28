@@ -41,7 +41,7 @@ function Level({ label, value, tone }) {
   );
 }
 
-export default function BestBuyCard({ row, targetPct = 2, onOpenChart, onAnalyze }) {
+export default function BestBuyCard({ row, targetPct = 2, onOpenChart, onAnalyze, heading = 'Top ranked setup right now' }) {
   if (!row) return null;
   const clears = row.required_move_pct >= targetPct;
 
@@ -51,7 +51,7 @@ export default function BestBuyCard({ row, targetPct = 2, onOpenChart, onAnalyze
       <div className="relative flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-            Top ranked setup right now
+            {heading}
           </p>
           <div className="mt-2 flex items-center gap-3">
             <CoinAvatar symbol={row.symbol} size="lg" />

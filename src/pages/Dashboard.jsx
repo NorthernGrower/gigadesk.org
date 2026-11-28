@@ -442,6 +442,8 @@ export default function Dashboard() {
                 positions={bookPositions}
                 targetPct={dailyTargetPct}
                 allowStored={!btcMode}
+                // the Bitcoin book takes longs only, so its desk shows one pick
+                allowShorts={!btcMode}
                 onOpenChart={(symbol) => navigate(`/coin/${symbol}${btcMode ? '?quote=BTC' : ''}`)}
                 onAnalyze={(symbol) => navigate(`/coin/${symbol}?ai=1${btcMode ? '&quote=BTC' : ''}`)}
               />

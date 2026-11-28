@@ -3105,10 +3105,26 @@ export default async function (req) {
       );
     }
 
+    // the rows a desk displays at the top of its board: the highest scores, and
+    // never one side alone — when the board holds both, the best of the missing
+    // side takes the last place, so the pick card can show a long and a short of
+    // the same tape instead of whichever side happened to score highest
+    const topWithBothSides = (rows, limit = 12) => {
+      const all = Array.isArray(rows) ? rows : [];
+      const list = all.slice(0, limit);
+      if (list.length < 2) return list;
+      const hasLong = list.some((r) => r.side !== "short");
+      const hasShort = list.some((r) => r.side === "short");
+      if (hasLong && hasShort) return list;
+      const wanted = hasLong ? "short" : "long";
+      const other = all.find((r) => (wanted === "short" ? r.side === "short" : r.side !== "short"));
+      if (!other) return list;
+      return [...list.slice(0, limit - 1), other];
+    };
     // the Bitcoin board's own top rows, in the shape the dollar board's are:
-    // a desk showing the Bitcoin book shows these and never a dollar pick
-    // a Bitcoin board's top rows, with the targets its own book trades by
-    const btcTopOf = (board, engine) => ((board && board.rows) || []).slice(0, 12).map((r) => {
+    // a desk showing the Bitcoin book shows these and never a dollar pick.
+    // A Bitcoin book takes longs only, so only its longs are shown.
+    const btcTopOf = (board, engine) => ((board && board.rows) || []).filter((r) => r.side !== "short").slice(0, 12).map((r) => {
       const dist = (engine.marginOn ? 3 : 6) * Math.abs(r.entry - r.stop);
       const target =
         (engine.marginOn || engine.comboOn) && r.entry > 0 && r.stop > 0 && r.entry !== r.stop
@@ -3145,8 +3161,10 @@ export default async function (req) {
       proposed,
       positions,
       // the desk's top picks display the target the bot actually trades:
-      // 6R from entry with the combo stack on, not the scan's raw level
-      top: (board.rows || []).slice(0, 12).map((r) => {
+      // 6R from entry with the combo stack on, not the scan's raw level. The
+      // list carries the best long and the best short of the board, so the
+      // desk's pick card shows both sides of the tape.
+      top: topWithBothSides(board.rows || []).map((r) => {
         const dist = (paperEngine.marginOn ? 3 : 6) * Math.abs(r.entry - r.stop);
         const target =
           (paperEngine.marginOn || paperEngine.comboOn) && r.entry > 0 && r.stop > 0 && r.entry !== r.stop
