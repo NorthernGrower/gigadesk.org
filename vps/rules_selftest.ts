@@ -258,7 +258,8 @@ const picks = [
 ];
 const picked = (options) => pickTopPicks(picks, { blocked: new Set(), openSymbols: new Set(), ...options });
 assert(picked({ count: 2 }).length === 2, "always_take_count caps how many are taken");
-assert(picked({ count: 5 })[0].symbol === "C", "the highest score is taken first");
+assert(picked({ count: 5, allowShorts: true })[0].symbol === "C", "the highest score is taken first");
+assert(picked({ count: 5 })[0].symbol === "B", "a long-only desk takes the best long instead");
 assert(picked({ count: 5, allowShorts: false }).every((row) => row.side !== "short"), "a long-only venue never takes a short pick");
 assert(picked({ count: 5, blocked: new Set(["C"]) }).every((row) => row.symbol !== "C"), "a cooling-down symbol is never taken");
 const chased = [{ symbol: "D", side: "long", score: 99, entry: 12, stop: 11, price: 12, indicators: { ema20: 10, atr: 0.5, rsi: 50 } }];
