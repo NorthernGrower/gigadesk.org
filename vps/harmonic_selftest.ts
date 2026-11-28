@@ -54,7 +54,7 @@ assert(Math.abs(short.target - (short.entry - 2 * (short.stop - short.entry))) <
 // ---- its own settings decide the plan, not V3's
 const three = harmonicPlan({ hit: hit("bullish", [98, 99]), price: 98.5, settings: { target_r: 3 } })!;
 assert(Math.abs(three.target - (three.entry + 3 * (three.entry - three.stop))) < 1e-6, "harmonic_target_r sets the target");
-const twoAtr = harmonicPlan({ hit: hit("bullish", [98, 99]), price: 98.5, settings: { stop_atr: 2 } })!;
+const twoAtr = harmonicPlan({ hit: hit("bullish", [90, 99]), price: 98.5, settings: { stop_atr: 2 } })!;
 assert(Math.abs(twoAtr.risk_pct - 2.03) < 0.01, "harmonic_stop_atr sets the risk it takes");
 
 // ---- plans that make no sense are refused
