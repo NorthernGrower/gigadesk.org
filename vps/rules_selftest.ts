@@ -397,5 +397,6 @@ wired("giveback_pct", /giveback_pct/);
 wired("harmonic_algo", /view\.harmonic_algo !== true/);
 wired("harmonic_target_r", /harmonic_target_r/);
 wired("harmonic_stop_atr", /harmonic_stop_atr/);
+wired("harmonic_confirm", /harmonic_confirm/);
 
 console.log(`\nrules selftest passed: ${checks} checks`);

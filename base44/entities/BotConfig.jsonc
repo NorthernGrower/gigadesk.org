@@ -221,7 +221,12 @@
     "harmonic_target_r": {
       "type": "number",
       "default": 2,
-      "description": "Where the harmonic tool puts its target, in multiples of the risk the pattern takes"
+      "description": "The smallest reward the harmonic tool's target must pay for the risk the pattern takes, in R. The pattern's own target zones are used whenever they pay at least this much"
+    },
+    "harmonic_confirm": {
+      "type": "boolean",
+      "default": true,
+      "description": "Wait for the pattern's zone to be confirmed before buying it: the last closed bar has to turn the pattern's way. Off, the tool enters as soon as price reaches the reversal zone, which is how most harmonic traders get caught buying into a move that is still going"
     },
     "harmonic_stop_atr": {
       "type": "number",

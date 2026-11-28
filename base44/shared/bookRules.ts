@@ -39,6 +39,7 @@ export const BOOK_RULE_KEYS = [
   "harmonic_algo",
   "harmonic_target_r",
   "harmonic_stop_atr",
+  "harmonic_confirm",
   // all books: Bitcoin's share of the board, as a score weight on alt entries
   "dominance",
   "always_take_top",
@@ -85,6 +86,8 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   harmonic_algo: false,
   harmonic_target_r: 2,
   harmonic_stop_atr: 1.5,
+  // a pattern is bought only after the last closed bar has turned its way
+  harmonic_confirm: true,
   // Bitcoin dominance as a score weight on alt entries: on, because the desk
   // otherwise trades the same setup in either tape
   dominance: true,

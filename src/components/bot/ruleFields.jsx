@@ -409,7 +409,7 @@ export function harmonicAlgoFields(form, setNum, setV) {
       />
       {form.harmonic_algo ? (
         <>
-          <Field label="Target (R)" hint="Where the pattern's own target sits, in multiples of the risk it takes. Break-even, trailing, the scale-out and the profit lock still run on it.">
+          <Field label="Target (R)" hint="The smallest reward a target must pay for the risk it takes. The pattern's own target zones — 62–79% and 127–162% of its XA leg, projected from the reversal point — are used whenever they pay at least this much.">
             <Select value={String(form.harmonic_target_r ?? 2)} onValueChange={(v) => setV('harmonic_target_r')(Number(v))}>
               <SelectTrigger>
                 <SelectValue />
@@ -443,6 +443,12 @@ export function harmonicAlgoFields(form, setNum, setV) {
               </SelectContent>
             </Select>
           </Field>
+          <Toggle
+            label="Wait for confirmation"
+            hint="Trade the pattern only once the last closed bar has turned its way — price reaching the reversal zone is not the entry on its own. Off, the tool buys the moment price is in the zone."
+            checked={form.harmonic_confirm !== false}
+            onChange={setV('harmonic_confirm')}
+          />
         </>
       ) : null}
     </>

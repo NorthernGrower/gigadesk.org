@@ -62,6 +62,7 @@ export const LIVE_DEFAULTS = {
   harmonic_algo: false,
   harmonic_target_r: 2,
   harmonic_stop_atr: 1.5,
+  harmonic_confirm: true,
   pyramid: false,
   pyramid_trigger_pct: 1.5,
 };

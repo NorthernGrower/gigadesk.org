@@ -84,6 +84,16 @@ export type HarmonicHit = {
   // the ATR the pattern was read with, so a caller can measure its own stop
   // and target in the same units the zone was found in
   atr: number;
+  // the pattern's own legs, so a caller can project its target zones and place
+  // its stop: the impulse XA, the retracement AB and the final leg CD, all in
+  // price units. Duddella's target zones are XA projections measured from D.
+  xa: number;
+  ab: number;
+  cd: number;
+  // whether the last closed bar turned in the pattern's direction — the
+  // "confirmation of reversal price action" the pattern article asks for before
+  // a zone is treated as an entry rather than a falling knife
+  confirmed: boolean;
 };
 
 const num = (value: any, fallback = 0) => {
@@ -197,6 +207,12 @@ export function detectHarmonic({ candles, atr }: { candles: any[]; atr: number }
   if (pivots.length < 5) return null;
   const newest = pivots.length - 1;
   const oldest = Math.max(0, newest - HARMONIC.maxPivots);
+  // the last closed bar's own direction, which is what "confirmed" reports: a
+  // pattern is only an entry once the bar at the zone has turned its way
+  const lastBar = bars[bars.length - 1];
+  const lastUp = num(lastBar.c) > num(lastBar.o);
+  const confirmedFor = (direction: HarmonicHit["direction"]) =>
+    direction === "bullish" ? lastUp : !lastUp;
 
   let best: HarmonicHit | null = null;
   const consider = (hit: HarmonicHit) => {
@@ -234,14 +250,21 @@ export function detectHarmonic({ candles, atr }: { candles: any[]; atr: number }
       if (!prz) continue;
       const distance = distanceTo(price, prz);
       if (distance > reach) continue;
+      const zoneMid = (prz[0] + prz[1]) / 2;
       consider({
         name: pattern.name,
         direction,
-        d: (prz[0] + prz[1]) / 2,
+        d: zoneMid,
         prz,
         atr_distance: distance / lastAtr,
         bar_time: num(bars[C.index] && bars[C.index].t),
         atr: lastAtr,
+        xa,
+        ab,
+        // the final leg, from the last corrective pivot to the completion point:
+        // its own length is what an AB=CD confluence compares against AB
+        cd: Math.abs(zoneMid - C.price),
+        confirmed: confirmedFor(direction),
       });
     }
   }
@@ -280,6 +303,11 @@ export function detectHarmonic({ candles, atr }: { candles: any[]; atr: number }
       atr_distance: distance / lastAtr,
       bar_time: num(bars[end.index] && bars[end.index].t),
       atr: lastAtr,
+      // the first drive is the impulse the later two extend
+      xa: d1,
+      ab: d2,
+      cd: d3,
+      confirmed: confirmedFor(direction),
     });
   }
 

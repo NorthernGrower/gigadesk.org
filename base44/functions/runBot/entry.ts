@@ -2012,6 +2012,7 @@ export default async function (req) {
       const harmonicSettings = (view) => ({
         target_r: Number(view.harmonic_target_r) || HARMONIC_ALGO.target_r,
         stop_atr: Number(view.harmonic_stop_atr) || HARMONIC_ALGO.stop_atr,
+        require_confirmation: view.harmonic_confirm !== false,
       });
       const harmonicCandidates = (rows, view, hits, blocked, btc = false) => {
         if (view.harmonic_algo !== true) return [];
