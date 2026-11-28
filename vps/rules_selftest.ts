@@ -183,7 +183,8 @@ assert(sizeSlots(4) === 248.75, "four slots spend a quarter of the free balance 
 
 const sizeBudget = (budget) =>
   liveEntrySize({ row: { entry: 100, stop: 97.5 }, balance: 1000, budget, slots: 1, riskPct: 4 });
-assert(sizeBudget(100) === 99.5, "the live budget caps the order, not just the balance");
+assert(sizeBudget(100) === 100, "the live budget caps the order, not just the balance");
+assert(sizeBudget(200) === 200, "and a bigger budget lets it grow again");
 assert(liveEntrySize({ row: { entry: 100, stop: 100 }, balance: 1000, budget: 1000, slots: 1, riskPct: 4 }) === 0, "a setup with no stop distance is never sized");
 
 // ------------------------------------------------------------- exits and risk
