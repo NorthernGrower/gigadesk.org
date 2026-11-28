@@ -1,7 +1,8 @@
 // Self-test for the bot rules panel: every setting the rules pages save is
 // driven through the function that applies it, so a setting that stops reaching
-// the engine fails here instead of quietly doing nothing.
-//   deno run vps/rules_selftest.ts
+// the engine fails here instead of quietly doing nothing. The rules the cycle
+// applies inline are checked for being read at all, by reading its source.
+//   deno run --allow-read vps/rules_selftest.ts
 // Pure functions, synthetic inputs, non-zero exit on the first failed assertion.
 
 import { analyzeCoin, gradeFor, verdictFor } from "../base44/shared/strategy.ts";
@@ -327,5 +328,34 @@ const snap = rulesSnapshot({ desk: "live", book: "BTC", view: { score_bar: 70, p
 assert(snap.desk === "live" && snap.book === "BTC", "the rules snapshot names the desk and the book");
 assert(snap.pyramid === true && snap.harmonics === true, "the rules snapshot copies the switches the trade opened under");
 assert(snap.btc_above_200d === true, "the rules snapshot copies the market the entry was judged in");
+
+// ------------------------------------------------- wiring of the inline rules
+// A few rules are applied inside the bot cycle itself rather than in a shared
+// function: what is checked here is that the cycle still reads them, which is
+// the failure this test exists for — a switch that saves fine and is never
+// read. Behaviour of those is verified by reading the cycle, not here.
+//   deno run --allow-read vps/rules_selftest.ts
+const cycle = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts", import.meta.url));
+const wired = (setting: string, pattern: RegExp) =>
+  assert(pattern.test(cycle), `${setting} is read by the bot cycle`);
+
+wired("trailing_stop", /trailing_stop !== false/);
+wired("trailing_trigger_pct", /trailing_trigger_pct/);
+wired("trailing_distance_pct", /trailing_distance_pct/);
+wired("pyramid", /pyramidOn = deskCfg\.pyramid === true/);
+wired("pyramid_trigger_pct", /deskCfg\.pyramid_trigger_pct/);
+wired("cooldown_minutes", /cooldown_minutes/);
+wired("sentiment_watch", /sentiment_watch/);
+wired("v3_exit", /v3_exit !== true/);
+wired("v3_profile", /v3_profile/);
+wired("margin_leverage", /margin_leverage/);
+wired("btc_use_pct", /btc_use_pct/);
+wired("btc_cap_btc", /btc_cap_btc/);
+wired("live_cap_usd", /live_cap_usd/);
+wired("default_stop_pct", /default_stop_pct/);
+wired("max_trade_loss_pct", /max_trade_loss_pct/);
+wired("profit_lock", /profit_lock !== false/);
+wired("lock_arm_pct", /lock_arm_pct/);
+wired("giveback_pct", /giveback_pct/);
 
 console.log(`\nrules selftest passed: ${checks} checks`);
