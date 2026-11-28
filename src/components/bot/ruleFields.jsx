@@ -372,7 +372,7 @@ export function pyramidFields(form, setNum, setV) {
         onChange={setV('pyramid')}
       />
       {form.pyramid ? (
-        <Field label="Add trigger %" hint="The gain a trade must hold before the bot adds to it.">
+        <Field label="Add trigger %" hint="The gain a trade must hold before the bot adds to it. Keep it below this book's target: a trade that reaches its target closes before an add can fire, and the position needs at least $10 of opening size for the legs to be worth placing.">
           <Select value={String(form.pyramid_trigger_pct ?? 1.5)} onValueChange={(v) => setV('pyramid_trigger_pct')(Number(v))}>
             <SelectTrigger>
               <SelectValue />

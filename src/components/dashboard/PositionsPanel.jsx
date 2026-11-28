@@ -76,6 +76,14 @@ export default function PositionsPanel({
                             BTC pair
                           </span>
                         ) : null}
+                        {Number(p.adds) > 0 ? (
+                          <span
+                            className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] uppercase text-primary"
+                            title="Pyramiding: the bot added to this winner — half the opening size per leg, two legs at most"
+                          >
+                            +{Number(p.adds)} leg{Number(p.adds) > 1 ? 's' : ''}
+                          </span>
+                        ) : null}
                       </div>
                       <p className="num mt-0.5 text-[11px] text-muted-foreground">
                         {fmtPrice(p.entry_price)} → {fmtPrice(p.current_price)} · {fmtUsd(p.size_usd)}

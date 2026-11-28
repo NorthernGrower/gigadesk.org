@@ -396,6 +396,13 @@ export default async function (req) {
           .filter((t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "USD")
           .reduce((a, t) => a + (Number(t.size_usd) || 0), 0)
       : Infinity;
+    // the live Bitcoin book's deployed size in dollars, and its hard ceiling in
+    // dollars at this cycle's rate: an add is held to the same ceiling an entry
+    // is, so pyramiding can never push that book past the cap its rules set
+    const btcLiveDeployedUsd = openTrades
+      .filter((t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "BTC")
+      .reduce((a, t) => a + (Number(t.size_usd) || 0), 0);
+    const btcLiveCapUsd = btcCapBtc > 0 && btcUsdNow > 0 ? btcCapBtc * btcUsdNow : 0;
     let cash = Number(config.cash_balance) || 0;
     // the paper Bitcoin book's own bankroll: sized, spent and re-anchored
     // against itself, so the two currencies can never fund one another. It is
@@ -924,38 +931,65 @@ export default async function (req) {
         // manages exactly like the opening leg.
         const addsSoFar = Number(t.adds) || 0;
         const pyramidOn = deskCfg.pyramid === true;
-        // a BTC-quoted position is never added to: the leg is sized and paid
-        // from the desk's dollar quote, which this position never spends, so
-        // an add would size against money it cannot use
+        // pyramiding pays from the book's own money: a dollar book spends its
+        // dollar cash, a Bitcoin book its bitcoin. A BTC-quoted position names
+        // its entry, stop and target in BTC, so its leg is converted at this
+        // cycle's rate — every book adds to the pairs it actually trades.
+        const addQuote = posQuote;
+        const addRate = addQuote === "BTC" ? btcUsdNow : 1;
         if (
-          pyramidOn && t.quote_asset !== "BTC" && t.manual !== true && !t.scaled && addsSoFar < 2 &&
+          pyramidOn && addRate > 0 && t.manual !== true && !t.scaled && addsSoFar < 2 &&
           // an imported holding is not the bot's entry: it adds to its own trade only
           !(t.imported === true || t.pattern === "long/imported")
         ) {
-          const trigger =
-            Number(isRealPos ? lrVal("pyramid_trigger_pct", 1.5) : (config.pyramid_trigger_pct ?? 1.5)) || 1.5;
+          // this book's own trigger, so a Bitcoin book and a dollar book each
+          // keep the setting saved on their own panel
+          const trigger = Number(deskCfg.pyramid_trigger_pct ?? 1.5) || 1.5;
           const origSize = (Number(t.size_usd) || 0) / (1 + 0.5 * addsSoFar);
           const addSize = round(origSize * 0.5, 2);
-          if (gainPct >= trigger && origSize >= 10 && addSize >= 5) {
+          // the leg in the money the book spends: dollars, or BTC on a Bitcoin
+          // book. This is also what its pair's order is placed in.
+          const addSpend = round(addSize / addRate, 8);
+          // what the book has left to pay for it, and what its ceiling leaves
+          // room for: a paper add never overdraws its own cash, and a live leg
+          // never pushes the Bitcoin book past the cap its rules set. The live
+          // desk spends the exchange's money, so the paper cash is never its
+          // funding gate — its own checks are above.
+          const bookCash = isRealPos ? Infinity : (addQuote === "BTC" ? btcCash : cash);
+          const capLeft =
+            isRealPos && addQuote === "BTC" && btcLiveCapUsd > 0
+              ? btcLiveCapUsd - btcLiveDeployedUsd
+              : Infinity;
+          if (
+            gainPct >= trigger && origSize >= 10 && addSize >= 5 &&
+            bookCash >= addSize && capLeft >= addSize
+          ) {
             let ok = true;
             let fill = price;
             if (isRealPos) {
               ok = false;
-              if (
-                live.conn != null && liveVerified && !isBackedOff(connRow) &&
-                quoteLeft >= addSize * 1.01 && liveBudget >= addSize
-              ) {
+              // a dollar leg is funded from the account's quote cash; a Bitcoin
+              // leg is funded from the account's bitcoin, which the venue itself
+              // checks when it takes the order
+              const funded =
+                addQuote === "BTC" || (quoteLeft >= addSize * 1.01 && liveBudget >= addSize);
+              if (live.conn != null && liveVerified && !isBackedOff(connRow) && funded) {
                 const add = await placeMarketOrder(live.conn, {
                   symbol: t.symbol,
                   side: side === "short" ? "sell" : "buy",
-                  usd: addSize,
-                  price,
+                  // a Bitcoin market is bought with bitcoin: the venue is given
+                  // the leg in BTC, while the desk keeps counting in dollars
+                  ...(addQuote === "BTC"
+                    ? { usd: addSpend, quantity: round(addSpend / price, 8), price, quote: "BTC" }
+                    : { usd: addSize, price }),
                   ...(side === "short" ? { margin: true, leverage: deskEng.leverage } : {}),
                 });
                 if (add.ok) {
                   fill = add.avg_price || price;
-                  liveBudget -= addSize;
-                  quoteLeft -= addSize * 1.005;
+                  if (addQuote !== "BTC") {
+                    liveBudget -= addSize;
+                    quoteLeft -= addSize * 1.005;
+                  }
                   ok = true;
                 } else {
                   console.log("pyramid order refused for " + t.symbol + ": " + (add.message || "unknown"));
@@ -963,11 +997,13 @@ export default async function (req) {
               } else {
                 console.log("pyramid skipped for " + t.symbol + ": live desk not ready or over budget");
               }
+            } else if (addQuote === "BTC") {
+              btcCash -= addSize;
             } else {
               cash -= addSize;
             }
             if (ok) {
-              const addQty = round(addSize / fill, 8);
+              const addQty = round(addSpend / fill, 8);
               const newQty = round((Number(t.quantity) || 0) + addQty, 8);
               const newEntry = round(
                 ((entry * (Number(t.quantity) || 0)) + fill * addQty) / newQty,
@@ -985,7 +1021,9 @@ export default async function (req) {
               await base44.entities.Alert.create({
                 symbol: t.symbol,
                 title: `${t.symbol} pyramided`,
-                message: `Add ${t.adds} of 2: ${round(addSize, 2)} USD joined at ${round(fill, 8)} — the position now runs ${round(t.size_usd, 2)} USD with its entry at ${round(newEntry, 8)}.`,
+                message: `Add ${t.adds} of 2: ${
+                  addQuote === "BTC" ? `${round(addSpend, 8)} BTC` : `${round(addSize, 2)} USD`
+                } joined at ${round(fill, 8)} — the position now runs ${round(t.size_usd, 2)} USD with its entry at ${round(newEntry, 8)}.`,
                 mode: isRealPos ? "live" : "paper",
                 kind: "bot_open",
                 severity: "info",
@@ -1024,6 +1062,9 @@ export default async function (req) {
           pnl_pct: size ? round((unreal / size) * 100) : 0,
           progress_pct: goal ? round(Math.max(0, Math.min(100, (travelled / goal) * 100))) : 0,
           quote_asset: posQuote,
+          // how many add legs joined the opening position, so the desk shows
+          // what pyramiding has done instead of leaving it invisible
+          adds: Number(t.adds) || 0,
         });
       }
     }
