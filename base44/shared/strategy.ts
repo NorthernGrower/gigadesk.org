@@ -662,7 +662,20 @@ export function analyzeCoin(coin, candles, ctx = {}) {
   const side = longRead.score >= shortRead.score ? "long" : "short";
   const chosen = side === "long" ? longRead : shortRead;
   const levels = side === "long" ? longLevels : shortLevels;
-  const score = chosen.score;
+  // the pattern guide's rule: a chart pattern is not activated until its
+  // breakout, so only a confirmed one is allowed to move the score, and only the
+  // way its own measured move points. An unconfirmed shape is information — the
+  // panel shows it — never a signal.
+  const patternSide = chart.confirmed && chart.bias !== "neutral" ? (chart.bias === "bullish" ? 1 : -1) : 0;
+  const patternAdj = patternSide === 0 ? 0 : patternSide === (side === "long" ? 1 : -1) ? 4 : -4;
+  const score = clamp(Math.round(chosen.score + patternAdj), 0, 100);
+  if (patternAdj) {
+    chosen.reasons.unshift(
+      `${chart.name} breakout ${patternAdj > 0 ? "supports" : "argues against"} the ${side}${
+        chart.target ? `, measured-move target ${r2(chart.target, 6)}` : ""
+      }`,
+    );
+  }
   const roomPct = side === "long" ? roomUpPct : roomDownPct;
 
   const trendAligned = side === "long" ? structure === "up" || htfTrend === "up" : structure === "down" || htfTrend === "down";
@@ -719,6 +732,12 @@ export function analyzeCoin(coin, candles, ctx = {}) {
     chart_pattern: chart.name,
     chart_pattern_bias: chart.bias,
     chart_pattern_quality: chart.quality,
+    // the line the pattern has to clear, the target its own height projects, and
+    // whether the guide's breakout filter has been cleared — the pattern only
+    // counts once it has
+    chart_pattern_breakout: chart.breakout == null ? null : r2(chart.breakout, 6),
+    chart_pattern_target: chart.target == null ? null : r2(chart.target, 6),
+    chart_pattern_confirmed: chart.confirmed === true,
     rsi_divergence: div.kind,
     fib_phase: chosen.fib && chosen.fib.phase !== "none" ? chosen.fib.phase : null,
     elliott: chosen.elliott && chosen.elliott.scenario ? chosen.elliott.scenario : null,

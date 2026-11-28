@@ -166,6 +166,24 @@ export default function IndicatorGrid({ snapshot }) {
           tone={i.rsi_divergence === 'bullish' ? 'up' : i.rsi_divergence === 'bearish' ? 'down' : 'flat'}
         />
         <Cell label="Last candle" value={i.pattern || 'none'} hint={`Room to level ${fmtPct(snapshot.room_pct, 1)}`} />
+        <Cell
+          label="Chart pattern"
+          value={snapshot.chart_pattern && snapshot.chart_pattern !== 'none' ? snapshot.chart_pattern : 'None'}
+          hint={
+            snapshot.chart_pattern && snapshot.chart_pattern !== 'none'
+              ? `${snapshot.chart_pattern_confirmed ? 'Broken out' : `Waits for ${snapshot.chart_pattern_breakout ? fmtPrice(snapshot.chart_pattern_breakout) : 'its breakout'}`}${
+                  snapshot.chart_pattern_target ? ` · target ${fmtPrice(snapshot.chart_pattern_target)}` : ''
+                }`
+              : 'No measured move'
+          }
+          tone={
+            snapshot.chart_pattern_bias === 'bullish'
+              ? 'up'
+              : snapshot.chart_pattern_bias === 'bearish'
+                ? 'down'
+                : 'flat'
+          }
+        />
       </div>
 
       <ScoreBreakdown

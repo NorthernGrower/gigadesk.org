@@ -157,6 +157,11 @@ export function entryContext({ row, btcChange24h = null, medianChange24h = null,
     ema50_slope: num(ind.ema50_slope),
     structure: txt(ind.structure),
     htf_trend: txt(ind.htf_trend),
+    // the classic chart pattern the setup carried: its name, the line it had to
+    // break, the target its own height projected and whether it had broken out
+    chart_pattern: txt(r.chart_pattern),
+    chart_pattern_confirmed: r.chart_pattern_confirmed === true,
+    chart_pattern_target: num(r.chart_pattern_target),
     trend: txt(ind.trend),
     pattern: txt(ind.pattern),
     rsi_divergence: txt(ind.rsi_divergence),
