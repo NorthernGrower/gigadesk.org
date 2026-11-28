@@ -137,8 +137,9 @@ const marginRules = entryRulesFor({ score_bar: 70, margin_engine: true }, "paper
 assert(marginRules.margin === true && marginRules.target_r === 3, "margin_engine targets 3R");
 assert(MARGIN_UNIVERSE.has("ETH") && !MARGIN_UNIVERSE.has("PEPE"), "the margin universe is the majors + AVAX");
 assert(gateReason({ ...longRow(), symbol: "PEPE" }, "paper", marginRules) === "margin engine trades the majors + AVAX only", "margin_engine refuses a coin outside its universe");
-assert(gateReason({ ...longRow(), body_ratio: 0.55 }, "paper", marginRules)?.includes("lacks conviction"), "margin_engine demands a 50% body, not 60%");
-assert(gateReason({ ...longRow(), body_ratio: 0.55 }, "paper", entryRulesFor({ score_bar: 70 }, "paper")) === null, "the same candle is enough without margin");
+assert(gateReason({ ...longRow(), body_ratio: 0.45 }, "paper", marginRules)?.includes("body under 50%"), "margin_engine demands a 50% body");
+assert(gateReason({ ...longRow(), body_ratio: 0.55 }, "paper", marginRules) === null, "a 55% body clears the margin engine");
+assert(gateReason({ ...longRow(), body_ratio: 0.55 }, "paper", entryRulesFor({ score_bar: 70 }, "paper"))?.includes("body under 60%"), "the same candle is under the standard engine's 60%");
 
 // ------------------------------------------------------------------ shorts
 
