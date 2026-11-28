@@ -7,6 +7,20 @@ import CloseAllButton from '@/components/dashboard/CloseAllButton';
 import { EmptyState } from '@/components/common/States';
 import { fmtPct, fmtPrice, fmtUsd } from '@/lib/format';
 
+// What a position is aiming at, as its row prints it. A V3 position has no fixed
+// target — it exits on its own 2xATR stop or at its 30-bar horizon — so it shows
+// that plan rather than an empty target, which read as a broken figure.
+function exitLine(p) {
+  const target = Number(p.target_price);
+  if (target > 0) return `target ${fmtPrice(target)}`;
+  if (p.v3) {
+    const bars = Number(p.v3_horizon_bars) || 30;
+    const day = Number(p.v3_days_held);
+    return `V3 exit · ${bars} bars${Number.isFinite(day) ? ` · day ${day}` : ''}`;
+  }
+  return 'target —';
+}
+
 export default function PositionsPanel({
   positions = [],
   onClose,
@@ -122,8 +136,17 @@ export default function PositionsPanel({
                       style={{ width: `${Math.max(0, Math.min(100, p.progress_pct || 0))}%` }}
                     />
                   </div>
-                  <span className="num text-[10px] text-muted-foreground">
-                    stop {fmtPrice(p.stop_price)} · target {fmtPrice(p.target_price)}
+                  <span
+                    className="num text-[10px] text-muted-foreground"
+                    title={
+                      Number(p.target_price) > 0
+                        ? undefined
+                        : p.v3
+                          ? 'V3 exits on its own plan: the 2xATR stop, or the 30-bar horizon — it takes no fixed target'
+                          : 'This position has no fixed target'
+                    }
+                  >
+                    stop {fmtPrice(p.stop_price)} · {exitLine(p)}
                     {p.quote_asset === 'BTC' ? ' (BTC)' : ''}
                   </span>
                 </div>
