@@ -213,6 +213,21 @@
       "default": false,
       "description": "Runs the measured exit on this desk's own entries: the exit study replayed V3's entries under 21 exit rules, and holding to the horizon with the 2xATR stop earned +7.18%, +7.76% and +1.62% per trade out of sample (net of the per-pair cost model) against the current fixed target's +1.35%, +2.40% and -0.48% — the fixed target was the single largest drag. A trade opened with this on is booked with that exit instead: a 2xATR stop from the entry bar, no target, and a 30-bar horizon, so the bot holds through a normal pullback rather than stopping out of a move that is still going. The target, break-even, scale-out, trailing and sentiment exits are then skipped for it, exactly as V3's own exits are. Off by default; the live desk keeps its own switch in live_rules.v3_exit"
     },
+    "harmonic_algo": {
+      "type": "boolean",
+      "default": false,
+      "description": "The harmonic pattern tool, a strategy of its own: a Gartley, Bat, Butterfly, Crab, Cypher, Shark, 5-0 or Three Drives that completes at the price is traded at its reversal zone, with the tool's own stop beyond it and its own target in R. It runs beside V3 and never through it — neither tool needs the other's switch — and the desk's ordinary exits (target, break-even, trailing, scale-out, profit lock, per-trade loss cap) manage the trade once it is open"
+    },
+    "harmonic_target_r": {
+      "type": "number",
+      "default": 2,
+      "description": "Where the harmonic tool puts its target, in multiples of the risk the pattern takes"
+    },
+    "harmonic_stop_atr": {
+      "type": "number",
+      "default": 1.5,
+      "description": "How far beyond the entry the harmonic tool's stop sits, in daily ATRs. The pattern's own invalidation is used whenever it is nearer"
+    },
     "always_take_top": {
       "type": "boolean",
       "default": false,

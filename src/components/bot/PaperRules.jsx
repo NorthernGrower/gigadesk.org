@@ -8,7 +8,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { pageItems, roundTo } from '@/lib/market';
 import { fmtUsd } from '@/lib/format';
 import { bookRuleKeys, bookRuleSet } from '@/lib/bookRules';
-import { Field, ScoreBarField, Toggle, WarningsBox, deskRuleWarnings, riskFields, scanEngineFields, pyramidFields, BtcBalanceNote } from '@/components/bot/ruleFields';
+import { Field, ScoreBarField, Toggle, WarningsBox, deskRuleWarnings, riskFields, scanEngineFields, pyramidFields, harmonicAlgoFields, BtcBalanceNote } from '@/components/bot/ruleFields';
 // The margin engine is live-desk only — the paper panel never shows or saves it.
 
 // Each desk has a paper rules panel for each book. The books share the engine
@@ -45,6 +45,9 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
       max_trade_loss_pct: view.max_trade_loss_pct ?? 20,
       pyramid: view.pyramid === true,
       pyramid_trigger_pct: view.pyramid_trigger_pct ?? 1.5,
+      harmonic_algo: view.harmonic_algo === true,
+      harmonic_target_r: view.harmonic_target_r ?? 2,
+      harmonic_stop_atr: view.harmonic_stop_atr ?? 1.5,
       v3_algo: view.v3_algo === true,
       always_take_top: view.always_take_top === true,
       always_take_count: view.always_take_count ?? 5,
@@ -95,6 +98,9 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
     max_trade_loss_pct: roundTo(paper.max_trade_loss_pct, 1),
     pyramid: paper.pyramid === true,
     pyramid_trigger_pct: roundTo(Number(paper.pyramid_trigger_pct) || 1.5, 2),
+    harmonic_algo: paper.harmonic_algo === true,
+    harmonic_target_r: roundTo(Number(paper.harmonic_target_r) || 2, 2),
+    harmonic_stop_atr: roundTo(Number(paper.harmonic_stop_atr) || 1.5, 2),
     v3_algo: paper.v3_algo === true,
     always_take_top: paper.always_take_top === true,
     always_take_count: Math.max(1, Math.min(10, Math.round(Number(paper.always_take_count) || 5))),
@@ -252,6 +258,7 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
       {riskFields(paper, setPaperNum, setPaperV)}
 
       {pyramidFields(paper, setPaperNum, setPaperV)}
+      {harmonicAlgoFields(paper, setPaperNum, setPaperV)}
 
       <Toggle
         label="Short trades"

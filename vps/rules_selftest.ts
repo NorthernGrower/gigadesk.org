@@ -394,5 +394,8 @@ wired("max_trade_loss_pct", /max_trade_loss_pct/);
 wired("profit_lock", /profit_lock !== false/);
 wired("lock_arm_pct", /lock_arm_pct/);
 wired("giveback_pct", /giveback_pct/);
+wired("harmonic_algo", /view\.harmonic_algo !== true/);
+wired("harmonic_target_r", /harmonic_target_r/);
+wired("harmonic_stop_atr", /harmonic_stop_atr/);
 
 console.log(`\nrules selftest passed: ${checks} checks`);

@@ -34,6 +34,11 @@ export const BOOK_RULE_KEYS = [
   "v3_exit",
   // V3 only: a harmonic pattern at the price moves the setup's score by 5
   "harmonics",
+  // the harmonic pattern tool, a strategy of its own: a pattern at its reversal
+  // zone is an entry, with the tool's own stop and target. Independent of V3
+  "harmonic_algo",
+  "harmonic_target_r",
+  "harmonic_stop_atr",
   // all books: Bitcoin's share of the board, as a score weight on alt entries
   "dominance",
   "always_take_top",
@@ -75,6 +80,11 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   v3_exit: false,
   // harmonic patterns as a score nudge for V3, off until the desk asks for it
   harmonics: false,
+  // the harmonic pattern tool: its own entries, stop and target, its own trades.
+  // Off by default, and it never needs V3 on
+  harmonic_algo: false,
+  harmonic_target_r: 2,
+  harmonic_stop_atr: 1.5,
   // Bitcoin dominance as a score weight on alt entries: on, because the desk
   // otherwise trades the same setup in either tape
   dominance: true,

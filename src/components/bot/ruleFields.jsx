@@ -394,6 +394,61 @@ export function pyramidFields(form, setNum, setV) {
   );
 }
 
+// The harmonic pattern tool: a strategy of its own, never a V3 accessory. A
+// pattern that completes at the price is an entry — the tool sets the stop just
+// beyond the reversal zone and the target in R — and the desk's ordinary exits
+// run the trade once it is open. Neither it nor V3 gates the other.
+export function harmonicAlgoFields(form, setNum, setV) {
+  return (
+    <>
+      <Toggle
+        label="Harmonic patterns"
+        hint="A Gartley, Bat, Butterfly, Crab, Cypher, Shark, 5-0 or Three Drives completing at the price is traded on its own: entry at the reversal zone, stop beyond it, target in R. It runs beside V3, never through it, and needs no V3 switch."
+        checked={form.harmonic_algo === true}
+        onChange={setV('harmonic_algo')}
+      />
+      {form.harmonic_algo ? (
+        <>
+          <Field label="Target (R)" hint="Where the pattern's own target sits, in multiples of the risk it takes. Break-even, trailing, the scale-out and the profit lock still run on it.">
+            <Select value={String(form.harmonic_target_r ?? 2)} onValueChange={(v) => setV('harmonic_target_r')(Number(v))}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Array.from(new Set([1, 1.5, 2, 2.5, 3, 4, Number(form.harmonic_target_r) ?? 2]))
+                  .filter((n) => Number.isFinite(n) && n > 0)
+                  .sort((a, b) => a - b)
+                  .map((r) => (
+                    <SelectItem key={r} value={String(r)}>
+                      {r}R
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="Stop (ATR)" hint="How far the stop sits beyond the entry, in daily ATRs. The pattern's own invalidation is used whenever it is nearer.">
+            <Select value={String(form.harmonic_stop_atr ?? 1.5)} onValueChange={(v) => setV('harmonic_stop_atr')(Number(v))}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Array.from(new Set([1, 1.25, 1.5, 2, 2.5, 3, Number(form.harmonic_stop_atr) ?? 1.5]))
+                  .filter((n) => Number.isFinite(n) && n > 0)
+                  .sort((a, b) => a - b)
+                  .map((n) => (
+                    <SelectItem key={n} value={String(n)}>
+                      {n} ATR
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 // The margin engine is a live-desk feature only: leveraged Kraken shorts have
 // no place on the paper desk's rules panel.
 export function marginFields(form, setNum, setV) {

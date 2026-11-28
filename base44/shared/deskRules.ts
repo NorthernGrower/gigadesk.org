@@ -57,6 +57,11 @@ export const LIVE_DEFAULTS = {
   profit_lock: true,
   lock_arm_pct: 2,
   giveback_pct: 50,
+  // the harmonic pattern tool, a strategy of its own: a pattern at its reversal
+  // zone is an entry, with the tool's own stop and target. Independent of V3
+  harmonic_algo: false,
+  harmonic_target_r: 2,
+  harmonic_stop_atr: 1.5,
   pyramid: false,
   pyramid_trigger_pct: 1.5,
 };

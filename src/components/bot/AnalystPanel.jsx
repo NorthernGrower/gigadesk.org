@@ -19,7 +19,7 @@ const VERDICT = {
   too_few: { label: 'too few trades to judge', tone: 'text-muted-foreground' },
 };
 
-const SOURCE_LABEL = { v3: 'V3', gated: 'Gated', top_pick: 'Top picks' };
+const SOURCE_LABEL = { v3: 'V3', harmonic: 'Harmonic', gated: 'Gated', top_pick: 'Top picks' };
 
 const Label = ({ children }) => (
   <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">{children}</p>

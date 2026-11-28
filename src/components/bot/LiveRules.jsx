@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/components/ui/use-toast';
 import { roundTo } from '@/lib/market';
 import { bookRuleKeys, bookRuleSet } from '@/lib/bookRules';
-import { Field, ScoreBarField, Toggle, WarningsBox, deskRuleWarnings, riskFields, scanEngineFields, marginFields, pyramidFields, BtcBalanceNote } from '@/components/bot/ruleFields';
+import { Field, ScoreBarField, Toggle, WarningsBox, deskRuleWarnings, riskFields, scanEngineFields, marginFields, pyramidFields, harmonicAlgoFields, BtcBalanceNote } from '@/components/bot/ruleFields';
 
 const EXCHANGE_LABELS = {
   binance_us: 'Binance US',
@@ -59,6 +59,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       max_trade_loss_pct: lr.max_trade_loss_pct ?? 20,
       pyramid: lr.pyramid === true,
       pyramid_trigger_pct: lr.pyramid_trigger_pct ?? 1.5,
+      harmonic_algo: lr.harmonic_algo === true,
+      harmonic_target_r: lr.harmonic_target_r ?? 2,
+      harmonic_stop_atr: lr.harmonic_stop_atr ?? 1.5,
       v3_algo: lr.v3_algo === true,
       always_take_top: lr.always_take_top === true,
       always_take_count: lr.always_take_count ?? 5,
@@ -131,6 +134,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
         max_trade_loss_pct: roundTo(live.max_trade_loss_pct, 1),
         pyramid: live.pyramid === true,
         pyramid_trigger_pct: roundTo(Number(live.pyramid_trigger_pct) || 1.5, 2),
+        harmonic_algo: live.harmonic_algo === true,
+        harmonic_target_r: roundTo(Number(live.harmonic_target_r) || 2, 2),
+        harmonic_stop_atr: roundTo(Number(live.harmonic_stop_atr) || 1.5, 2),
         v3_algo: live.v3_algo === true,
         always_take_top: live.always_take_top === true,
         always_take_count: Math.max(1, Math.min(10, Math.round(Number(live.always_take_count) || 5))),
@@ -267,6 +273,7 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       {riskFields(live, setLiveNum, setLiveV)}
 
       {pyramidFields(live, setLiveNum, setLiveV)}
+      {harmonicAlgoFields(live, setLiveNum, setLiveV)}
 
       {/* the profit lock: the one exit that runs on the schedule, so a live
           position keeps locking in profit while the app is closed */}

@@ -37,12 +37,12 @@ export const EXPECTATIONS: Record<string, { label: string; per_trade_pct: number
 export const MIN_TRADES_FOR_VERDICT = 20;
 
 /** The entry sources a desk can produce, in the order the report lists them. */
-export const SOURCES = ["v3", "gated", "top_pick"];
+export const SOURCES = ["v3", "harmonic", "gated", "top_pick"];
 
 /** Which entry source a closed trade came from, defaulting to the scored gates. */
 export function sourceOf(trade: any): string {
   const src = String((trade && trade.entry_source) || "");
-  return src === "v3" || src === "top_pick" ? src : "gated";
+  return src === "v3" || src === "harmonic" || src === "top_pick" ? src : "gated";
 }
 
 function medianOf(values: number[]) {

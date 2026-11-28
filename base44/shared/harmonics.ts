@@ -1,17 +1,22 @@
-// Harmonic patterns as a score nudge for V3 — nothing more, by the rule the
-// desk asked for: a pattern never opens a trade and never blocks one. It is
-// read only for a setup V3 has already accepted, from the same daily bars V3
-// fetches, and all it does is move that setup's score (+5 when the pattern
-// agrees with the long, -5 when it points the other way) and add a line to its
-// reasons. On a V3 desk the score gates nothing — it only decides the order
-// setups are taken in — so this can reorder candidates and nothing else.
+// Harmonic pattern detection, shared by the two places that read it. The
+// detector is the same either way — a zigzag finds the pivots, each pattern is a
+// set of Fibonacci ratio windows on consecutive legs, and the completion point D
+// is the Potential Reversal Zone the windows intersect into. What is done with a
+// pattern is each caller's own:
+//
+//   V3            a score nudge on a setup V3 has already accepted: +5 when the
+//                 pattern agrees with the long, -5 against it, and nothing else.
+//                 A pattern never opens a V3 trade and never blocks one.
+//   harmonicAlgo  the pattern IS the strategy (see harmonicAlgo.ts): an entry at
+//                 the zone, a stop beyond it and a target measured in R, handed
+//                 to the desk like any other setup. It runs with V3 on or off.
+//
+// The two are independent: turning one on never turns the other on, and neither
+// gates the other.
 //
 // Method, following the reference system's overview (algorush harmonic
-// patterns): a percentage-deviation zigzag finds the pivots, each pattern is a
-// set of Fibonacci ratio windows on consecutive legs, and the completion point
-// D is the Potential Reversal Zone the windows intersect into. A pattern counts
-// as spotted when the current price sits in that zone, or within the V3 stop
-// distance (2xATR) of it.
+// patterns). A pattern counts as spotted when the current price sits in that
+// zone, or within the reach the detector is given.
 //
 // The ratio windows are the published ones per pattern. `tolerance` widens each
 // window, the way the reference system's "Deviation" setting does — theirs
@@ -76,6 +81,9 @@ export type HarmonicHit = {
   atr_distance: number;
   // the bar the pattern's latest point printed on
   bar_time: number;
+  // the ATR the pattern was read with, so a caller can measure its own stop
+  // and target in the same units the zone was found in
+  atr: number;
 };
 
 const num = (value: any, fallback = 0) => {
@@ -233,6 +241,7 @@ export function detectHarmonic({ candles, atr }: { candles: any[]; atr: number }
         prz,
         atr_distance: distance / lastAtr,
         bar_time: num(bars[C.index] && bars[C.index].t),
+        atr: lastAtr,
       });
     }
   }
@@ -270,6 +279,7 @@ export function detectHarmonic({ candles, atr }: { candles: any[]; atr: number }
       prz: zone,
       atr_distance: distance / lastAtr,
       bar_time: num(bars[end.index] && bars[end.index].t),
+      atr: lastAtr,
     });
   }
 

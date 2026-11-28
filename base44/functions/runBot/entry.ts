@@ -12,6 +12,7 @@ import { liveRule, liveRulesView } from "../../shared/deskRules.ts";
 import { syncExchangePositions } from "../../shared/reconcile.ts";
 import { btcTrendUp, evaluateV3, v3ExitDue, v3Plan, V3 } from "../../shared/v3algo.ts";
 import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
+import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
 import { capPositionSize, losingStreak, riskState, profitLock } from "../../shared/risk.ts";
@@ -371,6 +372,9 @@ export default async function (req) {
       // a row the V3 entry gate already planned carries V3's own exit: it
       // must never be booked twice with a different stop
       if ((row || {}).v3) return null;
+      // a harmonic entry keeps the target its own pattern set: the measured
+      // exit belongs to V3's gate, not to a pattern's reversal zone
+      if ((row || {}).harmonic) return null;
       // the exit study measured long entries only, and its plan puts the stop
       // below the entry: a short booked that way would be stopped out the
       // moment it opened, so a short keeps the desk's own exit
@@ -1208,6 +1212,10 @@ export default async function (req) {
     // the live Bitcoin book's own board, when its scan settings differ
     let liveBtcBoard = null;
     let btcV3Summary = null;
+    // the harmonic pattern tool's own report: a strategy beside V3, not inside
+    // it, so it keeps its own counters and its own failures
+    let harmonicSummary = null;
+    let harmonicBtcSummary = null;
     // BTC's own daily trend as the V3 gate read it this cycle: copied onto
     // every trade opened under it, so a closed setup can be read in the market
     // it actually lived in rather than in today's
@@ -1664,6 +1672,55 @@ export default async function (req) {
           v3Summary = { desks: v3DeskOn, evaluated: 0, entries: 0, error: v3Error };
         }
       }
+      // ---- the harmonic pattern tool, as a strategy of its own. It reads the
+      // same daily bars the pattern lives on and runs whether or not V3 is on:
+      // neither tool gates the other, and a desk may run either, both or
+      // neither. A hit V3 already read this cycle is reused here, so the extra
+      // cost is only the symbols it did not cover.
+      const harmonicDeskOn = {
+        live: liveView.harmonic_algo === true,
+        paper: paperView.harmonic_algo === true,
+      };
+      // the pattern read for the tool: the same detector V3 uses, on the daily
+      // bars, for every symbol on the board that has no hit yet
+      const readHarmonicHits = async (symbols, hits, fetchOne, btcAbove) => {
+        const wanted = [...new Set((symbols || []).map((s) => String(s || "")).filter(Boolean))]
+          .filter((s) => !hits.has(s))
+          .slice(0, 40);
+        for (const group of chunk(wanted, 6)) {
+          const settled = await Promise.allSettled(group.map((s) => fetchOne(s)));
+          settled.forEach((res, i) => {
+            if (res.status !== "fulfilled" || !res.value) return;
+            const ev = evaluateV3({
+              candles: res.value,
+              btcAboveSma200: btcAbove === true,
+              profile: config.v3_profile || "loose",
+            });
+            const hit = detectHarmonic({ candles: res.value, atr: ev.atr });
+            if (hit) hits.set(group[i], hit);
+          });
+        }
+        return hits.size;
+      };
+      if (harmonicDeskOn.live || harmonicDeskOn.paper) {
+        try {
+          const patterns = await readHarmonicHits(
+            [...tradable, ...tradableLive].map((r) => r.symbol),
+            harmonicHits,
+            (s) => fetchCandles(s, "1d", 260, scanVenue),
+            btcAbove200d,
+          );
+          harmonicSummary = { desks: harmonicDeskOn, patterns };
+        } catch (err) {
+          // a harmonic failure costs the tool its entries, never the cycle
+          harmonicSummary = {
+            desks: harmonicDeskOn,
+            patterns: 0,
+            error: String((err && err.message) || err),
+          };
+          console.log(`harmonic read failed: ${String((err && err.message) || err)}`);
+        }
+      }
       // ---- V3 on the Bitcoin markets: the same daily gates, read on the
       // pair's own chart. The one rule that depends on the currency is the
       // liquidity floor, so it is expressed in bitcoin — $5m of BTC-quoted
@@ -1735,6 +1792,31 @@ export default async function (req) {
             error: String((err && err.message) || err),
           };
           console.log(`BTC v3 evaluation failed: ${String((err && err.message) || err)}`);
+        }
+      }
+      // the same tool on the Bitcoin markets' own daily bars: a BTC-quoted chart
+      // is a different chart, and that book takes longs only. It runs whether or
+      // not V3 runs on that book.
+      const harmonicBtcOn = {
+        live: liveBtcView.harmonic_algo === true,
+        paper: paperBtcView.harmonic_algo === true,
+      };
+      if ((harmonicBtcOn.live || harmonicBtcOn.paper) && (btcTradable.length || btcTradableLive.length)) {
+        try {
+          const patterns = await readHarmonicHits(
+            [...btcTradable, ...btcTradableLive].map((r) => r.symbol),
+            btcHarmonicHits,
+            (s) => fetchCandles(s, "1d", 260, btcFeed, "BTC"),
+            btcAbove200d,
+          );
+          harmonicBtcSummary = { desks: harmonicBtcOn, patterns };
+        } catch (err) {
+          harmonicBtcSummary = {
+            desks: harmonicBtcOn,
+            patterns: 0,
+            error: String((err && err.message) || err),
+          };
+          console.log(`BTC harmonic read failed: ${String((err && err.message) || err)}`);
         }
       }
       // ---- harmonic patterns, as a weight only. A pattern found at the price
@@ -1921,6 +2003,48 @@ export default async function (req) {
           requireEntry: true,
         });
       };
+      // ---- the harmonic tool's own setups. A pattern that completed at the
+      // price is an entry in its own right: the tool sets the entry, the stop
+      // beyond the reversal zone and the target in R, and the desk's ordinary
+      // path takes it from there — risk sizing, slots, cooldowns, approve mode,
+      // the real-order switch. Once it is open the desk's ordinary exits run it,
+      // because it is not a V3 trade: no 2xATR V3 stop, no 30-bar horizon.
+      const harmonicSettings = (view) => ({
+        target_r: Number(view.harmonic_target_r) || HARMONIC_ALGO.target_r,
+        stop_atr: Number(view.harmonic_stop_atr) || HARMONIC_ALGO.stop_atr,
+      });
+      const harmonicCandidates = (rows, view, hits, blocked, btc = false) => {
+        if (view.harmonic_algo !== true) return [];
+        const settings = harmonicSettings(view);
+        const openNow = new Set(stillOpen.map((t) => t.symbol));
+        const out = [];
+        for (const row of rows || []) {
+          if (!row || !row.symbol) continue;
+          if (blocked && blocked.has(row.symbol)) continue;
+          if (openNow.has(row.symbol)) continue;
+          const hit = hits.get(row.symbol);
+          if (!hit) continue;
+          const plan = harmonicPlan({ hit, price: row.price, settings });
+          if (!plan) continue;
+          // a Bitcoin book takes longs only, so a bearish pattern is skipped there
+          if (btc && plan.side !== "long") continue;
+          out.push({
+            ...row,
+            side: plan.side,
+            entry: plan.entry,
+            stop: plan.stop,
+            target: plan.target,
+            risk_reward: plan.risk_reward,
+            required_move_pct: plan.required_move_pct,
+            harmonic: { name: plan.pattern, direction: hit.direction, prz: plan.prz, atr: plan.atr },
+            harmonic_pattern: plan.pattern,
+            entry_source: "harmonic",
+            reasons: [plan.reason, ...(row.reasons || [])],
+          });
+        }
+        // the highest scoring of them first, as every other candidate list is
+        return out.sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
+      };
       const liveReady = live.conn && liveVerified && !isBackedOff(connRow);
       const liveGated = liveReady
         ? tradableLive
@@ -1930,7 +2054,8 @@ export default async function (req) {
       const liveTop = liveReady && liveView.always_take_top === true && !v3DeskOn.live
         ? topPicksFor(tradableLive, "live", topCount(liveView))
         : [];
-      const liveWanted = [...liveGated, ...liveTop]
+      const liveHarmonic = liveReady ? harmonicCandidates(tradableLive, liveView, harmonicHits, blockedLive) : [];
+      const liveWanted = [...liveGated, ...liveTop, ...liveHarmonic]
         .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
         // the pattern and the tape weights are applied here, then the best score
         // goes first: they decide which setups are taken when more qualify than
@@ -2022,7 +2147,8 @@ export default async function (req) {
       const paperTop = paperView.always_take_top === true && !v3DeskOn.paper
         ? topPicksFor(tradable, "paper", topCount(paperView), liveSymbols)
         : [];
-      const paperWanted = [...paperGated, ...paperTop]
+      const paperHarmonic = harmonicCandidates(tradable, paperView, harmonicHits, blockedPaper);
+      const paperWanted = [...paperGated, ...paperTop, ...paperHarmonic]
         .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
         .map((r) => withDominance(r, paperView))
         .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0))
@@ -2168,7 +2294,7 @@ export default async function (req) {
             risk_pct: round(riskPctAt(real.avg_price || rl.entry, measured ? measured.v3_stop : r.stop), 2),
             score: r.score,
             pattern: `${r.side}/${r.market_cap_bucket}`,
-            entry_source: r.v3 ? "v3" : r.top_pick ? "top_pick" : "gated",
+            entry_source: r.v3 ? "v3" : r.harmonic ? "harmonic" : r.top_pick ? "top_pick" : "gated",
             // the live desk's rules as they stood at the entry, copied onto
             // the trade: a closed row is then read against what opened it
             rules_snapshot: rulesSnapshot({ desk: "live", book: "USD", view: liveView, btcAbove200d }),
@@ -2247,7 +2373,7 @@ export default async function (req) {
           risk_pct: round(riskPctAt(r.entry, measured ? measured.v3_stop : r.stop), 2),
           score: r.score,
           pattern: `${r.side}/${r.market_cap_bucket}`,
-          entry_source: r.v3 ? "v3" : r.top_pick ? "top_pick" : "gated",
+          entry_source: r.v3 ? "v3" : r.harmonic ? "harmonic" : r.top_pick ? "top_pick" : "gated",
           // the paper desk's rules as they stood at the entry
           rules_snapshot: rulesSnapshot({ desk: "paper", book: "USD", view: paperView, btcAbove200d }),
           entry_context: entryContext({
@@ -2320,7 +2446,9 @@ export default async function (req) {
         const btcTopPaper = paperBtcView.always_take_top === true && !btcV3DeskOn.paper
           ? topPicksFor(btcTradable, "paper", topCount(paperBtcView), undefined, true)
           : [];
-        const btcCandidates = [...btcGatedPaper, ...btcTopPaper]
+        // the tool's own patterns on the Bitcoin board, longs only
+        const btcHarmonicPaper = harmonicCandidates(btcTradable, paperBtcView, btcHarmonicHits, blockedPaperBtc, true);
+        const btcCandidates = [...btcGatedPaper, ...btcTopPaper, ...btcHarmonicPaper]
           .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
           .filter((r) => !already.has(r.symbol))
           .map((r) => withDominance(r, paperBtcView))
@@ -2379,7 +2507,7 @@ export default async function (req) {
             risk_pct: round(riskPctAt(btcRow.entry, btcMeasured ? btcMeasured.v3_stop : btcRow.stop), 2),
             score: btcRow.score,
             pattern: patternFor(btcRow.side, btcRow.market_cap_bucket, "BTC"),
-            entry_source: btcRow.v3 ? "v3" : btcRow.top_pick ? "top_pick" : "gated",
+            entry_source: btcRow.v3 ? "v3" : btcRow.harmonic ? "harmonic" : btcRow.top_pick ? "top_pick" : "gated",
             // the paper Bitcoin book's own rules, never the dollar desk's
             rules_snapshot: rulesSnapshot({ desk: "paper", book: "BTC", view: paperBtcView, btcAbove200d }),
             entry_context: entryContext({
@@ -2494,7 +2622,9 @@ export default async function (req) {
           const btcTopLive = liveBtcView.always_take_top === true && !btcV3DeskOn.live
             ? topPicksFor(btcTradableLive, "live", topCount(liveBtcView), undefined, true).filter((r) => r.side === "long")
             : [];
-          const btcSeeds = [...btcGatedLive, ...btcTopLive]
+          // the tool's own patterns on the live Bitcoin book, longs only
+          const btcHarmonicLive = harmonicCandidates(btcTradableLive, liveBtcView, btcHarmonicHits, blockedLiveBtc, true);
+          const btcSeeds = [...btcGatedLive, ...btcTopLive, ...btcHarmonicLive]
             .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
             .filter((r) => !takenBtc.has(r.symbol))
             .map((r) => withDominance(r, liveBtcView))
@@ -2583,7 +2713,7 @@ export default async function (req) {
                 risk_pct: round(riskPctAt(btcLiveRow.entry, btcLiveMeasured ? btcLiveMeasured.v3_stop : btcLiveRow.stop), 2),
                 score: btcLiveRow.score,
                 pattern: patternFor(btcLiveRow.side, btcLiveRow.market_cap_bucket, "BTC"),
-                entry_source: btcLiveRow.v3 ? "v3" : btcLiveRow.top_pick ? "top_pick" : "gated",
+                entry_source: btcLiveRow.v3 ? "v3" : btcLiveRow.harmonic ? "harmonic" : btcLiveRow.top_pick ? "top_pick" : "gated",
                 // the live Bitcoin book's own rules, copied at the proposal
                 rules_snapshot: rulesSnapshot({ desk: "live", book: "BTC", view: liveBtcView, btcAbove200d }),
                 entry_context: entryContext({
@@ -2664,7 +2794,7 @@ export default async function (req) {
               risk_pct: round(riskPctAt(fillPx, btcLiveMeasured ? btcLiveMeasured.v3_stop : btcLiveRow.stop), 2),
               score: btcLiveRow.score,
               pattern: patternFor(btcLiveRow.side, btcLiveRow.market_cap_bucket, "BTC"),
-              entry_source: btcLiveRow.v3 ? "v3" : btcLiveRow.top_pick ? "top_pick" : "gated",
+              entry_source: btcLiveRow.v3 ? "v3" : btcLiveRow.harmonic ? "harmonic" : btcLiveRow.top_pick ? "top_pick" : "gated",
               // the live Bitcoin book's own rules, copied at the fill
               rules_snapshot: rulesSnapshot({ desk: "live", book: "BTC", view: liveBtcView, btcAbove200d }),
               entry_context: entryContext({
@@ -3180,6 +3310,9 @@ export default async function (req) {
       scanned: board.scannedCount,
       scan_log: scanLog,
       v3: v3Summary,
+      // the harmonic tool's own read and report, beside V3's and separate from it
+      harmonic: harmonicSummary,
+      harmonic_btc: harmonicBtcSummary,
       btc_markets: {
         on: btcMarketsOn(paperView),
         live_on: btcMarketsOn(liveView),
