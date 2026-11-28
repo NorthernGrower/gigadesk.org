@@ -17,6 +17,7 @@ import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
 import { capPositionSize, losingStreak, riskState, profitLock } from "../../shared/risk.ts";
 import { pickTopPicks } from "../../shared/topPicks.ts";
+import { mergeCandidates, openSymbolsFor } from "../../shared/sources.ts";
 import { toUsd, toQuote } from "../../shared/quotes.ts";
 import { btcBookView, seedBookRules, btcSpendLimit } from "../../shared/bookRules.ts";
 
@@ -1194,6 +1195,17 @@ export default async function (req) {
     const liveBtcOpen = stillOpen.filter((t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "BTC").length;
     const paperBtcOpen = stillOpen.filter((t) => (t.mode || "paper") === "paper" && quoteOf(t.quote_asset) === "BTC").length;
     const openCount = stillOpen.length;
+    // one open position per coin per book, and nowhere else. The four books are
+    // four markets on four bankrolls: whichever rule finds a coin first opens
+    // it, and none of the others opens it again while it is open there.
+    // Pyramiding is not a second trade — it adds a leg to the open position.
+    const openBooks = {
+      "paper:USD": openSymbolsFor(stillOpen, "paper", "USD"),
+      "live:USD": openSymbolsFor(stillOpen, "live", "USD"),
+      "paper:BTC": openSymbolsFor(stillOpen, "paper", "BTC"),
+      "live:BTC": openSymbolsFor(stillOpen, "live", "BTC"),
+    };
+    const openSetFor = (desk, btc = false) => openBooks[`${desk}:${btc ? "BTC" : "USD"}`];
     const paperMaxOpen = Math.max(1, Number(config.max_open_positions) || 8);
     const liveMaxOpen = Math.max(1, Number(lrVal("max_open_positions", 8)) || 8);
     // each Bitcoin book's own slots
@@ -1389,10 +1401,14 @@ export default async function (req) {
         .filter((t) => (t.mode || "paper") !== "real")
         .map((t) => t.symbol);
       const blockedLive = new Set([
-        ...stillOpen.filter((t) => (t.mode || "paper") === "real").map((t) => t.symbol),
+        // the dollar book only: a Bitcoin-book position on the same coin is a
+        // different market, and never blocks this book's entry
+        ...stillOpen
+          .filter((t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) !== "BTC")
+          .map((t) => t.symbol),
         ...recent
           .filter((t) => {
-            if ((t.mode || "paper") !== "real") return false;
+            if ((t.mode || "paper") !== "real" || quoteOf(t.quote_asset) === "BTC") return false;
             const closedMs = t.closed_at ? Date.parse(t.closed_at) : 0;
             const window = t.exit_reason === "time" ? reentryMs : liveCooldownMs;
             return Date.now() - closedMs < window;
@@ -1402,10 +1418,13 @@ export default async function (req) {
         ...failedRecently,
       ]);
       const blockedPaper = new Set([
-        ...stillOpen.filter((t) => (t.mode || "paper") === "paper").map((t) => t.symbol),
+        // the dollar book only, as above
+        ...stillOpen
+          .filter((t) => (t.mode || "paper") === "paper" && quoteOf(t.quote_asset) !== "BTC")
+          .map((t) => t.symbol),
         ...recent
           .filter((t) => {
-            if ((t.mode || "paper") === "real") return false;
+            if ((t.mode || "paper") === "real" || quoteOf(t.quote_asset) === "BTC") return false;
             const closedMs = t.closed_at ? Date.parse(t.closed_at) : 0;
             const window = t.exit_reason === "time" ? reentryMs : paperCooldownMs;
             return Date.now() - closedMs < window;
@@ -1973,7 +1992,8 @@ export default async function (req) {
       // quality is bypassed: the row keeps its own stop, target and trailing,
       // and the desk's risk sizing, cooldowns, open-position guard, slot limit,
       // exchange listing filter, approve mode and paper risk brakes all still
-      // apply. A desk running V3 does not mix in top picks.
+      // apply. Every rule on the desk runs beside the others: a desk with V3 on
+      // and the picks on buys both, and a coin both agree on is one trade.
       const topCount = (view) => Math.max(1, Math.min(10, Number(view.always_take_count) || 5));
       // a Bitcoin book's picks use its own blocked set, its own open positions
       // and its own shorts setting; the dollar book's picks are unchanged
@@ -1984,9 +2004,9 @@ export default async function (req) {
         const view = btc
           ? (desk === "live" ? liveBtcView : paperBtcView)
           : (desk === "live" ? liveView : paperView);
-        const openSymbols = new Set(
-          stillOpen.filter((t) => !btc || quoteOf(t.quote_asset) === "BTC").map((t) => t.symbol),
-        );
+        // only this book's own open positions keep a coin out of its picks: a
+        // dollar position says nothing about the coin's Bitcoin market
+        const openSymbols = new Set(openSetFor(desk, btc));
         if (exclude) for (const symbol of exclude) openSymbols.add(symbol);
         return pickTopPicks(rows, {
           blocked,
@@ -2014,10 +2034,12 @@ export default async function (req) {
         stop_atr: Number(view.harmonic_stop_atr) || HARMONIC_ALGO.stop_atr,
         require_confirmation: view.harmonic_confirm !== false,
       });
-      const harmonicCandidates = (rows, view, hits, blocked, btc = false) => {
+      const harmonicCandidates = (rows, view, hits, blocked, desk = "paper", btc = false) => {
         if (view.harmonic_algo !== true) return [];
         const settings = harmonicSettings(view);
-        const openNow = new Set(stillOpen.map((t) => t.symbol));
+        // only this book's own open positions keep a coin out, so the tool never
+        // opens a second trade on a coin the gates or the picks already bought
+        const openNow = openSetFor(desk, btc);
         const out = [];
         for (const row of rows || []) {
           if (!row || !row.symbol) continue;
@@ -2052,11 +2074,17 @@ export default async function (req) {
             .filter((r) => qualifies(r, "live") && (v3DeskOn.live || r.side === "long" || liveShorts))
             .map((r) => withV3(r, "live"))
         : [];
-      const liveTop = liveReady && liveView.always_take_top === true && !v3DeskOn.live
+      // each source scans for itself and buys what it sees. With V3 on as well,
+      // the picks still run beside it: a coin found by both is one trade, opened
+      // by whichever claimed it first (see mergeCandidates).
+      const liveTop = liveReady && liveView.always_take_top === true
         ? topPicksFor(tradableLive, "live", topCount(liveView))
         : [];
-      const liveHarmonic = liveReady ? harmonicCandidates(tradableLive, liveView, harmonicHits, blockedLive) : [];
-      const liveWanted = [...liveGated, ...liveTop, ...liveHarmonic]
+      const liveHarmonic = liveReady
+        ? harmonicCandidates(tradableLive, liveView, harmonicHits, blockedLive, "live")
+        : [];
+      // every rule that found a coin is recorded on the one trade it opens
+      const liveWanted = mergeCandidates([liveGated, liveTop, liveHarmonic])
         .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
         // the pattern and the tape weights are applied here, then the best score
         // goes first: they decide which setups are taken when more qualify than
@@ -2121,7 +2149,7 @@ export default async function (req) {
         let simBudget = liveBudget;
         let simQuote = quoteLeft;
         for (const r of liveWanted) {
-          if (stillOpen.some((t) => t.symbol === r.symbol)) continue;
+          if (openSetFor("live").has(String(r.symbol || "").toUpperCase())) continue;
           // sized on the stop the trade will actually carry, so the measured
           // exit's wider stop is priced into the plan (see the entry loop)
           const planned = measuredExitFields(r, liveView, r.entry);
@@ -2145,11 +2173,11 @@ export default async function (req) {
       const paperGated = tradable
         .filter((r) => !liveSymbols.has(r.symbol) && qualifies(r, "paper"))
         .map((r) => withV3(r, "paper"));
-      const paperTop = paperView.always_take_top === true && !v3DeskOn.paper
+      const paperTop = paperView.always_take_top === true
         ? topPicksFor(tradable, "paper", topCount(paperView), liveSymbols)
         : [];
-      const paperHarmonic = harmonicCandidates(tradable, paperView, harmonicHits, blockedPaper);
-      const paperWanted = [...paperGated, ...paperTop, ...paperHarmonic]
+      const paperHarmonic = harmonicCandidates(tradable, paperView, harmonicHits, blockedPaper, "paper");
+      const paperWanted = mergeCandidates([paperGated, paperTop, paperHarmonic])
         .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
         .map((r) => withDominance(r, paperView))
         .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0))
@@ -2157,7 +2185,7 @@ export default async function (req) {
       if (dryRun) {
         const plans = [];
         for (const r of liveWanted) {
-          if (stillOpen.some(t => t.symbol === r.symbol)) continue;
+          if (openSetFor("live").has(String(r.symbol || "").toUpperCase())) continue;
           const rl = atLive(r);
           const size = sizeLive(rl, Math.max(1, liveSlots - plans.length));
           if (!size) continue;
@@ -2169,7 +2197,7 @@ export default async function (req) {
         return Response.json({ dry_run: true, mode: config.mode, scanned: board.scannedCount,
           live: {         entry_ready: live.conn != null && liveVerified && !isBackedOff(connRow), reason: live.reason,
             spendable_quote: spendableQuote, budget_cap: liveBudgetCap, planned: plans },
-          paper: { qualifying: paperWanted.filter(r => !stillOpen.some(t => t.symbol === r.symbol))
+          paper: { qualifying: paperWanted.filter(r => !openSetFor("paper").has(String(r.symbol || "").toUpperCase()))
             .map(r => ({ symbol: r.symbol, side: r.side, score: r.score })) },
           rule_lock: collectGateLocks(tradable, gateReason, { desks: ["live", "paper"],
             slots: { live: liveMaxOpen - liveOpenCount, paper: paperMaxOpen - paperOpenCount },
@@ -2190,14 +2218,11 @@ export default async function (req) {
         ...liveWanted.map((row) => ({ r: row, desk: "live" })),
         ...paperWanted.map((row) => ({ r: row, desk: "paper" })),
       ]) {
-        // final guard: even if a paged read missed it, never open a second
-        // position in a symbol that already has one open
-        const alreadyOpen = await base44.entities.Trade.count({
-          status: "open",
-          symbol: r.symbol,
-          created_by_id: config.created_by_id || user.id,
-        });
-        if (alreadyOpen) continue;
+        // one open position per coin per book, whichever rule found it. The
+        // merged lists already carry one row per coin, and this re-check keeps a
+        // coin whose open trade the read missed from being opened twice here.
+        const openNow = openBooks[`${desk}:${r.quote_asset === "BTC" ? "BTC" : "USD"}`];
+        if (openNow.has(String(r.symbol || "").toUpperCase())) continue;
         // the measured exit, if this desk runs it: its 2xATR stop replaces the
         // scan's, and the trade is risked between entry and that stop — so the
         // size has to follow the wider stop, or a doubled stop would quietly
@@ -2437,8 +2462,8 @@ export default async function (req) {
         // out: the same coin may be held in dollars and in bitcoin, because they
         // are two markets on two bankrolls
         const already = new Set([
-          ...stillOpen.filter((t) => quoteOf(t.quote_asset) === "BTC").map((t) => t.symbol),
-          ...opened.filter((o) => o.quote === "BTC").map((o) => o.symbol),
+          ...openSetFor("paper", true),
+          ...opened.filter((o) => o.quote === "BTC" && o.mode !== "real").map((o) => o.symbol),
         ]);
         // the Bitcoin market's own board decides, exactly as the dollar board
         // decides the dollar book: the desk's gates, its top-pick option, its
@@ -2447,12 +2472,19 @@ export default async function (req) {
         const btcGatedPaper = btcTradable
           .filter((r) => !already.has(r.symbol) && btcQualifies(r, "paper"))
           .map((r) => btcWithV3(r, "paper"));
-        const btcTopPaper = paperBtcView.always_take_top === true && !btcV3DeskOn.paper
+        const btcTopPaper = paperBtcView.always_take_top === true
           ? topPicksFor(btcTradable, "paper", topCount(paperBtcView), undefined, true)
           : [];
         // the tool's own patterns on the Bitcoin board, longs only
-        const btcHarmonicPaper = harmonicCandidates(btcTradable, paperBtcView, btcHarmonicHits, blockedPaperBtc, true);
-        const btcCandidates = [...btcGatedPaper, ...btcTopPaper, ...btcHarmonicPaper]
+        const btcHarmonicPaper = harmonicCandidates(
+          btcTradable,
+          paperBtcView,
+          btcHarmonicHits,
+          blockedPaperBtc,
+          "paper",
+          true,
+        );
+        const btcCandidates = mergeCandidates([btcGatedPaper, btcTopPaper, btcHarmonicPaper])
           .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
           .filter((r) => !already.has(r.symbol))
           .map((r) => withDominance(r, paperBtcView))
@@ -2616,10 +2648,8 @@ export default async function (req) {
           // the live Bitcoin book's own positions and its own openings: never
           // the dollar book's, which is a different market and a different money
           const takenBtc = new Set([
-            ...stillOpen
-              .filter((t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "BTC")
-              .map((t) => t.symbol),
-            ...opened.filter((o) => o.quote === "BTC").map((o) => o.symbol),
+            ...openSetFor("live", true),
+            ...opened.filter((o) => o.quote === "BTC" && o.mode === "real").map((o) => o.symbol),
           ]);
           // the same selection the dollar book gets — the desk's gates, its
           // top-pick option, its V3 plan — read on the Bitcoin board. Longs
@@ -2629,12 +2659,19 @@ export default async function (req) {
             .filter((r) => !takenBtc.has(r.symbol) && btcQualifies(r, "live"))
             .map((r) => btcWithV3(r, "live"))
             .filter((r) => r.side === "long");
-          const btcTopLive = liveBtcView.always_take_top === true && !btcV3DeskOn.live
+          const btcTopLive = liveBtcView.always_take_top === true
             ? topPicksFor(btcTradableLive, "live", topCount(liveBtcView), undefined, true).filter((r) => r.side === "long")
             : [];
           // the tool's own patterns on the live Bitcoin book, longs only
-          const btcHarmonicLive = harmonicCandidates(btcTradableLive, liveBtcView, btcHarmonicHits, blockedLiveBtc, true);
-          const btcSeeds = [...btcGatedLive, ...btcTopLive, ...btcHarmonicLive]
+          const btcHarmonicLive = harmonicCandidates(
+            btcTradableLive,
+            liveBtcView,
+            btcHarmonicHits,
+            blockedLiveBtc,
+            "live",
+            true,
+          );
+          const btcSeeds = mergeCandidates([btcGatedLive, btcTopLive, btcHarmonicLive])
             .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
             .filter((r) => !takenBtc.has(r.symbol))
             .map((r) => withDominance(r, liveBtcView))
@@ -2656,15 +2693,9 @@ export default async function (req) {
             const btcLiveRow = seed;
             if (!(Number(btcLiveRow.entry) > 0)) continue;
             // one position per coin: an open row in the same symbol means
-            // the seed filter above already skipped it, and this catches a
-            // row past the first page of that read
-            const btcOpen = await base44.entities.Trade.count({
-              status: "open",
-              symbol: btcLiveRow.symbol,
-              quote_asset: "BTC",
-              created_by_id: config.created_by_id || user.id,
-            });
-            if (btcOpen) continue;
+            // the seed filter above already skipped it, and this catches a row
+            // whose open trade the read missed: one position per coin per book
+            if (openSetFor("live", true).has(String(btcLiveRow.symbol || "").toUpperCase())) continue;
             // the dollar floor in bitcoin — $10 of this market — or the
             // exchange's own minimum, whichever is larger
             const floorBtc = round(10 / btcUsdNow, 8);
