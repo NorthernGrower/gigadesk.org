@@ -2,7 +2,8 @@
 //   deno run vps/risk_selftest.ts
 // Pure functions, synthetic inputs, non-zero exit on the first failed assertion.
 
-import { capPositionSize, drawdownPct, losingStreak, profitLock, riskState, safetyExit } from "../base44/shared/risk.ts";
+import { capPositionSize, drawdownPct, losingStreak, profitLock, riskState, safetyExit, trailingStop } from "../base44/shared/risk.ts";
+import { v3ExitDue } from "../base44/shared/v3algo.ts";
 
 function assert(ok: boolean, label: string) {
   if (!ok) throw new Error(`FAILED: ${label}`);
@@ -127,5 +128,28 @@ assert(
 const locked = profitLock({ side: "long", entry: 100, stop: 97.5, peak: 105, price: 96, armPct: 2, givebackPct: 50 });
 const closed = safetyExit({ side: "long", entry: 100, stop: locked!.stop, price: 96 });
 assert(closed != null && closed.reason === "stop" && Math.abs(closed.price - 102.5) < 1e-9, "a locked stop books the profit");
+
+// ---- the trailing rule, shared by the cycle, the V3 branch and this test
+const under = trailingStop({ side: "long", entry: 100, stop: 97.5, peak: 100, price: 101, triggerPct: 3, distancePct: 1.5 })!;
+assert(under.raised === false && under.stop === 97.5, "under its trigger the trailing leaves the stop alone");
+assert(under.peak === 101, "but the peak still follows the price");
+const trailed = trailingStop({ side: "long", entry: 100, stop: 97.5, peak: 105, price: 105, triggerPct: 3, distancePct: 1.5 })!;
+assert(trailed.raised === true && Math.abs(trailed.stop - 105 * 0.985) < 1e-9, "past the trigger the stop trails the peak by the distance");
+const tighter = trailingStop({ side: "long", entry: 100, stop: 103, peak: 104, price: 104, triggerPct: 3, distancePct: 1.5 })!;
+assert(tighter.stop === 103 && tighter.raised === false, "a stop already tighter than the trail is never loosened");
+const shortTrail = trailingStop({ side: "short", entry: 100, stop: 102.5, peak: 95, price: 95, triggerPct: 3, distancePct: 1.5 })!;
+assert(shortTrail.raised === true && Math.abs(shortTrail.stop - 95 * 1.015) < 1e-9, "a short's trail ratchets down with it");
+assert(trailingStop({ side: "long", entry: 100, stop: 97.5, peak: 105, price: 105, on: false }) === null, "with trailing off the stop is left alone");
+
+// ---- the stop always outranks V3's hold: a raised stop closes a run the
+// 30-bar horizon would still be holding
+const v3Trade = { v3_stop: 97.5, v3_horizon_bars: 30, opened_at: new Date().toISOString() };
+const v3Ride = trailingStop({ side: "long", entry: 100, stop: 97.5, peak: 110, price: 110, triggerPct: 3, distancePct: 1.5 })!;
+assert(v3Ride.stop > 97.5, "a V3 run raises its own 2xATR stop once it is up");
+assert(Math.abs(v3Ride.stop - 110 * 0.985) < 1e-9, "to the trail it should carry");
+const back = v3Ride.stop - 0.5;
+assert(safetyExit({ side: "long", entry: 100, stop: v3Ride.stop, price: back }) !== null, "the raised stop closes the trade there");
+assert(v3ExitDue({ trade: v3Trade, price: back }).exit === false, "while V3's own exit would still be holding it");
+assert(safetyExit({ side: "long", entry: 100, stop: v3Ride.stop, price: 109 }) === null, "above the raised stop the trade keeps running");
 
 console.log("risk selftest passed");

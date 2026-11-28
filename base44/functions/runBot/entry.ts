@@ -15,7 +15,7 @@ import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
-import { capPositionSize, losingStreak, riskState, profitLock } from "../../shared/risk.ts";
+import { capPositionSize, losingStreak, riskState, profitLock, trailingStop } from "../../shared/risk.ts";
 import { pickTopPicks } from "../../shared/topPicks.ts";
 import { mergeCandidates, openSymbolsFor } from "../../shared/sources.ts";
 import { toUsd, toQuote } from "../../shared/quotes.ts";
@@ -721,45 +721,109 @@ export default async function (req) {
       const deskCfg = isBtcPos ? (isRealPos ? liveBtcView : paperBtcView) : isRealPos ? liveView : paperView;
       const deskEng = isBtcPos ? (isRealPos ? liveBtcEngine : paperBtcEngine) : isRealPos ? liveEngine : paperEngine;
 
-      // ---- V3 positions exit on the algorithm's own rules, which are the ones
-      // that were measured: a 2xATR daily stop and a 30-bar horizon, with no
-      // target. The scored exits — target, break-even, trailing, scale-out,
-      // pyramid and the sentiment pass — all change the tested rule, so they
-      // are skipped here rather than layered on top of it.
+      // ---- V3 positions hold to the algorithm's own exit, which is the one that
+      // was measured: a 2xATR daily stop and a 30-bar horizon, no target. The
+      // scored exits — target, break-even, scale-out, pyramid and the sentiment
+      // pass — stay out of the way, because they change the tested rule.
+      //
+      // The STOP is the exception, and it always comes first. V3's own 2xATR
+      // stop is the floor: the desk's protective rules may only raise it — the
+      // trailing stop when the desk trails, the profit lock when it is armed —
+      // and the per-trade loss cap still applies on top. A run that reverses is
+      // closed at the raised stop instead of riding back to the entry stop, so
+      // V3 can never hide a stop or give a winner back; only what survives the
+      // stop is held to the horizon.
       if (t.v3_algo === true) {
         const v3Stop = Number(t.v3_stop) || Number(t.stop_price) || 0;
-        const due = v3ExitDue({
-          trade: { v3_stop: v3Stop, v3_horizon_bars: t.v3_horizon_bars, opened_at: t.opened_at },
+        const filed = Number(t.stop_price) || 0;
+        // the more protective of the two fields: the scheduled guard raises
+        // both, but an older row may carry the raise in only one of them
+        let stopNow = v3Stop;
+        if (filed > 0) stopNow = side === "long" ? Math.max(stopNow, filed) : Math.min(stopNow, filed);
+        const v3Marks: Record<string, any> = {};
+        const v3PeakBefore = Number(t.peak_price) || entry;
+        let v3Peak = v3PeakBefore;
+        const v3Trail = trailingStop({
+          side,
+          entry,
+          stop: stopNow,
+          peak: v3Peak,
           price,
-          nowMs: Date.now(),
+          triggerPct: Number(deskCfg.trailing_trigger_pct ?? 3),
+          distancePct: Number(deskCfg.trailing_distance_pct ?? 1.5),
+          on: deskCfg.trailing_stop !== false,
         });
-        if (due.exit) {
-          const reason = due.reason;
-          const ok = await closeOut(t, side, due.price, reason, {}, (pnl) => ({
-            kind: reason === "stop" ? "stop_hit" : "bot_close",
-            message:
-              reason === "stop"
-                ? `V3 stop hit at ${round(due.price, 8)} (2xATR below entry). P&L ${round(pnl)} USD.`
-                : `V3 horizon reached: held ${due.days_held} daily bars, closed at ${round(due.price, 8)}. P&L ${round(pnl)} USD.`,
+        if (v3Trail) {
+          if (v3Trail.raised) stopNow = v3Trail.stop;
+          v3Peak = v3Trail.peak;
+          if (v3Peak !== v3PeakBefore) v3Marks.peak_price = round(v3Peak, 8);
+        }
+        if (isRealPos && deskCfg.profit_lock !== false) {
+          const v3Lock = profitLock({
+            side,
+            entry,
+            stop: stopNow,
+            peak: v3Peak,
+            price,
+            armPct: Number(deskCfg.lock_arm_pct ?? 2) || 0,
+            givebackPct: Number(deskCfg.giveback_pct ?? 50) || 0,
+          });
+          if (v3Lock) {
+            v3Peak = v3Lock.peak;
+            if (v3Peak !== v3PeakBefore) v3Marks.peak_price = round(v3Peak, 8);
+            if (v3Lock.raised) stopNow = v3Lock.stop;
+          }
+        }
+        // the stop the trade is protected by now, filed on both fields so the
+        // scheduled guard and the next cycle enforce the same level
+        const raisedStop = stopNow > 0 && round(stopNow, 8) !== round(v3Stop, 8);
+        if (stopNow > 0 && round(stopNow, 8) !== round(filed, 8)) {
+          v3Marks.stop_price = round(stopNow, 8);
+          v3Marks.v3_stop = round(stopNow, 8);
+        }
+        const v3GainPct = ((side === "long" ? price - entry : entry - price) / entry) * 100;
+        const v3CapPct = Math.max(0, Number(deskCfg.max_trade_loss_pct) || 0);
+        const stopHit = stopNow > 0 && (side === "long" ? price <= stopNow : price >= stopNow);
+        const capped = !stopHit && v3CapPct > 0 && v3GainPct <= -v3CapPct;
+        if (stopHit || capped) {
+          const exitPrice = stopHit ? stopNow : price;
+          const reason = capped ? "max_loss" : raisedStop ? "trailing" : "stop";
+          const ok = await closeOut(t, side, exitPrice, reason, v3Marks, (pnl) => ({
+            kind: "stop_hit",
+            message: capped
+              ? `Per-trade loss cap (${v3CapPct}%) hit — closed at market at ${round(exitPrice, 8)}. P&L ${round(pnl)} USD.`
+              : `${raisedStop ? "Raised stop" : "V3 stop"} hit at ${round(exitPrice, 8)}. P&L ${round(pnl)} USD.`,
           }));
           if (!ok) continue;
           continue;
         }
-        // still running: mark to market, and nothing else touches it. Its
-        // excursion is marked with it: V3 exits on the algorithm's own rules,
-        // but the run it made is still what a longer study reads, and this
-        // branch leaves the loop before the batched mark below
+        // the stop held: only what survives it is V3's own exit, the horizon
+        const due = v3ExitDue({
+          trade: { v3_stop: stopNow, v3_horizon_bars: t.v3_horizon_bars, opened_at: t.opened_at },
+          price,
+          nowMs: Date.now(),
+        });
+        if (due.exit) {
+          const ok = await closeOut(t, side, due.price, due.reason, v3Marks, (pnl) => ({
+            kind: "bot_close",
+            message: `V3 horizon reached: held ${due.days_held} daily bars, closed at ${round(due.price, 8)}. P&L ${round(pnl)} USD.`,
+          }));
+          if (!ok) continue;
+          continue;
+        }
+        // still running: mark to market, with the raised stop, the peak it has
+        // reached and its excursion — this branch leaves the loop before the
+        // batched mark below
         const v3Ride = excursionOf(t, side, price);
         if (
           v3Ride &&
           (round(v3Ride.mfe, 8) !== round(Number(t.mfe_price) || 0, 8) ||
             round(v3Ride.mae, 8) !== round(Number(t.mae_price) || 0, 8))
-        )
-          pendingMarks.push({
-            id: t.id,
-            mfe_price: round(v3Ride.mfe, 8),
-            mae_price: round(v3Ride.mae, 8),
-          });
+        ) {
+          v3Marks.mfe_price = round(v3Ride.mfe, 8);
+          v3Marks.mae_price = round(v3Ride.mae, 8);
+        }
+        if (Object.keys(v3Marks).length) pendingMarks.push({ id: t.id, ...v3Marks });
         const v3Qty = Number(t.quantity) || 0;
         const v3Size = Number(t.size_usd) || 0;
         const v3InQuote = side === "long" ? (price - entry) * v3Qty : (entry - price) * v3Qty;
@@ -777,7 +841,8 @@ export default async function (req) {
           // the position's own quote: a Bitcoin-market position's entry, stop
           // and target are in BTC, so its current price is too
           current_price: round(price, 8),
-          stop_price: v3Stop ? round(v3Stop, 8) : null,
+          // the stop it is actually protected by, raised included
+          stop_price: stopNow > 0 ? round(stopNow, 8) : null,
           target_price: null,
           size_usd: v3Size,
           pnl_usd: round(v3Unreal),
@@ -835,17 +900,22 @@ export default async function (req) {
         : (Number(t.target_r) || 0) >= 3
           ? false
           : deskCfg.trailing_stop !== false;
-      if (trailingOn) {
-        if (side === "long" && price > peak) peak = price;
-        if (side === "short" && price < peak) peak = price;
-        if (gainPct >= Number(deskCfg.trailing_trigger_pct ?? 3)) {
-          const dist =
-            Number(deskCfg.trailing_distance_pct ?? 1.5) / 100;
-          const trail = side === "long" ? peak * (1 - dist) : peak * (1 + dist);
-          if (side === "long" && trail > stop) stop = trail;
-          if (side === "short" && trail < stop) stop = trail;
-        }
-        if (peak !== prevPeak) updates.peak_price = round(peak, 8);
+      // the trailing rule itself is a pure function (risk.ts), so the cycle, the
+      // V3 branch and the self-test all run the same arithmetic
+      const trailPlan = trailingStop({
+        side,
+        entry,
+        stop,
+        peak,
+        price,
+        triggerPct: Number(deskCfg.trailing_trigger_pct ?? 3),
+        distancePct: Number(deskCfg.trailing_distance_pct ?? 1.5),
+        on: trailingOn,
+      });
+      if (trailPlan) {
+        if (trailPlan.raised) stop = trailPlan.stop;
+        if (trailPlan.peak !== prevPeak) updates.peak_price = round(trailPlan.peak, 8);
+        peak = trailPlan.peak;
       }
       // the live desk's profit lock: once a trade is up by its arm threshold,
       // its stop keeps a share of the best price it reached, so a run books

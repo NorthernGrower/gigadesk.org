@@ -137,6 +137,48 @@ export function losingStreak(closedTrades: any[]): number {
   return streak;
 }
 
+/**
+ * The trailing rule, as one pure function so the cycle, the V3 branch and the
+ * self-test all run the same arithmetic. The peak follows the price the trade's
+ * way, and once the gain reaches the trigger the stop trails the peak by the
+ * distance — it only ever tightens, never loosens.
+ */
+export function trailingStop({
+  side,
+  entry,
+  stop,
+  peak,
+  price,
+  triggerPct = 3,
+  distancePct = 1.5,
+  on = true,
+}: {
+  side?: string;
+  entry: number;
+  stop: number;
+  peak?: number;
+  price: number;
+  triggerPct?: number;
+  distancePct?: number;
+  on?: boolean;
+}): { peak: number; stop: number; raised: boolean } | null {
+  const long = side !== "short";
+  const e = Number(entry) || 0;
+  const s = Number(stop) || 0;
+  const p = Number(price) || 0;
+  if (!on || !(e > 0) || !(p > 0) || !(s > 0)) return null;
+  let best = Number(peak) || e;
+  if (long ? p > best : p < best) best = p;
+  const gainPct = ((long ? p - e : e - p) / e) * 100;
+  // under the trigger the stop is left exactly where it was, and the peak is
+  // still carried forward so the trailing starts from the real high
+  if (!(gainPct >= (Number(triggerPct) || 0))) return { peak: best, stop: s, raised: false };
+  const dist = Math.max(0, Number(distancePct) || 0) / 100;
+  const trail = long ? best * (1 - dist) : best * (1 + dist);
+  const next = long ? Math.max(s, trail) : Math.min(s, trail);
+  return { peak: best, stop: next, raised: next !== s };
+}
+
 export type ProfitLock = { stop: number; peak: number; locked: boolean; raised: boolean } | null;
 
 /**
