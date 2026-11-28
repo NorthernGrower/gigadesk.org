@@ -1909,9 +1909,13 @@ export default async function (req) {
         return pickTopPicks(rows, {
           blocked,
           openSymbols,
-          allowShorts: desk === "live"
-            ? liveShorts && view.allow_shorts !== false
-            : view.allow_shorts !== false,
+          // a Bitcoin book takes longs only, so its picks never consider a
+          // short; a dollar desk takes the side its own rules and venue allow
+          allowShorts: btc
+            ? false
+            : desk === "live"
+              ? liveShorts && view.allow_shorts !== false
+              : view.allow_shorts !== false,
           count,
           // wait for a good entry into the pick rather than chasing it
           requireEntry: true,
