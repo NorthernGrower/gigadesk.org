@@ -19,6 +19,14 @@ export type TopPickOptions = {
  * 0.75 ATR of the 20 EMA, a short wants the mirror. An extreme RSI against the
  * side also means wait. Rows without indicator data are let through — missing
  * data must not silently disable the option.
+ *
+ * A setup running WITH its higher timeframe is the exception: that extension is
+ * the trend it is joining, not a chase. Measured flat, the rule threw away
+ * every trending setup in both directions — in a rising tape the longs sit
+ * above their 20 EMA and every one was refused, so the top picks could only
+ * ever be the counter-trend side, and in a trending tape they were offered
+ * nothing at all. The with-trend bound is wide (3 ATR, RSI 82) so a blow-off is
+ * still refused, and both sides are considered.
  */
 export function entryReady(row: any): boolean {
   if (!row) return false;
@@ -29,13 +37,17 @@ export function entryReady(row: any): boolean {
   const rsi = Number(ind.rsi);
   const long = row.side !== "short";
   if (!(price > 0)) return false;
+  // the higher timeframe this setup trades with, when the scan read one
+  const htf = String(row.htf_trend || ind.htf_trend || "").toLowerCase();
+  const withTrend = long ? htf === "up" : htf === "down";
   if (ema20 > 0 && atr > 0) {
     const stretch = long ? (price - ema20) / atr : (ema20 - price) / atr;
-    if (stretch > 0.75) return false;
+    const limit = withTrend ? 3 : 0.75;
+    if (stretch > limit) return false;
   }
   if (Number.isFinite(rsi)) {
-    if (long && rsi >= 75) return false;
-    if (!long && rsi <= 25) return false;
+    if (long && rsi >= (withTrend ? 82 : 75)) return false;
+    if (!long && rsi <= (withTrend ? 18 : 25)) return false;
   }
   return true;
 }
@@ -48,6 +60,11 @@ export function entryReady(row: any): boolean {
  * that cannot short, or — when `requireEntry` is set — too extended from its
  * 20 EMA to be a good entry today. The result is deduplicated by symbol and
  * never longer than `count`.
+ *
+ * A desk that takes both sides never lists one alone: when the picks all came
+ * out one way and the other side had a qualifying setup, that side's best joins
+ * the list in place of its weakest pick. The list is the order the setups are
+ * bought in, so a one-sided tape must not hide the other side's best entry.
  */
 export function pickTopPicks(rows: any[], options: TopPickOptions): any[] {
   const blocked = options.blocked || new Set();
@@ -57,7 +74,7 @@ export function pickTopPicks(rows: any[], options: TopPickOptions): any[] {
   if (!count) return [];
 
   const seen = new Set<string>();
-  return (Array.isArray(rows) ? rows : [])
+  const eligible = (Array.isArray(rows) ? rows : [])
     .filter((row) => row && row.symbol && !seen.has(row.symbol))
     .filter((row) => !blocked.has(row.symbol) && !open.has(row.symbol))
     .filter((row) => Number(row.entry) > 0 && Number(row.stop) > 0 && row.entry !== row.stop)
@@ -69,7 +86,28 @@ export function pickTopPicks(rows: any[], options: TopPickOptions): any[] {
       if (seen.has(row.symbol)) return false;
       seen.add(row.symbol);
       return true;
-    })
-    .slice(0, count)
-    .map((row) => ({ ...row, top_pick: true }));
+    });
+
+  const picked = eligible.slice(0, count);
+  const byScore = (a: any, b: any) => (Number(b.score) || 0) - (Number(a.score) || 0);
+  // both sides, when the desk takes both: the best setup of the missing side
+  // takes the weakest pick's place, so the list is never one way while the
+  // other side had something worth taking
+  if (allowShorts && count > 1 && picked.length) {
+    const missing = picked.some((row) => row.side !== "short")
+      ? picked.some((row) => row.side === "short")
+        ? null
+        : "short"
+      : "long";
+    const other = missing
+      ? eligible.find((row) => (missing === "short" ? row.side === "short" : row.side !== "short"))
+      : null;
+    if (other) {
+      if (picked.length < count) picked.push(other);
+      else picked[picked.length - 1] = other;
+      picked.sort(byScore);
+    }
+  }
+
+  return picked.map((row) => ({ ...row, top_pick: true }));
 }

@@ -268,6 +268,43 @@ assert(entryReady(chased[0]) === false, "entryReady refuses a chase far from the
 assert(picked({ count: 5, requireEntry: true, openSymbols: new Set(["A", "B", "C"]) }).length === 0, "always_take_top waits for its entry");
 assert(pickTopPicks(chased, { blocked: new Set(), openSymbols: new Set(), count: 5, requireEntry: true }).length === 0, "and refuses the extended row");
 
+// a trending tape: a setup running with its own trend is the trend, not a
+// chase, so both sides are considered — the flat test used to refuse every
+// trending row, which left the picks one-sided, or empty, whenever the tape ran
+const trendRow = (symbol, side, score, price, ema, htf, rsi) => ({
+  symbol,
+  side,
+  score,
+  entry: price,
+  stop: side === "long" ? price * 0.97 : price * 1.03,
+  price,
+  htf_trend: htf,
+  indicators: { ema20: ema, atr: price * 0.02, rsi },
+});
+const trendLong = trendRow("LNG", "long", 88, 100, 97, "up", 68);
+assert(entryReady(trendLong) === true, "a long running with its trend is a valid entry");
+assert(entryReady({ ...trendLong, htf_trend: "sideways" }) === false, "the same long with no trend is a chase");
+assert(entryReady({ ...trendLong, indicators: { ...trendLong.indicators, ema20: 90 } }) === false, "a long 5 ATR above its mean is still a blow-off");
+assert(entryReady({ ...trendLong, indicators: { ...trendLong.indicators, rsi: 88 } }) === false, "a with-trend long at RSI 88 is still overheated");
+const trendShort = trendRow("SHT", "short", 74, 100, 103, "down", 32);
+assert(entryReady(trendShort) === true, "a short running with its trend is a valid entry too");
+
+const tape = [trendLong, trendRow("LNG2", "long", 84, 50, 48.5, "up", 66), trendShort, trendRow("SHT2", "short", 70, 50, 51.5, "down", 34)];
+const trendPicks = pickTopPicks(tape, { blocked: new Set(), openSymbols: new Set(), allowShorts: true, count: 5, requireEntry: true });
+assert(trendPicks.some((row) => row.side !== "short") && trendPicks.some((row) => row.side === "short"), "a trending tape offers longs and shorts");
+const twoSlots = pickTopPicks(tape, { blocked: new Set(), openSymbols: new Set(), allowShorts: true, count: 2, requireEntry: true });
+assert(twoSlots.some((row) => row.side !== "short") && twoSlots.some((row) => row.side === "short"), "two slots still carry both sides");
+
+// a board where the shorts sweep the scores must not hide the best long
+const shortsHeavy = [
+  ...[90, 85, 80, 75, 70].map((score, i) => trendRow(`SH${i}`, "short", score, 100, 97, "range", 45)),
+  trendRow("ONLY", "long", 60, 100, 99.5, "up", 50),
+];
+const balanced = pickTopPicks(shortsHeavy, { blocked: new Set(), openSymbols: new Set(), allowShorts: true, count: 3, requireEntry: true });
+assert(balanced.some((row) => row.side !== "short"), "a short-heavy board still lists the best long");
+assert(balanced.length === 3, "and still fills every slot it was given");
+assert(pickTopPicks(shortsHeavy, { blocked: new Set(), openSymbols: new Set(), allowShorts: false, count: 3 }).every((row) => row.side !== "short"), "a long-only desk still takes only longs");
+
 // -------------------------------------------------------------- harmonics
 
 assert(HARMONIC.points === 5, "a harmonic pattern weighs 5 points");
