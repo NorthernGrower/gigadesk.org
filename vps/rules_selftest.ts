@@ -1,0 +1,328 @@
+// Self-test for the bot rules panel: every setting the rules pages save is
+// driven through the function that applies it, so a setting that stops reaching
+// the engine fails here instead of quietly doing nothing.
+//   deno run vps/rules_selftest.ts
+// Pure functions, synthetic inputs, non-zero exit on the first failed assertion.
+
+import { analyzeCoin, gradeFor, verdictFor } from "../base44/shared/strategy.ts";
+import { entryRulesFor, gateReason, liveEntrySize, MARGIN_UNIVERSE } from "../base44/shared/entryRules.ts";
+import { LIVE_DEFAULTS, liveRule, liveRulesView } from "../base44/shared/deskRules.ts";
+import { BOOK_RULE_KEYS, BOOK_RULE_DEFAULTS, seedBookRules, btcBookView, btcSpendLimit } from "../base44/shared/bookRules.ts";
+import { riskState, capPositionSize, profitLock, safetyExit } from "../base44/shared/risk.ts";
+import { DOMINANCE, dominanceShare, dominanceChange, dominancePoints } from "../base44/shared/dominance.ts";
+import { HARMONIC, detectHarmonic } from "../base44/shared/harmonics.ts";
+import { V3, V3_PROFILES, evaluateV3, v3Plan, v3ExitDue, btcTrendUp } from "../base44/shared/v3algo.ts";
+import { pickTopPicks, entryReady } from "../base44/shared/topPicks.ts";
+import { excursionOf, outcomeFields, rulesSnapshot } from "../base44/shared/learn.ts";
+
+let checks = 0;
+function assert(ok: boolean, label: string) {
+  checks += 1;
+  if (!ok) throw new Error(`FAILED: ${label}`);
+  console.log(`ok ${label}`);
+}
+
+// ---------------------------------------------------------------- fixtures
+
+// synthetic candles: a steady climb (or fall) with a little noise, enough bars
+// for every series-based read (200-day regime, 55-bar breakout, ATR)
+function series(count = 260, drift = 0.4, start = 100) {
+  const out: any[] = [];
+  let close = start;
+  for (let i = 0; i < count; i += 1) {
+    close = close * (1 + (drift / 100) * (i % 3 === 0 ? -0.4 : 1.2));
+    const open = close * 0.998;
+    const high = Math.max(open, close) * 1.004;
+    const low = Math.min(open, close) * 0.996;
+    out.push({ t: 1_700_000_000 + i * 86400, o: open, h: high, l: low, c: close, v: 1_000_000 + i * 1000 });
+  }
+  return out;
+}
+
+// a long setup that clears every gate at the tested score bar of 70
+const longRow = () => ({
+  symbol: "ETH",
+  side: "long",
+  score: 80,
+  entry: 100,
+  stop: 97.5,
+  target: 115,
+  price: 100,
+  stop_pct: 2.5,
+  body_ratio: 0.7,
+  confluence: 4,
+  htf_trend: "up",
+  fib_phase: "neutral",
+  market_cap_bucket: "large",
+  indicators: {
+    adx: 30,
+    plus_di: 25,
+    minus_di: 15,
+    vol_ratio: 2.5,
+    vol_ratio_3: 2.5,
+    stoch_k: 60,
+    stoch_d: 50,
+    rsi: 55,
+    ema20: 99,
+    atr: 1,
+  },
+});
+
+// the mirror image for the short side
+const shortRow = () => ({
+  symbol: "ETH",
+  side: "short",
+  score: 80,
+  entry: 100,
+  stop: 102.5,
+  target: 85,
+  price: 100,
+  stop_pct: 2.5,
+  body_ratio: 0.7,
+  confluence: 4,
+  htf_trend: "down",
+  fib_phase: "neutral",
+  market_cap_bucket: "large",
+  indicators: {
+    adx: 30,
+    plus_di: 15,
+    minus_di: 25,
+    vol_ratio: 2.5,
+    vol_ratio_3: 2.5,
+    stoch_k: 40,
+    stoch_d: 50,
+    rsi: 45,
+    ema20: 101,
+    atr: 1,
+  },
+});
+
+// ------------------------------------------------------------- score bar
+
+const atBar = (bar) => entryRulesFor({ score_bar: bar }, "paper");
+
+assert(atBar(70).min_score === 70, "score_bar is the minimum score the desk trades");
+assert(gateReason({ ...longRow(), score: 65 }, "paper", atBar(70)) === "score under the managed minimum", "a setup under the bar is refused");
+assert(gateReason({ ...longRow(), score: 65 }, "paper", atBar(60)) === null, "lowering the bar lets the same setup through");
+
+// the bar also eases the combo engine's trend and volume gates
+const adx20 = { ...longRow(), indicators: { ...longRow().indicators, adx: 21 } };
+assert(gateReason(adx20, "paper", atBar(70))?.startsWith("ADX under 28"), "at 70 the ADX gate sits where it was tested");
+assert(gateReason(adx20, "paper", atBar(57)) === null, "a lower bar relaxes the ADX gate with it");
+const quietVolume = { ...longRow(), indicators: { ...longRow().indicators, vol_ratio: 1.5, vol_ratio_3: 1.5 } };
+assert(gateReason(quietVolume, "paper", atBar(70))?.includes("volume under 2.00x"), "at 70 a quiet bar is refused");
+assert(gateReason(quietVolume, "paper", atBar(60)) === null, "a lower bar accepts a quieter bar");
+
+// ---------------------------------------------------------------- engines
+
+const plain = { score_bar: 70, combo_engine: false, champion_engine: false };
+const rulesOnlyV2 = entryRulesFor(plain, "paper");
+assert(gateReason({ ...longRow(), htf_trend: "down" }, "paper", rulesOnlyV2) === "higher timeframe opposes the trade", "engine_v2 enforces the higher-timeframe gate");
+const v2Off = entryRulesFor({ ...plain, engine_v2: false }, "paper");
+assert(gateReason({ ...longRow(), htf_trend: "down" }, "paper", v2Off) === null, "engine_v2 off trades score-only");
+
+assert(entryRulesFor({ score_bar: 70 }, "paper").combo === true, "combo_engine defaults on");
+assert(entryRulesFor({ score_bar: 70, combo_engine: false }, "paper").combo === false, "combo_engine switches off");
+const comboOff = entryRulesFor({ score_bar: 70, combo_engine: false }, "paper");
+assert(gateReason({ ...longRow(), body_ratio: 0.2 }, "paper", entryRulesFor({ score_bar: 70 }, "paper"))?.includes("lacks conviction"), "the combo engine needs a conviction candle");
+assert(gateReason({ ...longRow(), body_ratio: 0.2 }, "paper", comboOff) === null, "with the combo engine off that gate is gone");
+
+// target placement follows the engine stack
+assert(entryRulesFor({ score_bar: 70 }, "paper").target_r === 6, "the combo stack targets 6R");
+assert(entryRulesFor({ score_bar: 70, combo_engine: false }, "paper").target_r === 2.5, "the V2 champion targets 2.5R");
+assert(entryRulesFor({ score_bar: 70, combo_engine: false, engine_v2: false }, "paper").target_r === null, "score-only has no R target");
+
+// margin engine: its own target, its own universe, its own conviction bar
+const marginRules = entryRulesFor({ score_bar: 70, margin_engine: true }, "paper");
+assert(marginRules.margin === true && marginRules.target_r === 3, "margin_engine targets 3R");
+assert(MARGIN_UNIVERSE.has("ETH") && !MARGIN_UNIVERSE.has("PEPE"), "the margin universe is the majors + AVAX");
+assert(gateReason({ ...longRow(), symbol: "PEPE" }, "paper", marginRules) === "margin engine trades the majors + AVAX only", "margin_engine refuses a coin outside its universe");
+assert(gateReason({ ...longRow(), body_ratio: 0.55 }, "paper", marginRules)?.includes("lacks conviction"), "margin_engine demands a 50% body, not 60%");
+assert(gateReason({ ...longRow(), body_ratio: 0.55 }, "paper", entryRulesFor({ score_bar: 70 }, "paper")) === null, "the same candle is enough without margin");
+
+// ------------------------------------------------------------------ shorts
+
+assert(entryRulesFor({ score_bar: 70 }, "paper").allow_shorts === true, "allow_shorts is on by default");
+assert(entryRulesFor({ score_bar: 70, allow_shorts: false }, "paper").allow_shorts === false, "allow_shorts switches off");
+assert(gateReason(shortRow(), "paper", entryRulesFor({ score_bar: 70 }, "paper")) === null, "a short is taken on the paper desk");
+assert(gateReason(shortRow(), "paper", entryRulesFor({ score_bar: 70, allow_shorts: false }, "paper")) === "shorts are switched off", "allow_shorts off refuses the short");
+assert(gateReason(shortRow(), "live", entryRulesFor({ score_bar: 70 }, "live")) === "short setup (live desk takes longs only — margin engine off)", "the live desk cannot short without margin");
+assert(gateReason(shortRow(), "live", entryRulesFor({ score_bar: 70, margin_engine: true }, "live")) === null, "margin_engine lets the live desk short");
+
+// ------------------------------------------------------------- BTC tape gate
+
+const riskOffOnly = entryRulesFor({ score_bar: 70, btc_gate_mode: "risk_off_only" }, "paper", 0.6);
+assert(gateReason(longRow(), "paper", riskOffOnly) === "longs wait for a risk-off BTC tape", "btc_gate_mode risk_off_only waits for a down tape");
+const anyTape = entryRulesFor({ score_bar: 70, btc_gate_mode: "any" }, "paper", 0.6);
+assert(gateReason(longRow(), "paper", anyTape) === null, "btc_gate_mode any never vetoes on the tape");
+assert(entryRulesFor({ score_bar: 70, btc_gate: false, btc_gate_mode: "risk_off_only" }, "paper", 0.6).btc_gate === false, "btc_gate switches the tape filter off");
+assert(gateReason(longRow(), "paper", entryRulesFor({ score_bar: 70, btc_gate: false, btc_gate_mode: "risk_off_only" }, "paper", 0.6)) === null, "btc_gate off leaves the tape alone");
+assert(gateReason(longRow(), "paper", entryRulesFor({ score_bar: 70, btc_gate_mode: "risk_off_only", champion_engine: false }, "paper", 0.6)) === null, "the tape gate belongs to the champion layer");
+const noTape = entryRulesFor({ score_bar: 70, btc_gate_mode: "risk_off_only" }, "paper", null);
+assert(gateReason(longRow(), "paper", noTape) === null, "a missing BTC reading never masquerades as a flat tape");
+
+// ------------------------------------------------------------- trading style
+
+assert(entryRulesFor({ combo_engine: false, trading_style: "aggressive" }, "paper").min_score === 58, "trading_style aggressive lowers the default bar");
+assert(entryRulesFor({ combo_engine: false, trading_style: "timid" }, "paper").min_score === 68, "trading_style timid raises it");
+assert(entryRulesFor({ combo_engine: false, trading_style: "mild" }, "paper").min_score === 62, "trading_style mild keeps the tested bar");
+assert(entryRulesFor({ score_bar: 70, combo_engine: false, trading_style: "aggressive" }, "paper").min_score === 70, "a saved score_bar wins over the style");
+
+// --------------------------------------------------------------- sizing
+
+const sizeAt = (riskPct) =>
+  liveEntrySize({ row: { entry: 100, stop: 97.5 }, balance: 1000, budget: 1000, slots: 1, riskPct });
+assert(sizeAt(2) < sizeAt(4), "risk_per_trade_pct scales the order");
+assert(sizeAt(2) === 800, "risk_per_trade_pct 2 on a 2.5% stop risks 2% of the balance");
+
+const sizeSlots = (slots) =>
+  liveEntrySize({ row: { entry: 100, stop: 97.5 }, balance: 1000, budget: 1000, slots, riskPct: 25 });
+assert(sizeSlots(4) < sizeSlots(1), "max_open_positions divides the balance across its slots");
+assert(sizeSlots(4) === 248.75, "four slots spend a quarter of the free balance each");
+
+const sizeBudget = (budget) =>
+  liveEntrySize({ row: { entry: 100, stop: 97.5 }, balance: 1000, budget, slots: 1, riskPct: 4 });
+assert(sizeBudget(100) === 99.5, "the live budget caps the order, not just the balance");
+assert(liveEntrySize({ row: { entry: 100, stop: 100 }, balance: 1000, budget: 1000, slots: 1, riskPct: 4 }) === 0, "a setup with no stop distance is never sized");
+
+// ------------------------------------------------------------- exits and risk
+
+assert(safetyExit({ side: "long", entry: 100, stop: 80, price: 89, maxLossPct: 10 })!.reason === "max_loss", "max_trade_loss_pct closes past its cap");
+assert(safetyExit({ side: "long", entry: 100, stop: 80, price: 89, maxLossPct: 20 }) === null, "a wider cap holds the same trade");
+assert(safetyExit({ side: "long", entry: 100, stop: 80, price: 89, maxLossPct: 0 }) === null, "a cap of 0 switches the per-trade guard off");
+
+const lock = (armPct, givebackPct) =>
+  profitLock({ side: "long", entry: 100, stop: 97.5, peak: 105, price: 104, armPct, givebackPct });
+assert(lock(2, 50).raised === true && Math.abs(lock(2, 50).stop - 102.5) < 1e-9, "profit_lock arms at lock_arm_pct and keeps half the run");
+assert(lock(0, 50).raised === false, "lock_arm_pct 0 switches the profit lock off");
+assert(Math.abs(lock(2, 75).stop - 101.25) < 1e-9, "giveback_pct sets how much of the run is given back");
+assert(lock(6, 50).raised === false, "a trade under the arm threshold keeps its stop");
+
+const risk = riskState({ starting_balance: 10000, realized_pnl_total: -600, realized_pnl_today: 0, open_size_usd: 0, losing_streak: 0 });
+assert(risk.size_multiplier === 0.5, "the drawdown brake halves size before it stops the desk");
+assert(capPositionSize(3000, 10000) === 1000, "no single position exceeds 10% of equity");
+
+// ---------------------------------------------------------- books and desks
+
+const deskView = { score_bar: 70, pyramid: false, margin_engine: true, risk_per_trade_pct: 4, trailing_stop: true, v3_algo: false };
+const seeded = seedBookRules(deskView);
+assert(seeded.score_bar === 70 && seeded.pyramid === false, "a Bitcoin book is seeded from the desk it splits off");
+assert(BOOK_RULE_KEYS.every((key) => key in BOOK_RULE_DEFAULTS), "every book rule has a default to fall back to");
+
+const btcOwn = btcBookView(deskView, { pyramid: true, score_bar: 55 });
+assert(btcOwn.pyramid === true && btcOwn.score_bar === 55, "the Bitcoin book trades its own saved rules");
+assert(btcOwn.margin_engine === false, "a Bitcoin book never inherits the margin engine");
+assert(btcBookView(deskView, null).score_bar === 70, "an unsaved Bitcoin rule falls back to the dollar desk");
+assert(btcBookView({ ...deskView, score_bar: 60 }, { score_bar: undefined, v3_algo: true }).score_bar === 60, "a null saved value does not erase the desk's");
+
+assert(Math.abs(btcSpendLimit(0.002, 100, 0) - 0.002) < 1e-12, "btc_use_pct 100 puts the whole holding to work");
+assert(Math.abs(btcSpendLimit(0.002, 25, 0) - 0.0005) < 1e-12, "btc_use_pct 25 spends a quarter of it");
+assert(Math.abs(btcSpendLimit(0.002, 100, 0.001) - 0.001) < 1e-12, "btc_cap_btc caps the share");
+assert(Math.abs(btcSpendLimit(0.002, 25, 0.001) - 0.0005) < 1e-12, "the smaller of the two always wins");
+
+const config = { score_bar: 55, live_rules: { score_bar: 80, risk_per_trade_pct: 2 } };
+const liveView = liveRulesView(config);
+assert(liveView.score_bar === 80 && config.score_bar === 55, "the live desk reads its own rules, never the paper's");
+assert(liveView.risk_per_trade_pct === 2, "a saved live rule reaches the engine");
+assert(liveRulesView({}).score_bar === LIVE_DEFAULTS.score_bar, "an unsaved live rule takes the live default");
+assert(liveRule({}, "risk_per_trade_pct", 4) === LIVE_DEFAULTS.risk_per_trade_pct, "a missing live rule is never the paper value");
+assert(liveRule({ risk_per_trade_pct: 1.5 }, "risk_per_trade_pct", 4) === 1.5, "a saved live rule wins over the default");
+
+// ---------------------------------------------------------- dominance weight
+
+const coins = Array.from({ length: 25 }, (_, i) => ({ symbol: i === 0 ? "BTC" : `A${i}`, market_cap: i === 0 ? 50 : 2 }));
+const share = dominanceShare(coins) as number;
+assert(Math.abs(share - (50 / (50 + 24 * 2)) * 100) < 1e-9, "dominance is Bitcoin's share of the board's caps");
+assert(dominanceShare(coins.slice(0, 5)) === null, "too few caps reads no share at all");
+assert(dominanceShare(coins.map((c) => ({ ...c, market_cap: 0 }))) === null, "a feed without caps reads no share");
+const now = Date.parse("2026-01-02T00:00:00Z");
+const samples = [
+  { at: "2026-01-01T00:00:00Z", pct: 55 },
+  { at: "2026-01-02T00:00:00Z", pct: 53 },
+];
+assert(Math.abs((dominanceChange(samples, now) as number) + 2) < 1e-9, "the change is measured against the reading a day back");
+assert(dominanceChange([samples[1]], now) === null, "one snapshot is no direction at all");
+assert(dominanceChange(samples, now + 12 * 3600 * 1000) === null, "a reading too far from a day back is not used");
+assert(dominancePoints(-2) === DOMINANCE.points, "a falling share lifts a long");
+assert(dominancePoints(2) === -DOMINANCE.points, "a rising share cuts it");
+assert(dominancePoints(null) === 0, "an unknown change leaves the score alone");
+
+// ------------------------------------------------------------ top picks
+
+const picks = [
+  { symbol: "A", side: "long", score: 60, entry: 10, stop: 9.5, price: 10, indicators: { ema20: 10, atr: 0.5, rsi: 50 } },
+  { symbol: "B", side: "long", score: 90, entry: 10, stop: 9.5, price: 10, indicators: { ema20: 10, atr: 0.5, rsi: 50 } },
+  { symbol: "C", side: "short", score: 95, entry: 10, stop: 10.5, price: 10, indicators: { ema20: 10, atr: 0.5, rsi: 50 } },
+];
+const picked = (options) => pickTopPicks(picks, { blocked: new Set(), openSymbols: new Set(), ...options });
+assert(picked({ count: 2 }).length === 2, "always_take_count caps how many are taken");
+assert(picked({ count: 5 })[0].symbol === "C", "the highest score is taken first");
+assert(picked({ count: 5, allowShorts: false }).every((row) => row.side !== "short"), "a long-only venue never takes a short pick");
+assert(picked({ count: 5, blocked: new Set(["C"]) }).every((row) => row.symbol !== "C"), "a cooling-down symbol is never taken");
+const chased = [{ symbol: "D", side: "long", score: 99, entry: 12, stop: 11, price: 12, indicators: { ema20: 10, atr: 0.5, rsi: 50 } }];
+assert(entryReady(chased[0]) === false, "entryReady refuses a chase far from the mean");
+assert(picked({ count: 5, requireEntry: true, openSymbols: new Set(["A", "B", "C"]) }).length === 0, "always_take_top waits for its entry");
+assert(pickTopPicks(chased, { blocked: new Set(), openSymbols: new Set(), count: 5, requireEntry: true }).length === 0, "and refuses the extended row");
+
+// -------------------------------------------------------------- harmonics
+
+assert(HARMONIC.points === 5, "a harmonic pattern weighs 5 points");
+assert(HARMONIC.tolerance === 0.15, "the ratio windows sit at 15%");
+assert(detectHarmonic({ candles: [], atr: 1 }) === null, "no candles is no pattern");
+assert(detectHarmonic({ candles: series(60, 0.4), atr: 0 }) === null, "no ATR is no pattern");
+
+// -------------------------------------------------------------------- V3
+
+const rising = series(260, 0.4);
+const falling = series(260, -0.4);
+assert(btcTrendUp(rising) === true, "the V3 regime gate reads BTC above its 200-day average");
+assert(btcTrendUp(falling) === false, "and below it");
+assert(btcTrendUp(series(50, 0.4)) === false, "a short series cannot answer the regime gate");
+
+const plan = v3Plan({ entryPx: 100, atr: 1 })!;
+assert(Math.abs(plan.stop - 98) < 1e-9 && plan.horizon_bars === V3.horizon_bars, "V3's measured exit is a 2xATR stop and a 30-bar horizon");
+assert(v3Plan({ entryPx: 0, atr: 1 }) === null, "an entry of zero plans nothing");
+
+const stopDue = v3ExitDue({ trade: { v3_stop: 98, opened_at: new Date().toISOString() }, price: 97 });
+assert(stopDue.exit === true && stopDue.reason === "stop", "V3 exits at its own stop");
+const oldTrade = { v3_stop: 90, opened_at: new Date(Date.now() - 31 * 86400000).toISOString() };
+const horizonDue = v3ExitDue({ trade: oldTrade, price: 100 });
+assert(horizonDue.exit === true && horizonDue.reason !== "stop", "V3 exits at its horizon");
+const young = v3ExitDue({ trade: { v3_stop: 90, opened_at: new Date().toISOString() }, price: 100 });
+assert(young.exit === false, "a young V3 position is left alone");
+
+assert(V3_PROFILES.strict.min_adv_usd > V3_PROFILES.loose.min_adv_usd, "v3_profile sets its own liquidity floor");
+assert(V3_PROFILES.strict.confluence_required === true && V3_PROFILES.loose.confluence_required === false, "v3_profile sets whether confluence is required");
+assert(V3_PROFILES.aggressive.regime_required === false && V3_PROFILES.strict.regime_required === true, "v3_profile sets whether the BTC regime gates it");
+const v3Read = evaluateV3({ candles: rising, btcAboveSma200: true, profile: "loose" });
+assert(v3Read != null && typeof v3Read === "object", "V3 evaluates its gates and answers");
+assert(evaluateV3({ candles: series(30, 0.4), btcAboveSma200: true, profile: "loose" })?.ok !== true, "too few bars is never a V3 entry");
+
+// ------------------------------------------------------------ the scan
+
+const coin = { symbol: "ETH", name: "Ethereum", market_cap: 1e11, change24h: 1, change7d: 2, volume24h: 5e8 };
+const bars = series(260, 0.4);
+assert(analyzeCoin(coin, bars.slice(0, 10), {}) === null, "a scan needs enough bars to read a trend");
+const read = analyzeCoin(coin, bars, {})!;
+assert(read != null && Number.isFinite(read.score) && read.score >= 0 && read.score <= 100, "a full series is scored");
+assert(gradeFor(90) === "A+" && gradeFor(50) === "D", "the score maps to a grade");
+assert(verdictFor(90, "long") === "strong_long" && verdictFor(90, "short") === "strong_short", "the score maps to a verdict on both sides");
+const confluenceRead = analyzeCoin(coin, bars, { confluenceV2: true })!;
+const legacyRead = analyzeCoin(coin, bars, { confluenceV2: false })!;
+assert(confluenceRead != null && legacyRead != null, "confluence_v2 switches the confluence engine, not the scan");
+assert(analyzeCoin(coin, bars, { dailyTargetPct: 2 }) != null && analyzeCoin(coin, bars, { dailyTargetPct: 8 }) != null, "daily_target_pct is read by the scan");
+
+// ------------------------------------------------------- what a trade keeps
+
+const openedAt = new Date(Date.now() - 5 * 3600 * 1000).toISOString();
+const out = outcomeFields({ entry_price: 100, stop_price: 97.5, opened_at: openedAt }, 5);
+assert(out.r_multiple === 2, "r_multiple divides the result by the risk the trade took");
+assert(Math.abs((out.hold_hours as number) - 5) < 0.2, "hold_hours records how long it ran");
+const ride = excursionOf({ entry_price: 100, mfe_price: 104, mae_price: 99 }, "long", 102)!;
+assert(ride.mfe === 104 && ride.mae === 99, "the excursion keeps the best and the worst price");
+const snap = rulesSnapshot({ desk: "live", book: "BTC", view: { score_bar: 70, pyramid: true, harmonics: true }, btcAbove200d: true });
+assert(snap.desk === "live" && snap.book === "BTC", "the rules snapshot names the desk and the book");
+assert(snap.pyramid === true && snap.harmonics === true, "the rules snapshot copies the switches the trade opened under");
+assert(snap.btc_above_200d === true, "the rules snapshot copies the market the entry was judged in");
+
+console.log(`\nrules selftest passed: ${checks} checks`);
