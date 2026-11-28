@@ -149,6 +149,12 @@ export function harmonicPlan({
   if (!(target > 0) || (long ? !(target > entry) : !(target < entry)))
     target = long ? entry + minR * risk : entry - minR * risk;
   const reward = Math.abs(target - entry) / risk;
+  // the pattern's symmetry, which the article says is what its risk/reward
+  // rests on: a CD leg that matches AB is the "AB=CD" confluence, and one that
+  // does not is a weaker shape worth reading on the closed trade
+  const ab = num(hit.ab);
+  const cd = num(hit.cd);
+  const symmetry = ab > 0 && cd > 0 ? ` · CD is ${r2(cd / ab)}× AB` : "";
   return {
     side: long ? "long" : "short",
     entry: r8(entry),
@@ -164,6 +170,6 @@ export function harmonicPlan({
     atr: r8(atr),
     reason: `${hit.name} ${hit.direction} completed at its reversal zone (${r8(lo)}–${r8(hi)}): entry ${r8(entry)}, stop ${r8(stop)} just beyond D (${r2(riskPct)}% risk), target ${r8(target)} at ${r1(reward)}R${
       targetZone1 ? ` — target zone 1 ${r8(targetZone1[0])}–${r8(targetZone1[1])}` : ""
-    }${targetZone2 ? `, zone 2 ${r8(targetZone2[0])}–${r8(targetZone2[1])}` : ""}`,
+    }${targetZone2 ? `, zone 2 ${r8(targetZone2[0])}–${r8(targetZone2[1])}` : ""}${symmetry}`,
   };
 }
