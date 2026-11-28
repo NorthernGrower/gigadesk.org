@@ -54,7 +54,7 @@ export default function TopPicks({
   if (!shown.length) return <BestWorstPositions positions={positions} />;
 
   return (
-    <div className={shown.length > 1 ? 'grid gap-4 sm:grid-cols-2' : undefined}>
+    <div className={shown.length > 1 ? 'grid gap-4 lg:grid-cols-2' : undefined}>
       {shown.map((pick) => (
         <BestBuyCard
           key={pick.row.symbol || pick.side}
