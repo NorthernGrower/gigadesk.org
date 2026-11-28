@@ -2278,8 +2278,10 @@ export default async function (req) {
             quantity: round(real.filled_qty || realSizeUsd / r.entry, 8),
             size_usd: round(realSizeUsd),
             stop_price: measured ? measured.v3_stop : r.stop,
-            target_price: measured || r.v3 ? null : liveUseEngine ? liveEngineTarget(rl) : r.target,
-            target_r: measured || r.v3 ? 0 : liveEngine.targetR,
+            // a harmonic entry keeps the target its own pattern set, and its own
+            // R, so the desk's exits manage it exactly as the pattern planned
+            target_price: measured || r.v3 ? null : r.harmonic ? r.target : liveUseEngine ? liveEngineTarget(rl) : r.target,
+            target_r: measured || r.v3 ? 0 : r.harmonic ? r.risk_reward : liveEngine.targetR,
             ...(r.v3
               ? {
                   v3_algo: true,
@@ -2358,8 +2360,9 @@ export default async function (req) {
           quantity: round(qty, 8),
           size_usd: round(sizeUsd),
           stop_price: measured ? measured.v3_stop : r.stop,
-          target_price: measured || r.v3 ? null : paperUseEngine ? paperEngineTarget(r) : r.target,
-          target_r: measured || r.v3 ? 0 : paperEngine.targetR,
+          // a harmonic entry keeps the pattern's own target and R (see above)
+          target_price: measured || r.v3 ? null : r.harmonic ? r.target : paperUseEngine ? paperEngineTarget(r) : r.target,
+          target_r: measured || r.v3 ? 0 : r.harmonic ? r.risk_reward : paperEngine.targetR,
           ...(r.v3
             ? {
                 v3_algo: true,
@@ -2480,7 +2483,13 @@ export default async function (req) {
             btcQty = btcSizeUsd / (btcRow.entry * btcUsdNow);
           }
           if (!(btcSizeUsd >= 10) || !(btcQty > 0)) continue;
-          const btcTarget = btcRow.v3 ? null : paperBtcUseEngine ? paperBtcEngineTarget(btcRow) : btcRow.target;
+          const btcTarget = btcRow.v3
+            ? null
+            : btcRow.harmonic
+              ? btcRow.target
+              : paperBtcUseEngine
+                ? paperBtcEngineTarget(btcRow)
+                : btcRow.target;
           const btcCreated = await base44.entities.Trade.create({
             symbol: btcRow.symbol,
             name: btcRow.name,
@@ -2493,7 +2502,7 @@ export default async function (req) {
             size_usd: round(btcSizeUsd),
             stop_price: btcMeasured ? btcMeasured.v3_stop : round(btcRow.stop, 8),
             target_price: btcMeasured || btcTarget == null ? null : round(btcTarget, 8),
-            target_r: btcMeasured || btcRow.v3 ? 0 : paperBtcEngine.targetR,
+            target_r: btcMeasured || btcRow.v3 ? 0 : btcRow.harmonic ? btcRow.risk_reward : paperBtcEngine.targetR,
             ...(btcRow.v3
               ? {
                   v3_algo: true,
@@ -2678,7 +2687,13 @@ export default async function (req) {
             if (!(sizeBtcUsd >= 10)) continue;
             const baseQty = round(sizeBtc / btcLiveRow.entry, 8);
             if (!(baseQty > 0)) continue;
-            const btcTargetLive = btcLiveRow.v3 ? null : liveBtcUseEngine ? liveBtcEngineTarget(btcLiveRow) : btcLiveRow.target;
+            const btcTargetLive = btcLiveRow.v3
+              ? null
+              : btcLiveRow.harmonic
+                ? btcLiveRow.target
+                : liveBtcUseEngine
+                  ? liveBtcEngineTarget(btcLiveRow)
+                  : btcLiveRow.target;
             const btcRationale = [
               ...(btcLiveRow.reasons || []),
               `BTC-quoted market ${btcLiveRow.symbol}/XBT on ${live.conn.label} — ${round(sizeBtcUsd, 2)} USD at BTC ${round(btcUsdNow, 2)}`,
@@ -2699,7 +2714,7 @@ export default async function (req) {
                 size_usd: sizeBtcUsd,
                 stop_price: btcLiveMeasured ? btcLiveMeasured.v3_stop : round(btcLiveRow.stop, 8),
                 target_price: btcLiveMeasured || btcTargetLive == null ? null : round(btcTargetLive, 8),
-                target_r: btcLiveMeasured || btcLiveRow.v3 ? 0 : liveEngine.targetR,
+                target_r: btcLiveMeasured || btcLiveRow.v3 ? 0 : btcLiveRow.harmonic ? btcLiveRow.risk_reward : liveEngine.targetR,
                 ...(btcLiveRow.v3
                   ? {
                       v3_algo: true,
@@ -2780,7 +2795,7 @@ export default async function (req) {
               size_usd: sizeBtcUsd,
               stop_price: btcLiveMeasured ? btcLiveMeasured.v3_stop : round(btcLiveRow.stop, 8),
               target_price: btcLiveMeasured || btcTargetLive == null ? null : round(btcTargetLive, 8),
-              target_r: btcLiveMeasured || btcLiveRow.v3 ? 0 : liveEngine.targetR,
+              target_r: btcLiveMeasured || btcLiveRow.v3 ? 0 : btcLiveRow.harmonic ? btcLiveRow.risk_reward : liveEngine.targetR,
               ...(btcLiveRow.v3
                 ? {
                     v3_algo: true,
