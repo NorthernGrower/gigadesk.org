@@ -203,6 +203,10 @@
       "type": "number",
       "description": "The USD value of one unit of quote_asset when the trade opened — 1 for USD trades, BTC's dollar price for BTC-quoted ones"
     },
+    "exit_fx_usd": {
+      "type": "number",
+      "description": "The BTC rate a pyramiding leg re-sized the trade at, when one joined. Exit P&L is translated at this rate (or fx_usd) so a pair move is not divided by a size booked at an older rate"
+    },
     "opened_at": {
       "type": "string",
       "format": "date-time"

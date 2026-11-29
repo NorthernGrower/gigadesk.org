@@ -15,6 +15,14 @@ import { toUsd } from "../../shared/quotes.ts";
  * is the pair's own move, and the dollar figure is that move at the rate
  * given. A USD trade takes the same path with a factor of one.
  */
+function exitFxOf(trade, liveBtcUsd = 0) {
+  if (trade?.quote_asset !== "BTC") return 1;
+  // the trade was sized and risked at this rate: converting its pair move at
+  // today's rate instead made a good move read as a sliver of profit
+  return Number(trade.exit_fx_usd) > 0 ? Number(trade.exit_fx_usd)
+    : Number(trade.fx_usd) || liveBtcUsd || 1;
+}
+
 function closingValues(trade, price, fx = 1) {
   const entry = Number(trade.entry_price) || 0;
   const qty = Number(trade.quantity) || 0;
@@ -98,11 +106,10 @@ export default async function (req) {
         Number(coins.find((c) => c.symbol === symbol)?.price) ||
         Number(freshPx.get(String(symbol || "").toUpperCase())) ||
         0;
-      // a BTC-quoted position's levels are in bitcoin: its exit is the pair's
-      // price at the rate, and its P&L is translated at that same rate
-      const fxOf = (t) => (t.quote_asset === "BTC" ? btcUsd : 1);
+      // a BTC-quoted position's levels are in bitcoin: its exit and P&L are
+      // translated at the rate the trade was opened (or last added to) at.
       const inQuote = (t, priceUsd) => {
-        const fx = fxOf(t);
+        const fx = exitFxOf(t, btcUsd);
         return fx > 0 ? (Number(priceUsd) || 0) / fx : 0;
       };
       const closeable = openTrades.filter(
@@ -172,7 +179,7 @@ export default async function (req) {
             dustNote = `The exchange holds ${sell.held_qty} ${openTrade.symbol}, below its minimum sellable amount — closed here without an order.`;
           } else if (sell.avg_price) closePrice = sell.avg_price;
         }
-        const closed = closingValues(openTrade, closePrice, fxOf(openTrade));
+        const closed = closingValues(openTrade, closePrice, exitFxOf(openTrade, btcUsd));
         if (dustNote) {
           closed.alert.message = `${closed.alert.message} ${dustNote}`;
           closed.alert.severity = "warning";
@@ -216,14 +223,20 @@ export default async function (req) {
       }
       let size = Number(trade.size_usd) || 0;
       let qty = Number(trade.quantity) || 0;
-      // a Bitcoin paper proposal is paid from the Bitcoin book's own cash, never the dollar cash
+      // a Bitcoin paper proposal is paid from the Bitcoin book's own cash,
+      // never the dollar cash. That cash is in BTC while the proposal's size is
+      // in dollars, so both the cap and the deduction must translate at the
+      // rate the proposal was made at — comparing dollars with bitcoin made
+      // every BTC proposal fail the cash check and book a negative balance.
       const isBtcPaper = isPaper && trade.quote_asset === "BTC";
+      const paperFx = isBtcPaper ? Number(trade.fx_usd) || 0 : 1;
       const paperCash = isBtcPaper ? Number(config?.btc_cash_balance) || 0 : cash;
-      if (isPaper && size > paperCash) {
-        size = paperCash;
-        qty = Number(trade.entry_price) ? size / Number(trade.entry_price) : 0;
+      const cashInSizeUnits = isBtcPaper ? paperCash * paperFx : paperCash;
+      if (isPaper && size > cashInSizeUnits) {
+        size = cashInSizeUnits;
+        qty = Number(trade.entry_price) ? size / (Number(trade.entry_price) * (paperFx || 1)) : 0;
       }
-      if (size <= 0) {
+      if (size <= 0 || (isBtcPaper && !(paperFx > 0))) {
         return Response.json({ error: "Not enough balance to open this position" }, { status: 400 });
       }
 
@@ -356,7 +369,7 @@ export default async function (req) {
       });
       if (!real && isPaper && config) {
         await base44.entities.BotConfig.update(config.id, isBtcPaper
-          ? { btc_cash_balance: round((Number(config.btc_cash_balance) || 0) - size) }
+          ? { btc_cash_balance: round(Math.max(0, (Number(config.btc_cash_balance) || 0) - size / paperFx), 8) }
           : { cash_balance: round(cash - size) });
       }
       return Response.json({ ok: true, status: "open", cash: round(!real && isPaper ? cash - size : cash) });
@@ -380,12 +393,14 @@ export default async function (req) {
       const freshPx = await fetchLivePrices([String(trade.symbol || "").toUpperCase(), "BTC"]).catch(
         () => new Map(),
       );
-      // a BTC-quoted position's own market is priced in bitcoin, so its exit
-      // and its P&L are translated at the rate — a dollar price compared
-      // with a BTC entry would book a nonsense result
-      const btcUsd = Number(coins.find((c) => c.symbol === "BTC")?.price) || Number(freshPx.get("BTC")) || 0;
-      const fx = isBtcQuote ? btcUsd : 1;
-      if (!(fx > 0)) {
+      // a BTC-quoted position's own market is priced in bitcoin. The dollar
+      // feed gives the pair's USD price, converted at the live rate so the
+      // price itself is right; P&L is translated at the rate the trade was
+      // opened at (see exitFxOf), or the pair's own move is divided
+      // by a size fixed at an older rate and shows as a fraction of itself.
+      const liveFx = Number(coins.find((c) => c.symbol === "BTC")?.price) || Number(freshPx.get("BTC")) || 0;
+      const fx = exitFxOf(trade, liveFx);
+      if (!(liveFx > 0) || !(fx > 0)) {
         return Response.json(
           { error: "No live Bitcoin price right now — the position was left open, try again in a moment" },
           { status: 502 },

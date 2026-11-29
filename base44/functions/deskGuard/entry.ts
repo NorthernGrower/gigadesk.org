@@ -116,8 +116,14 @@ export default async function (req) {
       for (const t of open) {
         const quote = String(t.quote_asset || "").toUpperCase() === "BTC" ? "BTC" : "USD";
         // a BTC-quoted position's levels are in bitcoin: its tape is the
-        // pair's price, taken from the same dollar quote at the rate
-        const fx = quote === "BTC" ? btcUsd : 1;
+        // pair's price, taken from the dollar feed. For P&L that tape must be
+        // translated at the rate the trade was opened (or last re-sized at) —
+        // using today's rate against a size fixed at the old one made a solid
+        // pair move read as a sliver of profit at the stop. Without a stored
+        // rate the live one is the only option.
+        let fx = quote === "BTC"
+          ? Number(t.exit_fx_usd) > 0 ? Number(t.exit_fx_usd) : Number(t.fx_usd) || btcUsd
+          : 1;
         if (!(fx > 0)) continue;
         const priceUsd = Number(prices.get(String(t.symbol || "").toUpperCase())) || 0;
         if (!(priceUsd > 0)) continue; // cannot price it: leave it for the next pass

@@ -529,10 +529,17 @@ export default async function (req) {
       const qty = Number(t.quantity) || 0;
       const size = Number(t.size_usd) || 0;
       // a BTC-quoted position's entry and exit are both in BTC, so its P&L is
-      // the pair's own move; the dollar figure is that move at the rate when it
-      // closes. A USD position takes the same path with a factor of one.
+      // the pair's own move; the dollar figure is that move at the rate the
+      // position was sized and risked with, never today's rate. Using the live
+      // rate here would divide a pair's +3% move by a size fixed at yesterday's
+      // BTC price and show a sliver of profit — the desk then closed winners
+      // early because the percentage said they were nearly flat. A pyramid leg
+      // re-sized the trade at the rate it was added, and carries that rate on
+      // the row, so it wins over the opening rate.
       const closedQuote = t.quote_asset === "BTC" ? "BTC" : "USD";
-      const closedFx = closedQuote === "BTC" ? btcUsdNow : 1;
+      const closedFx = closedQuote === "BTC"
+        ? Number(t.exit_fx_usd) > 0 ? Number(t.exit_fx_usd) : Number(t.fx_usd) || btcUsdNow
+        : 1;
       const pnlInQuote = side === "long" ? (exitPrice - entry) * qty : (entry - exitPrice) * qty;
       const pnl = toUsd(pnlInQuote, closedQuote, closedFx);
       const pnlPct = size ? (pnl / size) * 100 : 0;
@@ -1093,6 +1100,10 @@ export default async function (req) {
               updates.quantity = newQty;
               updates.size_usd = t.size_usd;
               updates.adds = t.adds;
+              // the leg joined at this cycle's bitcoin price and the size was
+              // converted at it: exit P&L must translate at that rate, not the
+              // older one the opening leg was sized with
+              if (addQuote === "BTC") updates.exit_fx_usd = round(addRate, 8);
               await base44.entities.Alert.create({
                 symbol: t.symbol,
                 title: `${t.symbol} pyramided`,
