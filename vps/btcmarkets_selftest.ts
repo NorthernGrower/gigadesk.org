@@ -140,4 +140,29 @@ assert(
   "BTC positions with no dollar pair still contribute unrealised profit",
 );
 
+// ---- 7. a failed account read must never wipe the saved holdings. A check
+// returns no balances on failure; writing that over the connection is what made
+// the live BTC desk show a much smaller balance after each login.
+const savedBalances = [{ asset: "BTC", total: 0.00123456, spot: 0.00123456 }, { asset: "USD", total: 500 }];
+const failedRead = { ok: false, balances: [] as any[], message: "temporary lockout" };
+const patchBalances = (account: any, saved: any[]) =>
+  account.ok ? keepBalances(account.balances) : saved;
+assert(
+  close(pickBtcBalance(patchBalances(failedRead, savedBalances)), 0.00123456),
+  "a failed check keeps the last good Bitcoin balance instead of zeroing it",
+);
+assert(
+  close(pickBtcBalance(patchBalances({ ok: true, balances: [{ asset: "BTC", total: 0.001, spot: 0.001 }] }, savedBalances)), 0.001),
+  "a successful check still refreshes the holding",
+);
+assert(
+  close(pickBtcBalance(patchBalances({ ok: true, balances: [] }, savedBalances)), 0),
+  "an account that genuinely holds no Bitcoin reads zero",
+);
+const shownBtc = (row: any) => Number(row.spot > 0 ? row.spot : row.total) || 0;
+assert(
+  close(shownBtc({ asset: "BTC", total: 0.002, spot: 0.0005 }), 0.0005),
+  "the desk shows spendable spot Bitcoin, not margin collateral counted as holdings",
+);
+
 console.log("all BTC-market self-tests passed");

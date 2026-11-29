@@ -29,8 +29,10 @@ export default function useSavedBalance(connectionId, status) {
           setSavedBalance((prev) => ({
             usd: conn.balance_usd ?? prev?.usd ?? null,
             // the exchange's Bitcoin holding stays on screen even when a bot
-            // cycle skips its own read: without it the live BTC desk fell to 0
-            btc: btcRow ? Number(btcRow.total) || 0 : prev?.btc ?? null,
+            // cycle skips its own read: without it the live BTC desk fell to 0.
+            // KuCoin reports margin collateral in `total` but only `spot` can
+            // fund an order — show the spendable figure the bot actually uses
+            btc: btcRow ? Number(btcRow.spot > 0 ? btcRow.spot : btcRow.total) || 0 : prev?.btc ?? null,
             asOf: conn.balance_updated_at || prev?.asOf || null,
           }));
         }

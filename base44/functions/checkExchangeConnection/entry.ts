@@ -75,7 +75,11 @@ export default async function(req) {
       status_message: account.message.slice(0, 300),
       can_trade: account.canTrade,
       last_checked_at: new Date().toISOString(),
-      balances: keepBalances(account.balances),
+      // a failed read reports no holdings at all: writing that empty list over
+      // the last good one erased the exchange's Bitcoin from the connection,
+      // and the next login read a wiped balance (0 BTC) instead of the holding.
+      // Only a successful read may replace the saved balances.
+      ...(account.ok ? { balances: keepBalances(account.balances) } : {}),
       // save the fresh balance so the desk keeps a figure when a later
       // read fails; a failed read backs the key off so the saver and the
       // desk stop retrying it into a longer exchange-side lockout
