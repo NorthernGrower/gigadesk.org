@@ -376,6 +376,9 @@ assert(tradeableCandidates([{ symbol: "BTC" }], "BTC").length === 1, "and still 
 // the paper panel saves the same lock keys the server reads, so a lock set on a
 // paper book reaches the cycle instead of being dropped on save
 const { bookRuleKeys } = await import("../src/lib/bookRules.js");
+// keys the panels save outside a book's own rule set: the whole-desk switches
+// (the analyst, the BTC markets toggle) and fields the config holds on its own
+const DESK_LEVEL = new Set(["analyst_on", "btc_markets", "starting_balance", "margin_engine", "margin_leverage"]);
 for (const book of ["USD", "BTC"]) {
   assert(bookRuleKeys("paper", book).includes("profit_lock"), `the paper ${book} book saves the profit lock`);
   assert(
@@ -383,8 +386,8 @@ for (const book of ["USD", "BTC"]) {
     `and the paper ${book} book keeps its arm and give-back settings`,
   );
   assert(
-    bookRuleKeys("paper", book).every((k) => BOOK_RULE_KEYS.includes(k) || k === "starting_balance"),
-    `every rule the paper ${book} panel saves is one the desk reads`,
+    bookRuleKeys("paper", book).every((k) => DESK_LEVEL.has(k) || BOOK_RULE_KEYS.includes(k)),
+    `every book rule the paper ${book} panel saves is one the desk reads`,
   );
 }
 
