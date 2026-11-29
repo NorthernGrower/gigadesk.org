@@ -19,28 +19,43 @@ import { fmtPct, fmtUsd } from '@/lib/format';
 const historyCaches = new Map();
 const HISTORY_TTL = 60000;
 
-function ensureHistory(desk) {
-  const cached = historyCaches.get(desk);
+function ensureHistory(desk, book = 'USD') {
+  const key = `${desk}:${book}`;
+  const cached = historyCaches.get(key);
   if (cached && Date.now() - cached.at < HISTORY_TTL) return Promise.resolve(cached);
-  const pendingKey = `pending:${desk}`;
+  const pendingKey = `pending:${key}`;
   if (!historyCaches.has(pendingKey)) {
     historyCaches.set(
       pendingKey,
       (async () => {
+        const btcBook = book === 'BTC';
         const closedPage = await base44.entities.Trade.filter(
           { status: 'closed', mode: desk === 'live' ? 'real' : 'paper' },
-          { sort: 'closed_at', limit: 1000, fields: ['pnl_usd', 'closed_at'] },
+          { sort: 'closed_at', limit: 1000, fields: ['pnl_usd', 'closed_at', 'quote_asset', 'fx_usd'] },
         );
         const me = await base44.auth.me();
         // live candles are stored under a live-suffixed owner so the paper
-        // history — and the paper desk reset — stay untouched
-        const candleOwner = desk === 'live' ? `${me?.id}|live` : me?.id;
+        // history — and the paper desk reset — stay untouched, and each
+        // Bitcoin book keeps its own key so a BTC candle never mixes with a
+        // dollar one
+        const candleOwner = btcBook
+          ? desk === 'live'
+            ? `${me?.id}|livebtc`
+            : `${me?.id}|btc`
+          : desk === 'live'
+            ? `${me?.id}|live`
+            : me?.id;
         const candlePage = await base44.entities.EquityCandle.filter(
           { owner: candleOwner },
           { sort: 'day', limit: 1000 },
         );
-        const value = { at: Date.now(), closedItems: closedPage.items || [], candleItems: candlePage.items || [] };
-        historyCaches.set(desk, value);
+        // the dollar book and the Bitcoin book are different markets: a BTC
+        // trade's dollars are not a dollar-book trade, and the other way round
+        const closedItems = (closedPage.items || []).filter((t) =>
+          btcBook ? t.quote_asset === 'BTC' : t.quote_asset !== 'BTC',
+        );
+        const value = { at: Date.now(), closedItems, candleItems: candlePage.items || [] };
+        historyCaches.set(key, value);
         return value;
       })().finally(() => {
         historyCaches.delete(pendingKey);
@@ -48,6 +63,14 @@ function ensureHistory(desk) {
     );
   }
   return historyCaches.get(pendingKey);
+}
+
+// a BTC book's figures are bitcoin, not dollars: enough decimals to see a day
+// move on a holding of a few thousandths, and none beyond it
+function fmtBtc(v) {
+  const n = Number(v) || 0;
+  const digits = Math.abs(n) >= 1 ? 4 : 8;
+  return `${n.toFixed(digits).replace(/0+$/, '').replace(/\.$/, '')} BTC`;
 }
 
 function Stat({ label, value, tone = 'neutral', hint }) {
@@ -61,17 +84,18 @@ function Stat({ label, value, tone = 'neutral', hint }) {
   );
 }
 
-function EquityTooltip({ active, payload }) {
+function EquityTooltip({ active, payload, btc = false }) {
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
+  const fmt = btc ? fmtBtc : fmtUsd;
   return (
     <div className="rounded-xl border border-border bg-popover px-3 py-2 text-[11px] shadow-lg">
       <p className="font-heading font-medium">{p.label}</p>
       <p className="num mt-1 text-muted-foreground">
-        O {fmtUsd(p.open)} · C {fmtUsd(p.close)}
+        O {fmt(p.open)} · C {fmt(p.close)}
       </p>
       <p className="num text-muted-foreground">
-        H {fmtUsd(p.high)} · L {fmtUsd(p.low)}
+        H {fmt(p.high)} · L {fmt(p.low)}
       </p>
       {p.live ? <p className="mt-1 text-accent">Live position, marked to market</p> : null}
     </div>
@@ -151,11 +175,32 @@ function renderCandles(points) {
   };
 }
 
-export default function EquityPanel({ startingBalance = 10000, dailyTargetPct = 2, liveEquity = null, desk = 'paper' }) {
+export default function EquityPanel({
+  startingBalance = 10000,
+  dailyTargetPct = 2,
+  liveEquity = null,
+  desk = 'paper',
+  // the book this chart belongs to: a Bitcoin desk reads its own candles, in
+  // bitcoin, and a dollar desk its own, in dollars
+  book = 'USD',
+  btcRate = 0,
+}) {
   const [state, setState] = useState({ loading: true, points: [], stats: null, error: null });
+  const btc = book === 'BTC';
+  const fmtVal = btc ? fmtBtc : fmtUsd;
 
   useEffect(() => {
     let cancelled = false;
+
+    // a closed trade's result in the book's own money: a BTC trade's dollars
+    // divided by the rate it was sized at, so the chart reads bitcoin
+    const rate = Number(btcRate) || 0;
+    const bookPnl = (t) => {
+      const raw = Number(t.pnl_usd) || 0;
+      if (!btc) return raw;
+      const fx = Number(t.fx_usd) || rate;
+      return fx > 0 ? raw / fx : 0;
+    };
 
     const load = async () => {
       // the effect re-fires on every bot cycle (liveEquity moves); reloading
@@ -167,7 +212,7 @@ export default function EquityPanel({ startingBalance = 10000, dailyTargetPct = 
         // bot cycle (liveEquity moves) and each reload used to re-fetch the
         // full closed-trade and candle histories, tripping the entity rate
         // limit — a short cache keeps the chart current without the storm
-        const history = await ensureHistory(desk);
+        const history = await ensureHistory(desk, book);
         const trades = history.closedItems;
         if (cancelled) return;
 
@@ -220,7 +265,7 @@ export default function EquityPanel({ startingBalance = 10000, dailyTargetPct = 
           for (const t of trades) {
             const key = String(t.closed_at || '').slice(0, 10);
             if (!key) continue;
-            const pnl = Number(t.pnl_usd) || 0;
+            const pnl = bookPnl(t);
             let day = byDay.get(key);
             if (!day) {
               day = { key, open: running, high: running, low: running, close: running, pnl: 0 };
@@ -272,10 +317,10 @@ export default function EquityPanel({ startingBalance = 10000, dailyTargetPct = 
           }
         }
 
-        const wins = trades.filter((t) => (Number(t.pnl_usd) || 0) > 0);
-        const losses = trades.filter((t) => (Number(t.pnl_usd) || 0) < 0);
-        const grossProfit = wins.reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0);
-        const grossLoss = losses.reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0);
+        const wins = trades.filter((t) => bookPnl(t) > 0);
+        const losses = trades.filter((t) => bookPnl(t) < 0);
+        const grossProfit = wins.reduce((a, t) => a + bookPnl(t), 0);
+        const grossLoss = losses.reduce((a, t) => a + bookPnl(t), 0);
         const net = grossProfit + grossLoss;
 
         setState({
@@ -306,7 +351,7 @@ export default function EquityPanel({ startingBalance = 10000, dailyTargetPct = 
       cancelled = true;
       window.removeEventListener('bot:tick', load);
     };
-  }, [startingBalance, liveEquity, desk]);
+  }, [startingBalance, liveEquity, desk, book, btcRate]);
 
   const { stats, points, loading, error } = state;
   const net = stats?.net || 0;
@@ -319,13 +364,18 @@ export default function EquityPanel({ startingBalance = 10000, dailyTargetPct = 
 
   const lows = points.map((p) => p.low);
   const highs = points.map((p) => p.high);
-  const pad = points.length ? Math.max((Math.max(...highs) - Math.min(...lows)) * 0.1, 10) : 0;
+  const spread = points.length ? Math.max(...highs) - Math.min(...lows) : 0;
+  // a dollar chart pads by ten dollars, a bitcoin one by a fraction of the
+  // holding it is drawing — ten bitcoin of padding would flatten it to a line
+  const pad = points.length ? (btc ? Math.max(spread * 0.1, Math.max(...highs) * 0.01 || 0.0001) : Math.max(spread * 0.1, 10)) : 0;
   const yDomain = points.length ? [Math.min(...lows) - pad, Math.max(...highs) + pad] : ['auto', 'auto'];
 
   return (
     <div className="surface p-4">
       <div className="flex items-center justify-between">
-        <p className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">{desk === 'live' ? 'Live equity' : 'Paper equity'}</p>
+        <p className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+          {desk === 'live' ? 'Live' : 'Paper'} equity{btc ? ' · bitcoin' : ''}
+        </p>
         <span className="num text-[11px] text-muted-foreground">target {fmtPct(dailyTargetPct)} / day</span>
       </div>
 
@@ -335,7 +385,7 @@ export default function EquityPanel({ startingBalance = 10000, dailyTargetPct = 
         <p className="mt-4 text-sm text-destructive">{error}</p>
       ) : points.length === 0 ? (
         <div className="mt-4 space-y-1">
-          <p className="num text-3xl font-semibold">{fmtUsd(startingBalance)}</p>
+          <p className="num text-3xl font-semibold">{fmtVal(startingBalance)}</p>
           <p className="text-sm text-muted-foreground">
             No closed trades yet — the candles build as the bot takes profit or stops out.
           </p>
@@ -345,10 +395,10 @@ export default function EquityPanel({ startingBalance = 10000, dailyTargetPct = 
           <div className="mt-3 flex items-end justify-between">
             <div>
               <p className={`num text-3xl font-semibold ${net >= 0 ? 'text-primary' : 'text-destructive'}`}>
-                {fmtUsd(points[points.length - 1].equity)}
+                {fmtVal(points[points.length - 1].equity)}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                from {fmtUsd(points[points.length - 1].open)} · realised {fmtUsd(net)}
+                from {fmtVal(points[points.length - 1].open)} · realised {fmtVal(net)}
               </p>
             </div>
             <span className={`num text-sm ${net >= 0 ? 'text-primary' : 'text-destructive'}`}>
@@ -375,9 +425,11 @@ export default function EquityPanel({ startingBalance = 10000, dailyTargetPct = 
                   axisLine={false}
                   tickLine={false}
                   width={62}
-                  tickFormatter={(v) => `$${Math.round(Number(v) / 100) / 10}k`}
+                  tickFormatter={(v) =>
+                    btc ? Number(v).toFixed(5) : `$${Math.round(Number(v) / 100) / 10}k`
+                  }
                 />
-                <Tooltip content={<EquityTooltip />} cursor={{ stroke: 'hsl(var(--border))' }} />
+                <Tooltip content={<EquityTooltip btc={btc} />} cursor={{ stroke: 'hsl(var(--border))' }} />
                 <Line
                   type="monotone"
                   dataKey="equity"
@@ -402,7 +454,7 @@ export default function EquityPanel({ startingBalance = 10000, dailyTargetPct = 
               hint={stats.breakevens ? `${stats.wins}W · ${stats.losses}L · ${stats.breakevens} flat` : `${stats.wins}W · ${stats.losses}L`}
             />
             <Stat label="Win rate" value={`${stats.winRate.toFixed(0)}%`} tone={stats.winRate >= 50 ? 'up' : 'neutral'} />
-            <Stat label="Avg win" value={fmtUsd(stats.avgWin)} tone="up" />
+            <Stat label="Avg win" value={fmtVal(stats.avgWin)} tone="up" />
             <Stat
               label="Profit factor"
               value={stats.profitFactor ? stats.profitFactor.toFixed(2) : '—'}

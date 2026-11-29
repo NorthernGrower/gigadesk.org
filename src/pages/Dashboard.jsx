@@ -452,9 +452,9 @@ export default function Dashboard() {
               />
 
               {btcMode ? (
-                // the Bitcoin book has no equity chart of its own, and the
-                // dollar one would be a different book's line: its ledger is
-                // shown here instead, labelled as its own
+                // the Bitcoin book's own ledger, and the same equity chart the
+                // dollar book gets — drawn from this book's candles in bitcoin
+                <>
                 <div className="surface p-4">
                   <p className="text-[10px] uppercase tracking-[0.16em] text-amber-300">
                     Bitcoin book
@@ -494,10 +494,26 @@ export default function Dashboard() {
                     </div>
                   </div>
                   <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
-                    This is the Bitcoin book's own ledger — its own bankroll, cash, positions and results.
-                    The dollar book's equity chart is not shown here, because it is a different book's line.
+                    This is the Bitcoin book's own ledger — its own bankroll, cash, positions and results — and the
+                    chart below is its own line, in bitcoin. The dollar book's equity chart is never shown here,
+                    because it is a different book's line.
                   </p>
                 </div>
+                <EquityPanel
+                  desk="paper"
+                  book="BTC"
+                  btcRate={btcRate}
+                  startingBalance={
+                    view.startingBtc != null
+                      ? Number(view.startingBtc)
+                      : btcRate > 0
+                        ? (Number(view.startingBalance) || 0) / btcRate
+                        : 0
+                  }
+                  liveEquity={btcRate > 0 ? (Number(view.equity) || 0) / btcRate : 0}
+                  dailyTargetPct={btcTargetPct}
+                />
+                </>
               ) : (
                 <EquityPanel
                   startingBalance={view.startingBalance}

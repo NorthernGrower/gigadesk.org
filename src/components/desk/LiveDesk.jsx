@@ -347,9 +347,9 @@ export default function LiveDesk({
           />
 
           {btcMode ? (
-            // the Bitcoin book has no equity chart of the account's own, and the
-            // dollar one is a different book's line: its account is summarised
-            // here instead
+            // the account's own Bitcoin, summarised above the same equity chart
+            // the dollar desk has — drawn from this book's own candles
+            <>
             <div className="surface p-4">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[10px] uppercase tracking-[0.16em] text-amber-300">Bitcoin account</p>
@@ -384,6 +384,22 @@ export default function LiveDesk({
                 </div>
               </div>
             </div>
+            {/* the same equity chart the dollar desk has, drawn from this
+                book's own candles in bitcoin: its holding plus its open legs'
+                P&L, marked to market */}
+            <EquityPanel
+              desk="live"
+              book="BTC"
+              btcRate={btcRate}
+              startingBalance={btcBalance}
+              liveEquity={
+                btcRate > 0
+                  ? btcBalance + (Number(btcBook.live_unrealized) || 0) / btcRate
+                  : btcBalance
+              }
+              dailyTargetPct={btcDayPct}
+            />
+          </>
           ) : (
             <EquityPanel
               desk="live"

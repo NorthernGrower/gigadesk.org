@@ -3040,7 +3040,7 @@ export default async function (req) {
     // and the four equity-candle reads — in one parallel round instead of
     // eight serial waits; this chain was seconds of every cycle
     stage = "stats";
-    const [todays, realizedAgg, deployedAgg, btcRealizedAgg, btcDeployedAgg, prevCandlesPage, existingCandlePage, prevLivePage, existingLivePage] =
+    const [todays, realizedAgg, deployedAgg, btcRealizedAgg, btcDeployedAgg, prevCandlesPage, existingCandlePage, prevLivePage, existingLivePage, prevBtcPage, existingBtcPage, prevLiveBtcPage, existingLiveBtcPage] =
       await Promise.all([
         readAll({ status: "closed", closed_at: { $gte: dayStart.toISOString() }, created_by_id: user.id }),
         base44.entities.Trade.aggregate({ query: { status: "closed", mode: "paper", created_by_id: user.id }, sum: "pnl_usd" }),
@@ -3053,11 +3053,21 @@ export default async function (req) {
         base44.entities.EquityCandle.filter({ owner: user.id, day: todayKey }, { limit: 1 }),
         base44.entities.EquityCandle.filter({ owner: `${user.id}|live`, day: { $lt: todayKey } }, { sort: "-day", limit: 1 }),
         base44.entities.EquityCandle.filter({ owner: `${user.id}|live`, day: todayKey }, { limit: 1 }),
+        // the two Bitcoin books keep their own candles, in bitcoin, under their
+        // own owner keys: the chart on a BTC desk reads the book it belongs to
+        base44.entities.EquityCandle.filter({ owner: `${user.id}|btc`, day: { $lt: todayKey } }, { sort: "-day", limit: 1 }),
+        base44.entities.EquityCandle.filter({ owner: `${user.id}|btc`, day: todayKey }, { limit: 1 }),
+        base44.entities.EquityCandle.filter({ owner: `${user.id}|livebtc`, day: { $lt: todayKey } }, { sort: "-day", limit: 1 }),
+        base44.entities.EquityCandle.filter({ owner: `${user.id}|livebtc`, day: todayKey }, { limit: 1 }),
       ]);
     const prevCandles = asArray(prevCandlesPage);
     const existingCandle = asArray(existingCandlePage)[0];
     const prevLiveCandles = asArray(prevLivePage);
     const existingLive = asArray(existingLivePage)[0];
+    const prevBtcCandles = asArray(prevBtcPage);
+    const existingBtcCandle = asArray(existingBtcPage)[0];
+    const prevLiveBtcCandles = asArray(prevLiveBtcPage);
+    const existingLiveBtc = asArray(existingLiveBtcPage)[0];
     // the headline counter and the daily goal track the paper bot's results —
     // real trades already report through the live stats block
     // the headline counter, the daily goal and the equity candle are the dollar
@@ -3406,6 +3416,65 @@ export default async function (req) {
         ],
         { key: ["owner", "day"] },
       );
+    }
+
+    // ---- the Bitcoin books' own equity candles, in bitcoin: the same
+    // day-by-day history the dollar desks get, written under each book's own
+    // owner key so a BTC candle never mixes with a dollar one. The paper BTC
+    // book's equity is its own bankroll plus what it booked; the live BTC
+    // book's is the account's bitcoin plus its open legs' P&L, in bitcoin.
+    if (btcUsdNow > 0) {
+      const paperBtcEquityBtc = btcEquity / btcUsdNow;
+      const paperBtcOpen = existingBtcCandle
+        ? Number(existingBtcCandle.open)
+        : prevBtcCandles.length
+          ? Number(prevBtcCandles[0].close)
+          : btcStart / btcUsdNow;
+      const paperBtcHigh = existingBtcCandle ? Number(existingBtcCandle.high) || paperBtcOpen : paperBtcOpen;
+      const paperBtcLow = existingBtcCandle ? Number(existingBtcCandle.low) || paperBtcOpen : paperBtcOpen;
+      await base44.entities.EquityCandle.upsert(
+        [
+          {
+            owner: `${user.id}|btc`,
+            day: todayKey,
+            open: round(paperBtcOpen, 8),
+            high: round(Math.max(paperBtcHigh, paperBtcOpen, paperBtcEquityBtc), 8),
+            low: round(Math.min(paperBtcLow, paperBtcOpen, paperBtcEquityBtc), 8),
+            close: round(paperBtcEquityBtc, 8),
+            realized: round(btcRealizedToday / btcUsdNow, 8),
+            trades: btcTodays.length,
+          },
+        ],
+        { key: ["owner", "day"] },
+      );
+      // the live BTC book is only written when the account's bitcoin was read:
+      // a stale holding must never become candle history
+      if (btcHeld > 0) {
+        const liveBtcEquityBtc = btcHeld + liveBtcUnrealized / btcUsdNow;
+        const liveBtcOpen = existingLiveBtc
+          ? Number(existingLiveBtc.open)
+          : prevLiveBtcCandles.length
+            ? Number(prevLiveBtcCandles[0].close)
+            : liveBtcEquityBtc;
+        const liveBtcHigh = existingLiveBtc ? Number(existingLiveBtc.high) || liveBtcOpen : liveBtcOpen;
+        const liveBtcLow = existingLiveBtc ? Number(existingLiveBtc.low) || liveBtcOpen : liveBtcOpen;
+        const liveBtcRealizedBtc = liveBtcTodays.reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0) / btcUsdNow;
+        await base44.entities.EquityCandle.upsert(
+          [
+            {
+              owner: `${user.id}|livebtc`,
+              day: todayKey,
+              open: round(liveBtcOpen, 8),
+              high: round(Math.max(liveBtcHigh, liveBtcOpen, liveBtcEquityBtc), 8),
+              low: round(Math.min(liveBtcLow, liveBtcOpen, liveBtcEquityBtc), 8),
+              close: round(liveBtcEquityBtc, 8),
+              realized: round(liveBtcRealizedBtc, 8),
+              trades: liveBtcTodays.length,
+            },
+          ],
+          { key: ["owner", "day"] },
+        );
+      }
     }
 
     // the rows a desk displays at the top of its board: the highest scores, and
