@@ -49,7 +49,7 @@ const DEFAULT_CONFIG = {
   profit_mode: "compound",
   max_trade_loss_pct: 20,
   pyramid: false,
-  pyramid_trigger_pct: 1.5,
+  // the add trigger is baked in at 1.5%, not a saved setting
   combo_engine: true,
   margin_engine: false,
   sentiment_watch: true,
@@ -1024,9 +1024,9 @@ export default async function (req) {
           // an imported holding is not the bot's entry: it adds to its own trade only
           !(t.imported === true || t.pattern === "long/imported")
         ) {
-          // this book's own trigger, so a Bitcoin book and a dollar book each
-          // keep the setting saved on their own panel
-          const trigger = Number(deskCfg.pyramid_trigger_pct ?? 1.5) || 1.5;
+          // the 1.5% add trigger is baked into the bot; a saved value from the
+          // old panel is ignored
+          const trigger = 1.5;
           const origSize = (Number(t.size_usd) || 0) / (1 + 0.5 * addsSoFar);
           const addSize = round(origSize * 0.5, 2);
           // the leg in the money the book spends: dollars, or BTC on a Bitcoin
@@ -2110,14 +2110,16 @@ export default async function (req) {
       // path takes it from there — risk sizing, slots, cooldowns, approve mode,
       // the real-order switch. Once it is open the desk's ordinary exits run it,
       // because it is not a V3 trade: no 2xATR V3 stop, no 30-bar horizon.
-      const harmonicSettings = (view) => ({
-        target_r: Number(view.harmonic_target_r) || HARMONIC_ALGO.target_r,
-        stop_atr: Number(view.harmonic_stop_atr) || HARMONIC_ALGO.stop_atr,
-        require_confirmation: view.harmonic_confirm !== false,
+      // the tool's own settings are fixed at the tested values: the old panel
+      // let a desk change them, which let a saved value quietly weaken the plan
+      const harmonicSettings = () => ({
+        target_r: HARMONIC_ALGO.target_r,
+        stop_atr: HARMONIC_ALGO.stop_atr,
+        require_confirmation: HARMONIC_ALGO.require_confirmation,
       });
       const harmonicCandidates = (rows, view, hits, blocked, desk = "paper", btc = false) => {
         if (view.harmonic_algo !== true) return [];
-        const settings = harmonicSettings(view);
+        const settings = harmonicSettings();
         // only this book's own open positions keep a coin out, so the tool never
         // opens a second trade on a coin the gates or the picks already bought
         const openNow = openSetFor(desk, btc);

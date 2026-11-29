@@ -380,7 +380,6 @@ wired("trailing_stop", /trailing_stop !== false/);
 wired("trailing_trigger_pct", /trailing_trigger_pct/);
 wired("trailing_distance_pct", /trailing_distance_pct/);
 wired("pyramid", /pyramidOn = deskCfg\.pyramid === true/);
-wired("pyramid_trigger_pct", /deskCfg\.pyramid_trigger_pct/);
 wired("cooldown_minutes", /cooldown_minutes/);
 wired("sentiment_watch", /sentiment_watch/);
 wired("v3_exit", /v3_exit !== true/);
@@ -405,9 +404,10 @@ assert(/const capped = !stopHit/.test(cycle), "the cycle applies the loss cap to
 assert(/v3ExitDue\(\{/.test(cycle), "V3's horizon is still consulted after the stops");
 assert(/t\.v3_algo === true\) \{[\s\S]*?Math\.max\(stop, v3Stop\)/.test(guard), "the guard enforces the tighter V3 stop");
 assert(/if \(t\.v3_algo === true\) update\.v3_stop/.test(guard), "the guard files a raised stop on the V3 field too");
+assert(/const trigger = 1\.5;/.test(cycle), "the pyramid trigger is baked in at 1.5%");
 wired("harmonic_algo", /view\.harmonic_algo !== true/);
-wired("harmonic_target_r", /harmonic_target_r/);
-wired("harmonic_stop_atr", /harmonic_stop_atr/);
-wired("harmonic_confirm", /harmonic_confirm/);
+const harmonicCfg = /const harmonicSettings = \(\) => \(\{[\s\S]*?HARMONIC_ALGO\.target_r[\s\S]*?HARMONIC_ALGO\.stop_atr[\s\S]*?HARMONIC_ALGO\.require_confirmation[\s\S]*?\}\);/;
+assert(harmonicCfg.test(cycle), "the harmonic settings are baked in at the tool's defaults");
+assert(!/harmonic_target_r\s*[:=]\s*Number\(view/.test(cycle), "a saved harmonic R no longer reaches the cycle");
 
 console.log(`\nrules selftest passed: ${checks} checks`);

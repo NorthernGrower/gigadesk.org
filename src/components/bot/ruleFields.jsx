@@ -28,6 +28,17 @@ export function Toggle({ label, hint, checked, onChange }) {
   );
 }
 
+// A heading between groups of rules: money, entries, engines, exits and tools
+// each sit together on the panel instead of being mixed through one long list.
+export function SectionTitle({ title, hint }) {
+  return (
+    <div className="space-y-0.5 pt-1">
+      <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{title}</p>
+      {hint ? <p className="text-[11px] leading-snug text-muted-foreground">{hint}</p> : null}
+    </div>
+  );
+}
+
 // What the exchange account holds in Bitcoin, as the last bot cycle read it,
 // and what the Bitcoin book's own share and cap allow of it. Shown at the top
 // of the rules panel on both desks, so the book never asks how much to spend
@@ -169,8 +180,9 @@ export function deskRuleWarnings(rules) {
   return w;
 }
 
-// The risk and slot fields every desk sets in its own panel.
-export function riskFields(form, setNum, set) {
+// Money: how much the desk risks and how far it spreads that risk. These four
+// belong together, ahead of any entry or engine choice.
+export function riskFields(form, setNum) {
   return (
     <div className="grid grid-cols-2 gap-3">
       <Field label="Risk per trade %" hint="Share of the balance risked between entry and stop.">
@@ -185,27 +197,47 @@ export function riskFields(form, setNum, set) {
       <Field label="Cooldown (minutes)" hint="How long a coin is left alone after a trade closes.">
         <Input className="num" inputMode="numeric" value={form.cooldown_minutes} onChange={setNum('cooldown_minutes')} />
       </Field>
+    </div>
+  );
+}
+
+// What the desk buys: the score a setup must reach, and the top-pick option for
+// buying the best of the board even when a setup misses the gates.
+export function entryFields(form, setNum, setV) {
+  return (
+    <>
+      <ScoreBarField form={form} setNum={setNum} />
       <Toggle
         label="Always take the top picks"
         hint={`Buys the ${Number(form.always_take_count) || 5} highest scoring coins each cycle even when they miss the entry gates. Stops, targets, trailing and risk sizing are unchanged — it changes what is bought, not how it is managed.`}
         checked={form.always_take_top === true}
-        onChange={set('always_take_top')}
+        onChange={setV('always_take_top')}
       />
       {form.always_take_top === true ? (
         <Field label="How many top picks" hint="1 to 10. Still limited by free slots and the desk's risk brakes.">
           <Input className="num" inputMode="numeric" value={form.always_take_count} onChange={setNum('always_take_count')} />
         </Field>
       ) : null}
+    </>
+  );
+}
+
+// Everything that decides how an open trade is managed lives together: its
+// trailing stop, the hard loss cap, and — on the live desk — the profit lock
+// that runs on the five-minute guard while the app is closed.
+export function exitFields(form, setNum, setV, live = false) {
+  return (
+    <>
       <Toggle
         label="Trailing stop"
         hint={`Locks in profit once a trade is up ${form.trailing_trigger_pct}%.`}
         checked={form.trailing_stop}
-        onChange={set('trailing_stop')}
+        onChange={setV('trailing_stop')}
       />
       {form.trailing_stop ? (
-        <>
+        <div className="grid grid-cols-2 gap-3">
           <Field label="Arm trailing stop at" hint="The gain a trade must reach before the trail locks in.">
-            <Select value={String(form.trailing_trigger_pct)} onValueChange={(v) => set('trailing_trigger_pct')(Number(v))}>
+            <Select value={String(form.trailing_trigger_pct)} onValueChange={(v) => setV('trailing_trigger_pct')(Number(v))}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
@@ -223,14 +255,50 @@ export function riskFields(form, setNum, set) {
           <Field label="Trail distance %">
             <Input className="num" inputMode="decimal" value={form.trailing_distance_pct} onChange={setNum('trailing_distance_pct')} />
           </Field>
-        </>
+        </div>
       ) : null}
-    </div>
+      <Field
+        label="Max loss per trade %"
+        hint="The most one trade can lose, as a percent of what is deployed in it. A trade down this far is closed at market on the next bot cycle, even if its stop has not fired. This also overrides V3's hold. 0 turns the guard off."
+      >
+        <Input className="num" inputMode="decimal" value={form.max_trade_loss_pct} onChange={setNum('max_trade_loss_pct')} />
+      </Field>
+      <Toggle
+        label="Measured exit"
+        hint="Runs the researched exit on this desk's own entries instead of its fixed target: a 2×ATR stop from the entry bar, no target, and a 30-bar horizon. Stops, trailing and the loss cap still close a trade first, on V3 and ordinary entries alike. Leave it off while you compare."
+        checked={form.v3_exit === true}
+        onChange={setV('v3_exit')}
+      />
+      {live ? (
+        <div className="space-y-3 rounded-xl border border-border/60 bg-secondary/20 p-3">
+          <Toggle
+            label="Profit lock"
+            hint="Once a position is up by 2%, its stop is raised to keep half of the best price it reached — so a run books most of itself instead of riding back down. It runs every five minutes on the desk guard, holds while the app is closed, and only ever raises a stop."
+            checked={form.profit_lock !== false}
+            onChange={setV('profit_lock')}
+          />
+          {form.profit_lock !== false ? (
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <Field label="Arm at gain %" hint="How far in profit a position must be before its stop is raised.">
+                <Input className="num" inputMode="decimal" value={form.lock_arm_pct} onChange={setNum('lock_arm_pct')} />
+              </Field>
+              <Field
+                label="Give back %"
+                hint="How much of the best profit the lock allows back. 50 keeps half the move, 40 keeps more but exits sooner, 0 turns it off."
+              >
+                <Input className="num" inputMode="decimal" value={form.giveback_pct} onChange={setNum('giveback_pct')} />
+              </Field>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </>
   );
 }
 
-// The per-desk scan and engine settings: trading style, timeframe, market
-// coverage, tone watch and the engine toggles — each desk keeps its own.
+// How the desk reads the market: timeframe, coverage and the engines that
+// score what the scan sees. The three strategies sit together, each with the
+// weight that reads beside it rather than buried in a separate area.
 export function scanEngineFields(form, setNum, setV, market = null) {
   return (
     <>
@@ -276,12 +344,6 @@ export function scanEngineFields(form, setNum, setV, market = null) {
           </Select>
         </Field>
       </div>
-      <Field
-        label="Max loss per trade %"
-        hint="The most one trade can lose, as a percent of what is deployed in it. A trade down this far is closed at market on the next bot cycle, even if its stop has not fired. 0 turns the guard off."
-      >
-        <Input className="num" inputMode="decimal" value={form.max_trade_loss_pct} onChange={setNum('max_trade_loss_pct')} />
-      </Field>
       {market ? <DominanceNote market={market} /> : null}
       <div className="grid gap-2.5 sm:grid-cols-2">
         <Toggle
@@ -311,28 +373,30 @@ export function scanEngineFields(form, setNum, setV, market = null) {
           />
         ) : null}
         <Toggle
+          label="BTC dominance"
+          hint="Bitcoin's share of the board, as a weight at most: while that share falls money is leaving Bitcoin for the alts, so a long gains 5 points and a short loses them — and the other way round while it climbs. It never opens a trade and never blocks one; the score only orders the setups the gates already accepted."
+          checked={form.dominance !== false}
+          onChange={setV('dominance')}
+        />
+        <Toggle
           label="V3 algorithm"
           hint="Replaces the score bar on this desk with the researched daily gates: a 55-bar breakout or a Keltner thrust on a liquid pair, BTC above its 200-day average, and a survivor candle formation behind it. Long only; 2×ATR stop, no target, 30 daily bars."
           checked={form.v3_algo === true}
           onChange={setV('v3_algo')}
         />
+        {form.v3_algo === true ? (
+          <Toggle
+            label="Harmonic weight (V3)"
+            hint="A harmonic pattern (Gartley, Bat, Butterfly, Crab, Cypher, Shark, 5-0 or Three Drives) whose reversal zone the price is sitting in adds 5 points to a V3 setup's score, and one pointing the other way takes 5 away. It never opens a trade on its own."
+            checked={form.harmonics === true}
+            onChange={setV('harmonics')}
+          />
+        ) : null}
         <Toggle
           label="Harmonic patterns"
-          hint="V3 only, and a weight at most: a harmonic pattern (Gartley, Bat, Butterfly, Crab, Cypher, Shark, 5-0, Three Drives) whose reversal zone the price is sitting in adds 5 points to that V3 setup's score — one pointing the other way takes 5 away. It never opens a trade on its own and never blocks one; the score only decides the order V3 setups are taken in."
-          checked={form.harmonics === true}
-          onChange={setV('harmonics')}
-        />
-        <Toggle
-          label="BTC dominance"
-          hint="Bitcoin's share of the board, as a weight at most: while that share falls money is leaving Bitcoin for the alts, so a long gains 5 points and a short loses them — and the other way round while it climbs. It never opens a trade and never blocks one; the score only orders the setups the gates already accepted. Read once a cycle from the same market caps the scan uses."
-          checked={form.dominance !== false}
-          onChange={setV('dominance')}
-        />
-        <Toggle
-          label="Measured exit"
-          hint="Runs the researched exit on this desk's own entries instead of its fixed target: a 2×ATR stop from the entry bar, no target, and a 30-bar horizon. The exit study replayed V3's entries under 21 exit rules and this held to the horizon best — +7.18%, +7.76% and +1.62% per trade out of sample against the fixed target's +1.35%, +2.40% and −0.48%. It holds through a normal pullback instead of stopping out of a move still going, but it is a longer hold: the target, break-even, scale-out, trailing and mood exits are then skipped, exactly as V3's own are. Leave it off while you compare: the entry rules are unchanged either way."
-          checked={form.v3_exit === true}
-          onChange={setV('v3_exit')}
+          hint="A Gartley, Bat, Butterfly, Crab, Cypher, Shark, 5-0 or Three Drives completing at the price is traded on its own: entry at the reversal zone, stop just beyond it, target from the pattern's own projections. It waits for the last closed bar to turn its way, and needs no V3 switch. Ordinary exits manage the trade once it is open."
+          checked={form.harmonic_algo === true}
+          onChange={setV('harmonic_algo')}
         />
         <Toggle
           label="Desk analyst"
@@ -343,10 +407,10 @@ export function scanEngineFields(form, setNum, setV, market = null) {
       </div>
       {form.v3_algo === true ? (
         <p className="rounded-xl border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-[11px] leading-snug text-amber-300">
-          V3 is on for this desk: entries come from its daily gates, and its positions exit on their own
-          rules — target, break-even, trailing, scale-out, pyramiding and the market tone watch do not
-          apply to them. Measured on 63 out-of-sample trades at +8.42% per trade after modelled costs:
-          promising, not proven. Run it on paper first.
+          V3 is on for this desk: entries come from its daily gates. Its protective stop, trailing and loss cap still
+          close a trade before its 30-bar horizon; the fixed target, scale-out and pyramiding stay off V3 so the tested
+          rule is unchanged. Measured on 63 out-of-sample trades at +8.42% per trade after modelled costs: promising,
+          not proven. Run it on paper first.
         </p>
       ) : null}
       {form.analyst_on === true ? (
@@ -360,98 +424,33 @@ export function scanEngineFields(form, setNum, setV, market = null) {
 }
 
 // Pyramiding: winners earn size — the bot adds to a trade that is up by the
-// trigger, up to position max (twice the opening size). Each desk turns it
-// on separately.
-export function pyramidFields(form, setNum, setV) {
+// trigger, up to position max (twice the opening size). The 1.5% trigger is
+// baked into the bot; each desk only turns the tool on or off.
+export function pyramidFields(form, setV) {
   return (
-    <>
-      <Toggle
-        label="Pyramiding"
-        hint="The bot adds to a trade that is doing good: once it is up by the trigger, half the opening size joins at market. Position max is twice the opening size (two adds)."
-        checked={form.pyramid === true}
-        onChange={setV('pyramid')}
-      />
-      {form.pyramid ? (
-        <Field label="Add trigger %" hint="The gain a trade must hold before the bot adds to it. Keep it below this book's target: a trade that reaches its target closes before an add can fire, and the position needs at least $10 of opening size for the legs to be worth placing.">
-          <Select value={String(form.pyramid_trigger_pct ?? 1.5)} onValueChange={(v) => setV('pyramid_trigger_pct')(Number(v))}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Array.from(new Set([0.5, 1, 1.5, 2, 3, 5, Number(form.pyramid_trigger_pct) ?? 1.5]))
-                .filter((n) => Number.isFinite(n) && n > 0)
-                .sort((a, b) => a - b)
-                .map((pct) => (
-                  <SelectItem key={pct} value={String(pct)}>
-                    {pct}% gain
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        </Field>
-      ) : null}
-    </>
+    <Toggle
+      label="Pyramiding"
+      hint="The bot adds to a trade that is doing well: once it is up by 1.5%, half the opening size joins at market. Position max is twice the opening size (two adds). Stops and exits manage the whole position as usual."
+      checked={form.pyramid === true}
+      onChange={setV('pyramid')}
+    />
   );
 }
 
 // The harmonic pattern tool: a strategy of its own, never a V3 accessory. A
 // pattern that completes at the price is an entry — the tool sets the stop just
-// beyond the reversal zone and the target in R — and the desk's ordinary exits
-// run the trade once it is open. Neither it nor V3 gates the other.
-export function harmonicAlgoFields(form, setNum, setV) {
+// beyond the reversal zone and the target from its own projections — and the
+// desk's ordinary exits run the trade once it is open. The 2R target, 1.5 ATR
+// stop and confirmation on the last closed bar are baked into the tool, so a
+// desk only turns the strategy on or off.
+export function harmonicAlgoFields(form, setV) {
   return (
-    <>
-      <Toggle
-        label="Harmonic patterns"
-        hint="A Gartley, Bat, Butterfly, Crab, Cypher, Shark, 5-0 or Three Drives completing at the price is traded on its own: entry at the reversal zone, stop beyond it, target in R. It runs beside V3, never through it, and needs no V3 switch."
-        checked={form.harmonic_algo === true}
-        onChange={setV('harmonic_algo')}
-      />
-      {form.harmonic_algo ? (
-        <>
-          <Field label="Target (R)" hint="The smallest reward a target must pay for the risk it takes. The pattern's own target zones — 62–79% and 127–162% of its XA leg, projected from the reversal point — are used whenever they pay at least this much.">
-            <Select value={String(form.harmonic_target_r ?? 2)} onValueChange={(v) => setV('harmonic_target_r')(Number(v))}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {Array.from(new Set([1, 1.5, 2, 2.5, 3, 4, Number(form.harmonic_target_r) ?? 2]))
-                  .filter((n) => Number.isFinite(n) && n > 0)
-                  .sort((a, b) => a - b)
-                  .map((r) => (
-                    <SelectItem key={r} value={String(r)}>
-                      {r}R
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Stop (ATR)" hint="How far the stop sits beyond the entry, in daily ATRs. The pattern's own invalidation is used whenever it is nearer.">
-            <Select value={String(form.harmonic_stop_atr ?? 1.5)} onValueChange={(v) => setV('harmonic_stop_atr')(Number(v))}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {Array.from(new Set([1, 1.25, 1.5, 2, 2.5, 3, Number(form.harmonic_stop_atr) ?? 1.5]))
-                  .filter((n) => Number.isFinite(n) && n > 0)
-                  .sort((a, b) => a - b)
-                  .map((n) => (
-                    <SelectItem key={n} value={String(n)}>
-                      {n} ATR
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Toggle
-            label="Wait for confirmation"
-            hint="Trade the pattern only once the last closed bar has turned its way — price reaching the reversal zone is not the entry on its own. Off, the tool buys the moment price is in the zone."
-            checked={form.harmonic_confirm !== false}
-            onChange={setV('harmonic_confirm')}
-          />
-        </>
-      ) : null}
-    </>
+    <Toggle
+      label="Harmonic patterns"
+      hint="A Gartley, Bat, Butterfly, Crab, Cypher, Shark, 5-0 or Three Drives completing at the price is traded on its own: entry at the reversal zone once the last closed bar turns its way, stop just beyond the zone, target from the pattern's own projections. It runs beside V3, never through it, and needs no V3 switch. Ordinary exits manage the trade once it is open."
+      checked={form.harmonic_algo === true}
+      onChange={setV('harmonic_algo')}
+    />
   );
 }
 

@@ -58,13 +58,10 @@ export const LIVE_DEFAULTS = {
   lock_arm_pct: 2,
   giveback_pct: 50,
   // the harmonic pattern tool, a strategy of its own: a pattern at its reversal
-  // zone is an entry, with the tool's own stop and target. Independent of V3
+  // zone is an entry. Its 2R target, 1.5 ATR stop and confirmation are baked in.
   harmonic_algo: false,
-  harmonic_target_r: 2,
-  harmonic_stop_atr: 1.5,
-  harmonic_confirm: true,
   pyramid: false,
-  pyramid_trigger_pct: 1.5,
+  // the add trigger is baked in at 1.5%
 };
 
 // one live rule read: the saved live_rules value, else the live default

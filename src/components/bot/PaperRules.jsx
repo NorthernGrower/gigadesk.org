@@ -8,7 +8,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { pageItems, roundTo } from '@/lib/market';
 import { fmtUsd } from '@/lib/format';
 import { bookRuleKeys, bookRuleSet } from '@/lib/bookRules';
-import { Field, ScoreBarField, Toggle, WarningsBox, deskRuleWarnings, riskFields, scanEngineFields, pyramidFields, harmonicAlgoFields, BtcBalanceNote } from '@/components/bot/ruleFields';
+import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, pyramidFields, harmonicAlgoFields, BtcBalanceNote, SectionTitle } from '@/components/bot/ruleFields';
 // The margin engine is live-desk only — the paper panel never shows or saves it.
 
 // Each desk has a paper rules panel for each book. The books share the engine
@@ -44,11 +44,7 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
       btc_gate: view.btc_gate !== false,
       max_trade_loss_pct: view.max_trade_loss_pct ?? 20,
       pyramid: view.pyramid === true,
-      pyramid_trigger_pct: view.pyramid_trigger_pct ?? 1.5,
       harmonic_algo: view.harmonic_algo === true,
-      harmonic_target_r: view.harmonic_target_r ?? 2,
-      harmonic_stop_atr: view.harmonic_stop_atr ?? 1.5,
-      harmonic_confirm: view.harmonic_confirm !== false,
       v3_algo: view.v3_algo === true,
       always_take_top: view.always_take_top === true,
       always_take_count: view.always_take_count ?? 5,
@@ -98,11 +94,7 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
     btc_gate: paper.btc_gate,
     max_trade_loss_pct: roundTo(paper.max_trade_loss_pct, 1),
     pyramid: paper.pyramid === true,
-    pyramid_trigger_pct: roundTo(Number(paper.pyramid_trigger_pct) || 1.5, 2),
     harmonic_algo: paper.harmonic_algo === true,
-    harmonic_target_r: roundTo(Number(paper.harmonic_target_r) || 2, 2),
-    harmonic_stop_atr: roundTo(Number(paper.harmonic_stop_atr) || 1.5, 2),
-    harmonic_confirm: paper.harmonic_confirm !== false,
     v3_algo: paper.v3_algo === true,
     always_take_top: paper.always_take_top === true,
     always_take_count: Math.max(1, Math.min(10, Math.round(Number(paper.always_take_count) || 5))),
@@ -221,6 +213,7 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
         />
       ) : null}
 
+      <SectionTitle title="Money" hint="The paper bankroll and what this book risks on each trade." />
       <div className="grid grid-cols-2 gap-3">
         {isBtc ? (
           <Field label="Starting bankroll (BTC)" hint="Your paper Bitcoin book's bankroll in bitcoin. The desk translates it at the live BTC rate to size its trades; the dollar value below moves with BTC.">
@@ -255,12 +248,10 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
         </Field>
       </div>
 
-      <ScoreBarField form={paper} setNum={setPaperNum} />
+      {riskFields(paper, setPaperNum)}
 
-      {riskFields(paper, setPaperNum, setPaperV)}
-
-      {pyramidFields(paper, setPaperNum, setPaperV)}
-      {harmonicAlgoFields(paper, setPaperNum, setPaperV)}
+      <SectionTitle title="Entries" hint="The score a setup must reach, and whether the best of the board is taken anyway." />
+      {entryFields(paper, setPaperNum, setPaperV)}
 
       <Toggle
         label="Short trades"
@@ -269,7 +260,15 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
         onChange={setPaperV('allow_shorts')}
       />
 
+      <SectionTitle title="Reading the market" hint="Timeframe, coverage and the engines that score each setup." />
       {scanEngineFields(paper, setPaperNum, setPaperV, dominance)}
+
+      <SectionTitle title="Ways to trade" hint="Optional strategies that run beside the main engine. Each decides its own entries; their stops and targets stay fixed at the tested settings." />
+      {pyramidFields(paper, setPaperV)}
+      {harmonicAlgoFields(paper, setPaperV)}
+
+      <SectionTitle title="Exits" hint="How an open trade is protected and when it is let go." />
+      {exitFields(paper, setPaperNum, setPaperV)}
 
       <WarningsBox warnings={deskRuleWarnings(paper)} />
 

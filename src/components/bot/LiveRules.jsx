@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/components/ui/use-toast';
 import { roundTo } from '@/lib/market';
 import { bookRuleKeys, bookRuleSet } from '@/lib/bookRules';
-import { Field, ScoreBarField, Toggle, WarningsBox, deskRuleWarnings, riskFields, scanEngineFields, marginFields, pyramidFields, harmonicAlgoFields, BtcBalanceNote } from '@/components/bot/ruleFields';
+import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, marginFields, pyramidFields, harmonicAlgoFields, BtcBalanceNote, SectionTitle } from '@/components/bot/ruleFields';
 
 const EXCHANGE_LABELS = {
   binance_us: 'Binance US',
@@ -58,11 +58,7 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       margin_leverage: lr.margin_leverage ?? 2,
       max_trade_loss_pct: lr.max_trade_loss_pct ?? 20,
       pyramid: lr.pyramid === true,
-      pyramid_trigger_pct: lr.pyramid_trigger_pct ?? 1.5,
       harmonic_algo: lr.harmonic_algo === true,
-      harmonic_target_r: lr.harmonic_target_r ?? 2,
-      harmonic_stop_atr: lr.harmonic_stop_atr ?? 1.5,
-      harmonic_confirm: lr.harmonic_confirm !== false,
       v3_algo: lr.v3_algo === true,
       always_take_top: lr.always_take_top === true,
       always_take_count: lr.always_take_count ?? 5,
@@ -134,11 +130,7 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
         margin_leverage: Math.max(1, Math.min(5, Math.round(Number(live.margin_leverage) || 2))),
         max_trade_loss_pct: roundTo(live.max_trade_loss_pct, 1),
         pyramid: live.pyramid === true,
-        pyramid_trigger_pct: roundTo(Number(live.pyramid_trigger_pct) || 1.5, 2),
         harmonic_algo: live.harmonic_algo === true,
-        harmonic_target_r: roundTo(Number(live.harmonic_target_r) || 2, 2),
-        harmonic_stop_atr: roundTo(Number(live.harmonic_stop_atr) || 1.5, 2),
-        harmonic_confirm: live.harmonic_confirm !== false,
         v3_algo: live.v3_algo === true,
         always_take_top: live.always_take_top === true,
         always_take_count: Math.max(1, Math.min(10, Math.round(Number(live.always_take_count) || 5))),
@@ -195,6 +187,7 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
           fire at all. It shows whether or not real orders are switched on. */}
       {isBtc ? <BtcBalanceNote book={btcBook} rate={btcRate} blocked={btcBlocked} /> : null}
 
+      <SectionTitle title="Account" hint="The exchange the live orders go to, and how much of it this book may spend." />
       <Toggle
         label="Real orders"
         hint="When on, live-qualified longs are sent as market orders to the chosen exchange. Auto opens them, approved proposals fire them."
@@ -270,50 +263,22 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
         </div>
       ) : null}
 
-      <ScoreBarField form={live} setNum={setLiveNum} />
+      <SectionTitle title="Money" hint="What this book risks, how widely, and the money it may spend." />
+      {riskFields(live, setLiveNum)}
 
-      {riskFields(live, setLiveNum, setLiveV)}
+      <SectionTitle title="Entries" hint="The score a setup must reach, and whether the best of the board is taken anyway." />
+      {entryFields(live, setLiveNum, setLiveV)}
 
-      {pyramidFields(live, setLiveNum, setLiveV)}
-      {harmonicAlgoFields(live, setLiveNum, setLiveV)}
-
-      {/* the profit lock: the one exit that runs on the schedule, so a live
-          position keeps locking in profit while the app is closed */}
-      <div className="space-y-3 rounded-xl border border-border/60 bg-secondary/20 p-3">
-        <Toggle
-          label="Profit lock"
-          hint="Once a position is up by the arm threshold, its stop is raised to keep the share below of the best price it reached — so a run books most of itself instead of riding back down to the entry stop. It runs every five minutes on the desk guard, so it holds while the app is closed, and it can only ever raise a stop. The exit study is blunt about the trade-off: protecting the peak lifts the win rate and lowers the money per trade."
-          checked={live.profit_lock !== false}
-          onChange={setLiveV('profit_lock')}
-        />
-        {live.profit_lock !== false ? (
-          <div className="grid gap-2.5 sm:grid-cols-2">
-            <Field label="Arm at gain %" hint="How far in profit a position must be before its stop is raised.">
-              <Input
-                className="num"
-                inputMode="decimal"
-                value={live.lock_arm_pct}
-                onChange={setLiveNum('lock_arm_pct')}
-              />
-            </Field>
-            <Field
-              label="Give back %"
-              hint="How much of the best profit the lock allows back. 50 keeps half the move, 40 keeps more but exits sooner, 0 turns it off."
-            >
-              <Input
-                className="num"
-                inputMode="decimal"
-                value={live.giveback_pct}
-                onChange={setLiveNum('giveback_pct')}
-              />
-            </Field>
-          </div>
-        ) : null}
-      </div>
-
+      <SectionTitle title="Reading the market" hint="Timeframe, coverage and the engines that score each setup." />
       {scanEngineFields(live, setLiveNum, setLiveV, dominance)}
 
+      <SectionTitle title="Ways to trade" hint="Optional strategies that run beside the main engine. Each decides its own entries; their stops and targets stay fixed at the tested settings." />
+      {pyramidFields(live, setLiveV)}
+      {harmonicAlgoFields(live, setLiveV)}
       {!isBtc ? marginFields(live, setLiveNum, setLiveV) : null}
+
+      <SectionTitle title="Exits" hint="How an open trade is protected and when it is let go." />
+      {exitFields(live, setLiveNum, setLiveV, true)}
 
       <WarningsBox warnings={deskRuleWarnings(live)} />
 

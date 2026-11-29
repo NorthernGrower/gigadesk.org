@@ -103,12 +103,7 @@
     "pyramid": {
       "type": "boolean",
       "default": false,
-      "description": "Pyramiding: winners earn size \u2014 when a trade is up by the add trigger, another leg of half the opening size joins at market, up to position max (twice the opening size, two add legs)"
-    },
-    "pyramid_trigger_pct": {
-      "type": "number",
-      "default": 1.5,
-      "description": "The gain a trade must hold before the bot adds to it"
+      "description": "Pyramiding: winners earn size — when a trade is up by the baked-in 1.5% trigger, another leg of half the opening size joins at market, up to position max (twice the opening size, two add legs)"
     },
     "starting_balance": {
       "type": "number",
@@ -216,22 +211,7 @@
     "harmonic_algo": {
       "type": "boolean",
       "default": false,
-      "description": "The harmonic pattern tool, a strategy of its own: a Gartley, Bat, Butterfly, Crab, Cypher, Shark, 5-0 or Three Drives that completes at the price is traded at its reversal zone, with the tool's own stop beyond it and its own target in R. It runs beside V3 and never through it — neither tool needs the other's switch — and the desk's ordinary exits (target, break-even, trailing, scale-out, profit lock, per-trade loss cap) manage the trade once it is open"
-    },
-    "harmonic_target_r": {
-      "type": "number",
-      "default": 2,
-      "description": "The smallest reward the harmonic tool's target must pay for the risk the pattern takes, in R. The pattern's own target zones are used whenever they pay at least this much"
-    },
-    "harmonic_confirm": {
-      "type": "boolean",
-      "default": true,
-      "description": "Wait for the pattern's zone to be confirmed before buying it: the last closed bar has to turn the pattern's way. Off, the tool enters as soon as price reaches the reversal zone, which is how most harmonic traders get caught buying into a move that is still going"
-    },
-    "harmonic_stop_atr": {
-      "type": "number",
-      "default": 1.5,
-      "description": "How far beyond the entry the harmonic tool's stop sits, in daily ATRs. The pattern's own invalidation is used whenever it is nearer"
+      "description": "The harmonic pattern tool, a strategy of its own: a Gartley, Bat, Butterfly, Crab, Cypher, Shark, 5-0 or Three Drives that completes at the price is traded at its reversal zone, with the stop just beyond it and the target from the pattern's own projections. It waits for the last closed bar to turn its way. Its 2R floor, 1.5 ATR stop and confirmation are baked in; it runs beside V3 and needs no V3 switch, and ordinary exits manage the trade once it is open"
     },
     "always_take_top": {
       "type": "boolean",

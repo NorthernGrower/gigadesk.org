@@ -29,7 +29,6 @@ export const BOOK_RULE_KEYS = [
   "combo_engine",
   "max_trade_loss_pct",
   "pyramid",
-  "pyramid_trigger_pct",
   "v3_algo",
   "v3_exit",
   // V3 only: a harmonic pattern at the price moves the setup's score by 5
@@ -37,9 +36,6 @@ export const BOOK_RULE_KEYS = [
   // the harmonic pattern tool, a strategy of its own: a pattern at its reversal
   // zone is an entry, with the tool's own stop and target. Independent of V3
   "harmonic_algo",
-  "harmonic_target_r",
-  "harmonic_stop_atr",
-  "harmonic_confirm",
   // all books: Bitcoin's share of the board, as a score weight on alt entries
   "dominance",
   "always_take_top",
@@ -76,18 +72,15 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   combo_engine: true,
   max_trade_loss_pct: 20,
   pyramid: false,
-  pyramid_trigger_pct: 1.5,
+  // the add trigger is baked in at 1.5%; no per-book value any more
   v3_algo: false,
   v3_exit: false,
   // harmonic patterns as a score nudge for V3, off until the desk asks for it
   harmonics: false,
   // the harmonic pattern tool: its own entries, stop and target, its own trades.
   // Off by default, and it never needs V3 on
+  // The 2R target, 1.5 ATR stop and confirmation are baked into the tool.
   harmonic_algo: false,
-  harmonic_target_r: 2,
-  harmonic_stop_atr: 1.5,
-  // a pattern is bought only after the last closed bar has turned its way
-  harmonic_confirm: true,
   // Bitcoin dominance as a score weight on alt entries: on, because the desk
   // otherwise trades the same setup in either tape
   dominance: true,
