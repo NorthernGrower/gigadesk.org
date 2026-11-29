@@ -1690,8 +1690,16 @@ export default async function (req) {
         const reasons = smartNote && (r.reasons || []).length ? [...r.reasons, smartNote] : r.reasons;
         return scoreAdj || smartNote ? { ...r, score: r.score + scoreAdj, reasons } : r;
       });
-      const tradable = applyEdges(board.rows);
-      const tradableLive = liveBoard === board ? tradable : applyEdges(liveBoard.rows);
+      // Bitcoin itself is never a dollar-book trade: the desk keeps its bitcoin
+      // in the Bitcoin book, and both books draw on one wallet, so a BTC/USD
+      // position would spend dollars on the asset the other book holds as money
+      // and sell it back into dollars when it closed. The scan already leaves BTC
+      // out of the dollar candidates; this keeps a stale row from reaching the
+      // entry path as well.
+      const tradable = applyEdges(board.rows).filter((r) => String(r.symbol || "").toUpperCase() !== "BTC");
+      const tradableLive = (liveBoard === board ? tradable : applyEdges(liveBoard.rows)).filter(
+        (r) => String(r.symbol || "").toUpperCase() !== "BTC",
+      );
       // the Bitcoin board's rows take the same score nudges, read from their
       // own book: decisive candles and the market-cap tiers follow the pair's
       // rank on the BTC market, and its lessons are its own

@@ -7,6 +7,7 @@
 
 import { analyzeCoin, gradeFor, verdictFor } from "../base44/shared/strategy.ts";
 import { entryRulesFor, gateReason, liveEntrySize, MARGIN_UNIVERSE } from "../base44/shared/entryRules.ts";
+import { tradeableCandidates } from "../base44/shared/scan.ts";
 import { LIVE_DEFAULTS, liveRule, liveRulesView } from "../base44/shared/deskRules.ts";
 import { BOOK_RULE_KEYS, BOOK_RULE_DEFAULTS, seedBookRules, btcBookView, btcSpendLimit } from "../base44/shared/bookRules.ts";
 import { riskState, capPositionSize, profitLock, safetyExit } from "../base44/shared/risk.ts";
@@ -360,6 +361,17 @@ const confluenceRead = analyzeCoin(coin, bars, { confluenceV2: true })!;
 const legacyRead = analyzeCoin(coin, bars, { confluenceV2: false })!;
 assert(confluenceRead != null && legacyRead != null, "confluence_v2 switches the confluence engine, not the scan");
 assert(analyzeCoin(coin, bars, { dailyTargetPct: 2 }) != null && analyzeCoin(coin, bars, { dailyTargetPct: 8 }) != null, "daily_target_pct is read by the scan");
+
+// ------------------------------------------------------- what a book trades
+
+const pool = [{ symbol: "ETH" }, { symbol: "BTC" }, { symbol: "PEPE" }];
+assert(
+  tradeableCandidates(pool, "USD").every((c) => c.symbol !== "BTC"),
+  "the dollar book never trades bitcoin itself",
+);
+assert(tradeableCandidates(pool, "USD").length === 2, "and keeps every other coin it found");
+assert(tradeableCandidates(pool, "BTC").length === 3, "the bitcoin book keeps its own board whole");
+assert(tradeableCandidates([{ symbol: "BTC" }], "BTC").length === 1, "and still scans bitcoin there as context");
 
 // ------------------------------------------------------- what a trade keeps
 

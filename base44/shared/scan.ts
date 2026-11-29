@@ -186,11 +186,29 @@ export function pickCandidates(coins, count, extraSymbols = []) {
   });
   const picked = new Map();
   ranked.slice(0, count).forEach((c) => picked.set(c.symbol, c));
+  // BTC and ETH are pinned so the board always carries them as context: the
+  // market's own tape and the second-largest coin. Whether either may be traded
+  // is decided per book by tradeableCandidates below, not here.
   for (const sym of ["BTC", "ETH", ...extraSymbols]) {
     const found = coins.find((c) => c.symbol === String(sym || "").toUpperCase());
     if (found) picked.set(found.symbol, found);
   }
   return Array.from(picked.values());
+}
+
+/**
+ * The candidates a book may actually trade. Bitcoin is the one coin that is not a
+ * dollar-book trade: the desk keeps its bitcoin in the Bitcoin book, the dollar
+ * book settles in dollars, and both books draw on the same wallet — so a BTC/USD
+ * position would spend dollars on the asset the other book holds as money, and
+ * closing it would sell that bitcoin back into dollars. BTC stays in the board's
+ * universe as context (breadth, its own trend, the dominance read) and never
+ * reaches the rows the desk buys from. The Bitcoin book trades the alts against
+ * BTC, so nothing is removed there.
+ */
+export function tradeableCandidates(candidates, quote = "USD") {
+  if (String(quote || "USD").toUpperCase() === "BTC") return candidates || [];
+  return (candidates || []).filter((c) => String((c && c.symbol) || "").toUpperCase() !== "BTC");
 }
 
 function summarize(rows, coins) {
@@ -239,7 +257,8 @@ export async function scanBoard({
       (!hasCaps || (c.market_cap || 0) > 0) &&
       (!onlySymbols || onlySymbols.has(c.symbol)),
   );
-  const candidates = pickCandidates(scoped, count, extraSymbols);
+  // the pinned BTC row is context, never a dollar-book trade (see below)
+  const candidates = tradeableCandidates(pickCandidates(scoped, count, extraSymbols), quote);
 
   const rows = [];
   // kline requests are cheap (weight 2 each, far under the limit), so a
