@@ -120,4 +120,24 @@ assert(
 );
 assert(usdInQuote(10, "BTC", 0) === 0, "without a rate the floor is zero, never free");
 
+// ---- 6. marking a BTC-quoted position: the dollar feed does not list coins
+// quoted only against BTC, so the book must read the pair's own BTC price. A
+// price in the wrong quote would drop the position from the desk's P&L.
+const markOf = (dollarPx, btcPairPx, btcRate) => btcPairPx > 0 ? btcPairPx : dollarPx > 0 && btcRate > 0 ? dollarPx / btcRate : 0;
+assert(close(markOf(0, 0.00245, 59000), 0.00245), "a BTC-only coin is marked from its own pair");
+assert(close(markOf(144.5, 0, 59000), 144.5 / 59000), "a coin with a dollar price converts at the BTC rate");
+assert(markOf(0, 0, 59000) === 0, "with neither price the position is not marked as a fake zero");
+const bookUnrealized = (rows) => rows.reduce((sum, row) => {
+  const mark = markOf(row.dollarPx, row.btcPairPx, 59000);
+  if (!(mark > 0)) return sum;
+  return sum + (mark - row.entry) * row.quantity * 59000;
+}, 0);
+assert(
+  close(bookUnrealized([
+    { dollarPx: 0, btcPairPx: 0.0025, entry: 0.0024, quantity: 100 },
+    { dollarPx: 177, btcPairPx: 0, entry: 0.002, quantity: 100 },
+  ]), 590 + 5900),
+  "BTC positions with no dollar pair still contribute unrealised profit",
+);
+
 console.log("all BTC-market self-tests passed");

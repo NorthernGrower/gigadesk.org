@@ -291,7 +291,10 @@ export default function Dashboard() {
         realizedToday: btcBook.realized_today || 0,
         unrealized: btcBook.unrealized || 0,
         openCount: btcBook.open_paper || 0,
-        exposure: bookPositions.reduce((a, p) => a + (Number(p.size_usd) || 0), 0),
+        // the book's own deployed figure from the cycle, not a sum of whatever
+        // rows a light pass happened to price: a fast pass has no board, so the
+        // position rows can be empty while the book still holds four positions
+        exposure: Number(btcBook.exposure) || bookPositions.reduce((a, p) => a + (Number(p.size_usd) || 0), 0),
         startingBalance: btcBook.starting_balance || 0,
         startingBtc: Number(btcBook.starting_btc) > 0
           ? Number(btcBook.starting_btc)

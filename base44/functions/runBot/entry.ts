@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
-import { fetchMarkets, fetchCandles, fetchLivePrices, chunk, asArray, round } from "../../shared/market.ts";
+import { fetchMarkets, fetchBtcMarkets, fetchCandles, fetchLivePrices, chunk, asArray, round } from "../../shared/market.ts";
 import { analyzeCoin } from "../../shared/strategy.ts";
 import { scanBoard, resolveDeskVenue, resolveBtcVenue, resolveBtcSymbols } from "../../shared/scan.ts";
 import { QUOTE_ASSET, placeMarketOrder, resolveLiveConnection } from "../../shared/orders.ts";
@@ -700,6 +700,22 @@ export default async function (req) {
 
     // ---- manage the positions already open
     stage = "positions";
+    // BTC-quoted positions are marked on their own market: a coin the dollar
+    // feed does not list still gets a price, otherwise it drops out of the
+    // book's P&L with 4 positions open and 0 unrealised on the desk.
+    const markPrices = new Map();
+    const btcOpen = (dryRun ? [] : openTrades).filter((t) => t.quote_asset === "BTC");
+    const unpricedBtc = btcOpen.some((t) => !(Number((priceMap.get(String(t.symbol || "").toUpperCase()) || {}).price) > 0));
+    if (unpricedBtc && btcFeed && btcUsdNow > 0) {
+      try {
+        const btcMarks = await fetchBtcMarkets(null, btcFeed, btcUsdNow);
+        for (const row of btcMarks)
+          if (Number(row.price) > 0) markPrices.set(String(row.symbol || "").toUpperCase(), Number(row.price));
+      } catch (err) {
+        // a failed mark costs the BTC book its P&L this cycle, never the cycle
+        console.log(`BTC mark prices failed: ${String((err && err.message) || err)}`);
+      }
+    }
     for (const t of dryRun ? [] : openTrades) {
       // every open trade is managed: paper or real, dollar or Bitcoin book, the
       // bot's own entry or one imported from the wallet or logged by hand. The
@@ -707,16 +723,18 @@ export default async function (req) {
       // off on its card — then it is theirs alone, and no stop, exit or
       // sentiment touches it until it is turned back on
       if (t.bot_handling === false) continue;
-      const priceUsd = priceMap.get(t.symbol)?.price ?? null;
-      if (!priceUsd) continue;
+      const posQuote = t.quote_asset === "BTC" ? "BTC" : "USD";
+      const dollarPx = Number((priceMap.get(String(t.symbol || "").toUpperCase()) || {}).price) || 0;
+      const priceInQuote = posQuote === "BTC"
+        ? markPrices.get(String(t.symbol || "").toUpperCase()) || (dollarPx > 0 && btcUsdNow > 0 ? dollarPx / btcUsdNow : 0)
+        : dollarPx;
+      if (!(priceInQuote > 0)) continue;
       // a BTC-quoted position is marked, stopped and exited on its own market:
       // its recorded levels are in BTC, so the tape is read in BTC too. A USD
       // position reads the tape as it always did.
-      const posQuote = t.quote_asset === "BTC" ? "BTC" : "USD";
       const posFx = posQuote === "BTC" ? btcUsdNow : 1;
       if (!(posFx > 0)) continue;
-      const price = posQuote === "BTC" ? priceUsd / posFx : priceUsd;
-      if (!(price > 0)) continue;
+      const price = priceInQuote;
       const side = t.side === "short" ? "short" : "long";
       let entry = Number(t.entry_price) || 0;
       if (!entry) continue;
@@ -3508,6 +3526,12 @@ export default async function (req) {
           realized_today: round(btcRealizedToday),
           realized_total: round(btcRealizedTotal),
           unrealized: round(btcUnrealized),
+          // the paper book's deployed size comes from the trades themselves, not
+          // from the priced position rows: a light pass with no board still has
+          // its positions open, and the desk must not show 0 deployed for them
+          exposure: round(stillOpen
+            .filter((t) => (t.mode || "paper") === "paper" && quoteOf(t.quote_asset) === "BTC")
+            .reduce((a, t) => a + (Number(t.size_usd) || 0), 0)),
           open_paper: paperBtcOpen,
           open_live: liveBtcOpen,
           live_exposure: round(liveBtcExposure),
