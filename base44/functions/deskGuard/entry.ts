@@ -136,7 +136,16 @@ export default async function (req) {
         // like this one's +5% books most of itself instead of riding back
         // down to the entry stop. It runs here, on the schedule, so it holds
         // while the app is closed, and it can only ever raise a stop.
+        // a V3 position carries its protective stop in v3_stop as well as
+        // stop_price: the cycle files the raise on both, but an older row or a
+        // wallet import may carry it in one field only. Enforce the tighter of
+        // the two, so a V3 trade can never slip past the guard's stop check.
         let stop = Number(t.stop_price) || (side === "long" ? entry * 0.975 : entry * 1.025);
+        if (t.v3_algo === true) {
+          const v3Stop = Number(t.v3_stop) || 0;
+          if (v3Stop > 0)
+            stop = side === "long" ? Math.max(stop, v3Stop) : Math.min(stop, v3Stop);
+        }
         const update: Record<string, any> = {};
         // the position's excursion, kept here as well as in the cycle: this
         // pass is the only writer while the app is closed, so a run that never
@@ -170,8 +179,8 @@ export default async function (req) {
               stop = lock.stop;
               trailed += 1;
               update.stop_price = round(lock.stop, 8);
-              // a V3 or measured-exit position reads its own stop field, so
-              // both move together: a raised stop can never be ignored
+              // a V3 position reads its own stop field, so both move together:
+              // a raised stop can never be ignored by the cycle or the guard
               if (t.v3_algo === true) update.v3_stop = round(lock.stop, 8);
               // only a stop that actually moved matters, so the feed is told
               // once per raise instead of on every pass

@@ -394,6 +394,17 @@ wired("max_trade_loss_pct", /max_trade_loss_pct/);
 wired("profit_lock", /profit_lock !== false/);
 wired("lock_arm_pct", /lock_arm_pct/);
 wired("giveback_pct", /giveback_pct/);
+
+// the V3 branch must keep every protective exit in front of its horizon: the
+// stop, a raised stop, and the per-trade cap all close before V3's own exit is
+// even consulted. The scheduled guard must enforce the raised v3_stop too.
+const guard = Deno.readTextFileSync(new URL("../base44/functions/deskGuard/entry.ts", import.meta.url));
+assert(/if \(t\.v3_algo === true\) \{[\s\S]*?v3_stop[\s\S]*?\}/.test(cycle), "the cycle reads the V3 stop field before its exit");
+assert(/const stopHit = stopNow > 0/.test(cycle), "the cycle checks the stop before V3's horizon");
+assert(/const capped = !stopHit/.test(cycle), "the cycle applies the loss cap to V3 too");
+assert(/v3ExitDue\(\{/.test(cycle), "V3's horizon is still consulted after the stops");
+assert(/t\.v3_algo === true\) \{[\s\S]*?Math\.max\(stop, v3Stop\)/.test(guard), "the guard enforces the tighter V3 stop");
+assert(/if \(t\.v3_algo === true\) update\.v3_stop/.test(guard), "the guard files a raised stop on the V3 field too");
 wired("harmonic_algo", /view\.harmonic_algo !== true/);
 wired("harmonic_target_r", /harmonic_target_r/);
 wired("harmonic_stop_atr", /harmonic_stop_atr/);

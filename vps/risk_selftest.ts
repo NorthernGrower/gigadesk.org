@@ -152,4 +152,30 @@ assert(safetyExit({ side: "long", entry: 100, stop: v3Ride.stop, price: back }) 
 assert(v3ExitDue({ trade: v3Trade, price: back }).exit === false, "while V3's own exit would still be holding it");
 assert(safetyExit({ side: "long", entry: 100, stop: v3Ride.stop, price: 109 }) === null, "above the raised stop the trade keeps running");
 
+// the guard enforces the tighter of the two stop fields a V3 row can carry:
+// a trade whose v3_stop was raised while stop_price stayed stale still stops.
+const guardStop = (t: any, price: number) => {
+  let stop = Number(t.stop_price) || t.entry_price * 0.975;
+  if (t.v3_algo === true && Number(t.v3_stop) > 0)
+    stop = Math.max(stop, Number(t.v3_stop));
+  return safetyExit({ side: "long", entry: t.entry_price, stop, price });
+};
+const staleRow = { v3_algo: true, entry_price: 100, stop_price: 97.5, v3_stop: 105 };
+assert(guardStop(staleRow, 104.9) != null, "the guard closes a V3 row at a raised v3_stop, even with a stale stop_price");
+assert(guardStop(staleRow, 106) === null, "above both stops the guard leaves the V3 row running");
+const shortRow = { v3_algo: true, entry_price: 100, stop_price: 102.5, v3_stop: 96 };
+const shortGuard = (t: any, price: number) => {
+  let stop = Number(t.stop_price) || t.entry_price * 1.025;
+  if (t.v3_algo === true && Number(t.v3_stop) > 0)
+    stop = Math.min(stop, Number(t.v3_stop));
+  return safetyExit({ side: "short", entry: t.entry_price, stop, price });
+};
+assert(shortGuard(shortRow, 96.1) != null, "the same holds for a short with a raised v3_stop");
+
+// the per-trade loss cap outranks the horizon on V3 too: a wide 2xATR stop
+// still closes at the cap before the 30-bar hold is up.
+const wide = { v3_stop: 80, v3_horizon_bars: 30, opened_at: new Date().toISOString() };
+assert(v3ExitDue({ trade: wide, price: 89 }).exit === false, "V3's own exit would hold an 11% loser to the horizon");
+assert(safetyExit({ side: "long", entry: 100, stop: wide.v3_stop, price: 89, maxLossPct: 10 })!.reason === "max_loss", "the desk's loss cap closes it first");
+
 console.log("risk selftest passed");
