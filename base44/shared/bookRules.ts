@@ -31,6 +31,7 @@ export const BOOK_RULE_KEYS = [
   "pyramid",
   "v3_algo",
   "v3_exit",
+  "v3_profile",
   // V3 only: a harmonic pattern at the price moves the setup's score by 5
   "harmonics",
   // the harmonic pattern tool, a strategy of its own: a pattern at its reversal
@@ -75,6 +76,8 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   // the add trigger is baked in at 1.5%; no per-book value any more
   v3_algo: false,
   v3_exit: false,
+  // the V3 profile a book evaluates with: its own gates, never another book's
+  v3_profile: "loose",
   // harmonic patterns as a score nudge for V3, off until the desk asks for it
   harmonics: false,
   // the harmonic pattern tool: its own entries, stop and target, its own trades.

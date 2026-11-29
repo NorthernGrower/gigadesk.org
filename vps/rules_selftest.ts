@@ -334,6 +334,14 @@ assert(young.exit === false, "a young V3 position is left alone");
 
 assert(V3_PROFILES.strict.min_adv_usd > V3_PROFILES.loose.min_adv_usd, "v3_profile sets its own liquidity floor");
 assert(V3_PROFILES.strict.confluence_required === true && V3_PROFILES.loose.confluence_required === false, "v3_profile sets whether confluence is required");
+
+// isolation: a live-only profile must not read as the paper profile, and a BTC
+// book's own profile wins over the desk it was seeded from
+const liveProfileCfg = { v3_profile: "strict", live_rules: { v3_profile: "aggressive" } };
+assert(liveRulesView(liveProfileCfg).v3_profile === "aggressive", "the live V3 profile is the live rule, never the paper one");
+assert(btcBookView(liveRulesView(liveProfileCfg), { v3_profile: "strict" }).v3_profile === "strict", "a BTC book keeps its own V3 profile");
+assert(btcBookView(liveRulesView(liveProfileCfg), {}).v3_profile === "aggressive", "an unsaved BTC profile falls back to its own desk's");
+assert(btcBookView({ v3_profile: "strict" }, { v3_profile: undefined }).v3_profile === "strict", "an unsaved paper-BTC profile reads the paper desk's, not the live desk's");
 assert(V3_PROFILES.aggressive.regime_required === false && V3_PROFILES.strict.regime_required === true, "v3_profile sets whether the BTC regime gates it");
 const v3Read = evaluateV3({ candles: rising, btcAboveSma200: true, profile: "loose" });
 assert(v3Read != null && typeof v3Read === "object", "V3 evaluates its gates and answers");
@@ -383,7 +391,7 @@ wired("pyramid", /pyramidOn = deskCfg\.pyramid === true/);
 wired("cooldown_minutes", /cooldown_minutes/);
 wired("sentiment_watch", /sentiment_watch/);
 wired("v3_exit", /v3_exit !== true/);
-wired("v3_profile", /v3_profile/);
+wired("v3_profile", /v3ProfileOf\(/);
 wired("margin_leverage", /margin_leverage/);
 wired("btc_use_pct", /btc_use_pct/);
 wired("btc_cap_btc", /btc_cap_btc/);
@@ -404,6 +412,11 @@ assert(/const capped = !stopHit/.test(cycle), "the cycle applies the loss cap to
 assert(/v3ExitDue\(\{/.test(cycle), "V3's horizon is still consulted after the stops");
 assert(/t\.v3_algo === true\) \{[\s\S]*?Math\.max\(stop, v3Stop\)/.test(guard), "the guard enforces the tighter V3 stop");
 assert(/if \(t\.v3_algo === true\) update\.v3_stop/.test(guard), "the guard files a raised stop on the V3 field too");
+assert(!/profile: config\.v3_profile/.test(cycle), "no V3 evaluation reads the shared config-level profile");
+assert(/profile: v3ProfileOf\(desk === "live" \? liveView : paperView\)/.test(cycle), "each dollar desk evaluates with its own V3 profile");
+assert(/profile: v3ProfileOf\(desk === "live" \? liveBtcView : paperBtcView\)/.test(cycle), "each Bitcoin book evaluates with its own V3 profile");
+assert(/v3EvalsByDesk\[desk\]\.get\(row\.symbol\)/.test(cycle), "a V3 entry is read from its own desk's evaluation");
+assert(/btcV3EvalsByDesk\[desk\]\.get\(r\.symbol\)/.test(cycle), "a Bitcoin V3 entry is read from its own book's evaluation");
 assert(/const trigger = 1\.5;/.test(cycle), "the pyramid trigger is baked in at 1.5%");
 wired("harmonic_algo", /view\.harmonic_algo !== true/);
 const harmonicCfg = /const harmonicSettings = \(\) => \(\{[\s\S]*?HARMONIC_ALGO\.target_r[\s\S]*?HARMONIC_ALGO\.stop_atr[\s\S]*?HARMONIC_ALGO\.require_confirmation[\s\S]*?\}\);/;

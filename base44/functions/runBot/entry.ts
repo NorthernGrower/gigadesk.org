@@ -1710,6 +1710,11 @@ export default async function (req) {
       // V3 is a daily strategy and must not inherit the 1h side. When BTC's
       // daily trend cannot be read, the regime gate fails closed: no entries.
       const v3DeskOn = { live: v3On(liveView), paper: v3On(paperView) };
+      // each desk's own V3 profile: a saved live profile must never be read as
+      // the paper desk's, or a paper profile as live or Bitcoin. The daily
+      // candles are shared, the gates are not — so evaluate once per desk.
+      const v3ProfileOf = (view) => view.v3_profile || "loose";
+      const v3EvalsByDesk = { live: new Map(), paper: new Map() };
       const v3Evals = new Map();
       // harmonic patterns found at the price, per symbol: read from the same
       // daily bars, and only ever used to nudge a V3 setup's score
@@ -1731,15 +1736,19 @@ export default async function (req) {
             );
             settled.forEach((res, i) => {
               if (res.status !== "fulfilled" || !res.value) return;
-              const ev = evaluateV3({
-                candles: res.value,
-                btcAboveSma200: btcAbove,
-                profile: config.v3_profile || "loose",
-              });
-              v3Evals.set(group[i], ev);
+              for (const desk of ["paper", "live"]) {
+                const ev = evaluateV3({
+                  candles: res.value,
+                  btcAboveSma200: btcAbove,
+                  profile: v3ProfileOf(desk === "live" ? liveView : paperView),
+                });
+                v3EvalsByDesk[desk].set(group[i], ev);
+              }
+              // the summary keeps one combined read, not a per-desk tally
+              v3Evals.set(group[i], v3EvalsByDesk.paper.get(group[i]) || v3EvalsByDesk.live.get(group[i]));
               // a harmonic pattern at the price, on the same bars: no extra
               // request, and it can only move this setup's score
-              const hit = detectHarmonic({ candles: res.value, atr: ev.atr });
+              const hit = detectHarmonic({ candles: res.value, atr: (v3EvalsByDesk.paper.get(group[i]) || v3EvalsByDesk.live.get(group[i])).atr });
               if (hit) harmonicHits.set(group[i], hit);
             });
           }
@@ -1791,10 +1800,12 @@ export default async function (req) {
           const settled = await Promise.allSettled(group.map((s) => fetchOne(s)));
           settled.forEach((res, i) => {
             if (res.status !== "fulfilled" || !res.value) return;
+            // the tool reads the pattern's own shape, not V3's profile: ATR is
+            // what sizes the stop, and it is the same whatever profile a desk runs
             const ev = evaluateV3({
               candles: res.value,
               btcAboveSma200: btcAbove === true,
-              profile: config.v3_profile || "loose",
+              profile: "loose",
             });
             const hit = detectHarmonic({ candles: res.value, atr: ev.atr });
             if (hit) hits.set(group[i], hit);
@@ -1830,6 +1841,7 @@ export default async function (req) {
         live: v3On(liveBtcView) && btcMarketsOn(liveView) && liveBtcVenue,
         paper: v3On(paperBtcView) && btcMarketsOn(paperView),
       };
+      const btcV3EvalsByDesk = { live: new Map(), paper: new Map() };
       const btcV3Evals = new Map();
       // harmonic patterns on the Bitcoin markets' own daily bars, kept apart
       // from the dollar book's: a BTC-quoted chart is a different chart
@@ -1849,14 +1861,17 @@ export default async function (req) {
             );
             settled.forEach((res, i) => {
               if (res.status !== "fulfilled" || !res.value) return;
-              const ev = evaluateV3({
-                candles: res.value,
-                btcAboveSma200: btcAbove,
-                minAdvUsd: btcFloorBtc,
-                profile: config.v3_profile || "loose",
-              });
-              btcV3Evals.set(group[i], ev);
-              const hit = detectHarmonic({ candles: res.value, atr: ev.atr });
+              for (const desk of ["paper", "live"]) {
+                const ev = evaluateV3({
+                  candles: res.value,
+                  btcAboveSma200: btcAbove,
+                  minAdvUsd: btcFloorBtc,
+                  profile: v3ProfileOf(desk === "live" ? liveBtcView : paperBtcView),
+                });
+                btcV3EvalsByDesk[desk].set(group[i], ev);
+              }
+              btcV3Evals.set(group[i], btcV3EvalsByDesk.paper.get(group[i]) || btcV3EvalsByDesk.live.get(group[i]));
+              const hit = detectHarmonic({ candles: res.value, atr: (btcV3EvalsByDesk.paper.get(group[i]) || btcV3EvalsByDesk.live.get(group[i])).atr });
               if (hit) btcHarmonicHits.set(group[i], hit);
             });
           }
@@ -1987,7 +2002,7 @@ export default async function (req) {
       // entries as V3 longs.
       const withV3 = (row, desk) => {
         if (!v3DeskOn[desk]) return row;
-        const ev = v3Evals.get(row.symbol);
+        const ev = v3EvalsByDesk[desk].get(row.symbol);
         if (!ev || ev.state !== "entry") return row;
         const plan = v3Plan({ entryPx: row.entry, atr: ev.atr });
         if (!plan) return row;
@@ -2015,7 +2030,7 @@ export default async function (req) {
         if (v3DeskOn[desk]) {
           // the researched gates replace the score bar and the intraday side on
           // this desk; the plan must also produce a usable stop
-          const ev = v3Evals.get(r.symbol);
+          const ev = v3EvalsByDesk[desk].get(r.symbol);
           if (!ev || ev.state !== "entry") return false;
           return v3Plan({ entryPx: r.entry, atr: ev.atr }) != null;
         }
@@ -2032,7 +2047,7 @@ export default async function (req) {
         if (blocked.has(r.symbol)) return false;
         if (desk === "paper" && btcRisk && btcRisk.block_entries) return false;
         if (btcV3DeskOn[desk]) {
-          const ev = btcV3Evals.get(r.symbol);
+          const ev = btcV3EvalsByDesk[desk].get(r.symbol);
           if (!ev || ev.state !== "entry") return false;
           return v3Plan({ entryPx: r.entry, atr: ev.atr }) != null;
         }
@@ -2040,7 +2055,7 @@ export default async function (req) {
       };
       const btcWithV3 = (row, desk) => {
         if (!btcV3DeskOn[desk]) return row;
-        const ev = btcV3Evals.get(row.symbol);
+        const ev = btcV3EvalsByDesk[desk].get(row.symbol);
         if (!ev || ev.state !== "entry") return row;
         const plan = v3Plan({ entryPx: row.entry, atr: ev.atr });
         if (!plan) return row;
