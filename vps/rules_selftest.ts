@@ -373,6 +373,21 @@ assert(tradeableCandidates(pool, "USD").length === 2, "and keeps every other coi
 assert(tradeableCandidates(pool, "BTC").length === 3, "the bitcoin book keeps its own board whole");
 assert(tradeableCandidates([{ symbol: "BTC" }], "BTC").length === 1, "and still scans bitcoin there as context");
 
+// the paper panel saves the same lock keys the server reads, so a lock set on a
+// paper book reaches the cycle instead of being dropped on save
+const { bookRuleKeys } = await import("../src/lib/bookRules.js");
+for (const book of ["USD", "BTC"]) {
+  assert(bookRuleKeys("paper", book).includes("profit_lock"), `the paper ${book} book saves the profit lock`);
+  assert(
+    bookRuleKeys("paper", book).filter((k) => k.startsWith("lock_") || k === "giveback_pct").length === 2,
+    `and the paper ${book} book keeps its arm and give-back settings`,
+  );
+  assert(
+    bookRuleKeys("paper", book).every((k) => BOOK_RULE_KEYS.includes(k) || k === "starting_balance"),
+    `every rule the paper ${book} panel saves is one the desk reads`,
+  );
+}
+
 // ------------------------------------------------------- what a trade keeps
 
 const openedAt = new Date(Date.now() - 5 * 3600 * 1000).toISOString();
@@ -434,5 +449,13 @@ wired("harmonic_algo", /view\.harmonic_algo !== true/);
 const harmonicCfg = /const harmonicSettings = \(\) => \(\{[\s\S]*?HARMONIC_ALGO\.target_r[\s\S]*?HARMONIC_ALGO\.stop_atr[\s\S]*?HARMONIC_ALGO\.require_confirmation[\s\S]*?\}\);/;
 assert(harmonicCfg.test(cycle), "the harmonic settings are baked in at the tool's defaults");
 assert(!/harmonic_target_r\s*[:=]\s*Number\(view/.test(cycle), "a saved harmonic R no longer reaches the cycle");
+// the lock and the trail belong to every desk: neither may be limited to real
+// money or silently switched off behind the panel
+assert(!/isRealPos && deskCfg\.profit_lock/.test(cycle), "the profit lock is never limited to the live desk");
+assert(
+  (cycle.match(/deskCfg\.profit_lock !== false/g) || []).length === 2,
+  "and both the V3 branch and the plain branch run it",
+);
+assert(!/\(Number\(t\.target_r\) \|\| 0\) >= 3/.test(cycle), "a paper trade's trailing follows its own switch");
 
 console.log(`\nrules selftest passed: ${checks} checks`);

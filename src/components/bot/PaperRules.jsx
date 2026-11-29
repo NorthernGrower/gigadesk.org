@@ -31,6 +31,11 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
       daily_target_pct: view.daily_target_pct ?? 2,
       cooldown_minutes: view.cooldown_minutes ?? 120,
       trailing_stop: view.trailing_stop ?? true,
+      // the profit lock belongs to the paper book too: a paper winner is kept
+      // by the same rule a live one is
+      profit_lock: view.profit_lock ?? true,
+      lock_arm_pct: view.lock_arm_pct ?? 2,
+      giveback_pct: view.giveback_pct ?? 50,
       trailing_trigger_pct: view.trailing_trigger_pct ?? 3,
       trailing_distance_pct: view.trailing_distance_pct ?? 1.5,
       allow_shorts: view.allow_shorts ?? true,
@@ -83,6 +88,9 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
     trailing_trigger_pct: roundTo(paper.trailing_trigger_pct, 2),
     trailing_distance_pct: roundTo(paper.trailing_distance_pct, 2),
     trailing_stop: paper.trailing_stop,
+    profit_lock: paper.profit_lock !== false,
+    lock_arm_pct: roundTo(Number(paper.lock_arm_pct) || 2, 2),
+    giveback_pct: Math.max(0, Math.min(90, roundTo(Number(paper.giveback_pct), 0))),
     allow_shorts: paper.allow_shorts,
     trading_style: paper.trading_style,
     timeframe: paper.timeframe,

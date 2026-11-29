@@ -783,7 +783,9 @@ export default async function (req) {
           v3Peak = v3Trail.peak;
           if (v3Peak !== v3PeakBefore) v3Marks.peak_price = round(v3Peak, 8);
         }
-        if (isRealPos && deskCfg.profit_lock !== false) {
+        // and the profit lock keeps a share of the best price it reached, on a
+        // paper book as well as a live one
+        if (deskCfg.profit_lock !== false) {
           const v3Lock = profitLock({
             side,
             entry,
@@ -920,11 +922,12 @@ export default async function (req) {
       // tested, and the trailing stop ratchets on top once its trigger hits.
       // The paper desk keeps the tested stacks' behavior (no trailing on
       // combo/margin targets)
-      const trailingOn = isRealPos
-        ? deskCfg.trailing_stop !== false
-        : (Number(t.target_r) || 0) >= 3
-          ? false
-          : deskCfg.trailing_stop !== false;
+      // trailing follows the desk's own switch, on both desks. It used to be
+      // forced off for a paper trade carrying a combo or margin target, which
+      // meant a paper winner could run to +5R and give most of it back with the
+      // switch showing "on" — the tested stack's behaviour is now a choice the
+      // panel makes, not something the cycle decides behind it.
+      const trailingOn = deskCfg.trailing_stop !== false;
       // the trailing rule itself is a pure function (risk.ts), so the cycle, the
       // V3 branch and the self-test all run the same arithmetic
       const trailPlan = trailingStop({
@@ -942,14 +945,13 @@ export default async function (req) {
         if (trailPlan.peak !== prevPeak) updates.peak_price = round(trailPlan.peak, 8);
         peak = trailPlan.peak;
       }
-      // the live desk's profit lock: once a trade is up by its arm threshold,
-      // its stop keeps a share of the best price it reached, so a run books
-      // most of itself instead of riding back to the entry stop. It is the same
-      // rule the scheduled guard runs while the app is closed (see risk.ts and
-      // deskGuard), and both only ever raise a stop — the higher one wins, so
-      // the two can never fight. A V3 or measured-exit position returns above
-      // and takes it from the guard instead.
-      if (isRealPos && deskCfg.profit_lock !== false) {
+      // the profit lock, on both desks: once a trade is up by its arm
+      // threshold, its stop keeps a share of the best price it reached, so a run
+      // books most of itself instead of riding back to the entry stop. On the
+      // live desk the scheduled guard runs the same rule while the app is closed
+      // (see risk.ts and deskGuard); both only ever raise a stop, so the two can
+      // never fight, and neither can loosen what the other set.
+      if (deskCfg.profit_lock !== false) {
         const lock = profitLock({
           side,
           entry,

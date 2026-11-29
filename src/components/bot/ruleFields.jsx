@@ -223,9 +223,10 @@ export function entryFields(form, setNum, setV) {
 }
 
 // Everything that decides how an open trade is managed lives together: its
-// trailing stop, the hard loss cap, and — on the live desk — the profit lock
-// that runs on the five-minute guard while the app is closed.
-export function exitFields(form, setNum, setV, live = false) {
+// trailing stop, the profit lock that keeps a share of a run, and the hard loss
+// cap. All three apply to both desks; the live desk also has the five-minute
+// guard running the same stop and lock while the app is closed.
+export function exitFields(form, setNum, setV) {
   return (
     <>
       <Toggle
@@ -269,29 +270,27 @@ export function exitFields(form, setNum, setV, live = false) {
         checked={form.v3_exit === true}
         onChange={setV('v3_exit')}
       />
-      {live ? (
-        <div className="space-y-3 rounded-xl border border-border/60 bg-secondary/20 p-3">
-          <Toggle
-            label="Profit lock"
-            hint="Once a position is up by 2%, its stop is raised to keep half of the best price it reached — so a run books most of itself instead of riding back down. It runs every five minutes on the desk guard, holds while the app is closed, and only ever raises a stop."
-            checked={form.profit_lock !== false}
-            onChange={setV('profit_lock')}
-          />
-          {form.profit_lock !== false ? (
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              <Field label="Arm at gain %" hint="How far in profit a position must be before its stop is raised.">
-                <Input className="num" inputMode="decimal" value={form.lock_arm_pct} onChange={setNum('lock_arm_pct')} />
-              </Field>
-              <Field
-                label="Give back %"
-                hint="How much of the best profit the lock allows back. 50 keeps half the move, 40 keeps more but exits sooner, 0 turns it off."
-              >
-                <Input className="num" inputMode="decimal" value={form.giveback_pct} onChange={setNum('giveback_pct')} />
-              </Field>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      <div className="space-y-3 rounded-xl border border-border/60 bg-secondary/20 p-3">
+        <Toggle
+          label="Profit lock"
+          hint="Once a position is up by 2%, its stop is raised to keep half of the best price it reached — so a run books most of itself instead of riding back down. It only ever raises a stop, it applies to both desks, and on the live desk the five-minute guard runs the same rule while the app is closed."
+          checked={form.profit_lock !== false}
+          onChange={setV('profit_lock')}
+        />
+        {form.profit_lock !== false ? (
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            <Field label="Arm at gain %" hint="How far in profit a position must be before its stop is raised.">
+              <Input className="num" inputMode="decimal" value={form.lock_arm_pct} onChange={setNum('lock_arm_pct')} />
+            </Field>
+            <Field
+              label="Give back %"
+              hint="How much of the best profit the lock allows back. 50 keeps half the move, 40 keeps more but exits sooner, 0 turns it off."
+            >
+              <Input className="num" inputMode="decimal" value={form.giveback_pct} onChange={setNum('giveback_pct')} />
+            </Field>
+          </div>
+        ) : null}
+      </div>
     </>
   );
 }

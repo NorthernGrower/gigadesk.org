@@ -278,7 +278,7 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       {!isBtc ? marginFields(live, setLiveNum, setLiveV) : null}
 
       <SectionTitle title="Exits" hint="How an open trade is protected and when it is let go." />
-      {exitFields(live, setLiveNum, setLiveV, true)}
+      {exitFields(live, setLiveNum, setLiveV)}
 
       <WarningsBox warnings={deskRuleWarnings(live)} />
 

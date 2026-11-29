@@ -8,6 +8,9 @@ const USD_KEYS = [
   'confluence_v2', 'engine_v2', 'champion_engine', 'btc_gate', 'max_trade_loss_pct',
   'pyramid', 'v3_algo', 'v3_exit', 'v3_profile', 'harmonics', 'always_take_top',
   'harmonic_algo', 'always_take_count', 'analyst_on', 'dominance',
+  // the profit lock belongs to every book: a paper winner is protected by the
+  // same rule a live one is
+  'profit_lock', 'lock_arm_pct', 'giveback_pct',
 ];
 
 const LIVE_KEYS = [
@@ -15,7 +18,7 @@ const LIVE_KEYS = [
   // the share of the account's Bitcoin the live Bitcoin book may deploy, and
   // the hard ceiling it must stay under
   'btc_use_pct', 'btc_cap_btc',
-  'profit_lock', 'lock_arm_pct', 'giveback_pct', 'margin_engine', 'margin_leverage', 'btc_markets',
+  'margin_engine', 'margin_leverage', 'btc_markets',
 ];
 
 const BOOK_KEYS = {
