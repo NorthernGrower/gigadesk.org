@@ -57,18 +57,42 @@ export async function resolveDeskVenue(base44, config) {
  * `null` means no connected exchange can serve this book: its scan must then
  * read nothing, rather than a venue the desk has no account on.
  */
+/**
+ * The user's connections that can serve a Bitcoin book: the ones whose exchange
+ * quotes pairs in bitcoin. Status and backoff are deliberately not asked here —
+ * the market read is public, so a connection whose last balance check failed, or
+ * one briefly backed off after an order error, still knows which BTC pairs its
+ * exchange lists. Dropping those blanked the whole Bitcoin book, which read as
+ * "no connected exchange has BTC markets".
+ */
+export function btcVenueCandidates(connections) {
+  return (connections || []).filter((c) => c && btcQuoteVenue(c.exchange));
+}
+
+/** The owner whose connections are read, falling back to the caller. */
+async function ownerOf(base44, config) {
+  const saved = (config && config.created_by_id) || "";
+  if (saved) return saved;
+  try {
+    const me = await base44.auth.me();
+    return (me && me.id) || "";
+  } catch {
+    return "";
+  }
+}
+
 export async function resolveBtcVenue(base44, config, preferExchange = "") {
   try {
-    const owner = (config && config.created_by_id) || "";
+    const owner = await ownerOf(base44, config);
     const LR = (config && config.live_rules) || {};
     const id = LR.real_connection_id || (config && config.real_connection_id) || "";
-    const rows = asArray(
-      await base44.asServiceRole.entities.ExchangeConnection.filter(
-        { created_by_id: owner, status: "connected" },
-        { sort: "-updated_date", limit: 12 },
+    const rows = btcVenueCandidates(
+      asArray(
+        await base44.asServiceRole.entities.ExchangeConnection.filter(
+          { created_by_id: owner },
+          { sort: "-updated_date", limit: 12 },
+        ),
       ),
-    ).filter(
-      (c) => c && btcQuoteVenue(c.exchange) && !(c.backoff_until && Date.parse(c.backoff_until) > Date.now()),
     );
     if (!rows.length) return null;
     // prefer a venue whose BTC listing actually answers: a connected account on
@@ -127,14 +151,14 @@ export async function resolveBtcVenue(base44, config, preferExchange = "") {
  * passed to a scanner as "nothing is listed".
  */
 export async function resolveBtcSymbols(base44, config) {
-  const owner = (config && config.created_by_id) || "";
-  const rows = asArray(
-    await base44.asServiceRole.entities.ExchangeConnection.filter(
-      { created_by_id: owner, status: "connected" },
-      { sort: "-updated_date", limit: 12 },
-    ).catch(() => []),
-  ).filter(
-    (c) => c && btcQuoteVenue(c.exchange) && !(c.backoff_until && Date.parse(c.backoff_until) > Date.now()),
+  const owner = await ownerOf(base44, config);
+  const rows = btcVenueCandidates(
+    asArray(
+      await base44.asServiceRole.entities.ExchangeConnection.filter(
+        { created_by_id: owner },
+        { sort: "-updated_date", limit: 12 },
+      ).catch(() => []),
+    ),
   );
   if (!rows.length) return null;
   const listed = new Set();

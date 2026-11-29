@@ -9,6 +9,7 @@
 import { entryMinimum, liveEntrySize } from "../base44/shared/entryRules.ts";
 import { keepBalances, pickBtcBalance } from "../base44/shared/exchanges.ts";
 import { usdInQuote } from "../base44/shared/quotes.ts";
+import { btcVenueCandidates } from "../base44/shared/scan.ts";
 
 function assert(ok: boolean, label: string) {
   if (!ok) throw new Error(`FAILED: ${label}`);
@@ -16,6 +17,21 @@ function assert(ok: boolean, label: string) {
 }
 
 const close = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) < eps;
+
+// ---- 0. which connections can serve the Bitcoin book: a failed balance read
+// or a short order backoff must never remove the venue, because the market read
+// is public and the desk would otherwise read as having no BTC markets at all
+const venues = btcVenueCandidates([
+  { exchange: "kucoin", status: "error", backoff_until: new Date(Date.now() + 3600_000).toISOString() },
+  { exchange: "kraken", status: "connected" },
+  { exchange: "binance_us", status: "checking" },
+  { exchange: "somewhere", status: "connected" },
+]).map((c) => c.exchange);
+assert(venues.includes("kucoin"), "a KuCoin connection whose balance read failed still serves the BTC book");
+assert(venues.includes("kraken") && venues.includes("binance_us"), "and every other BTC-quoting venue does too");
+assert(!venues.includes("somewhere"), "an exchange that quotes nothing in bitcoin is not a venue");
+assert(btcVenueCandidates([]).length === 0, "no connection is no venue");
+assert(btcVenueCandidates(null).length === 0, "and no list at all is no venue");
 
 // ---- 1. the dollar path is untouched by the new floors and precision
 const usdRow = { entry: 100, stop: 97.5 };
