@@ -374,9 +374,16 @@ export async function syncExchangePositions(base44, conn, balances, opts = {}) {
         // no rate: the row waits for the next sync rather than booking a
         // dollar exit against a price recorded in bitcoin
         if (isBtc && !(btcUsd > 0)) continue;
+        // the pair's quote price comes from the live dollar feed at today's
+        // rate, but its P&L is translated at the rate the trade was sized and
+        // risked at: using today's here understated a real pair move on a BTC
+        // book and showed it as a sliver of profit. A pyramid leg's rate wins.
+        const bookFx = isBtc
+          ? Number(t.exit_fx_usd) > 0 ? Number(t.exit_fx_usd) : Number(t.fx_usd) || btcUsd
+          : 1;
         const exitQuote = isBtc ? px / btcUsd : px;
         const pnlQuote = (exitQuote - e) * q;
-        const pnl = isBtc ? pnlQuote * btcUsd : pnlQuote;
+        const pnl = isBtc ? pnlQuote * bookFx : pnlQuote;
         await base44.entities.Trade.update(t.id, {
           status: "closed",
           exit_price: round(exitQuote, 8),
