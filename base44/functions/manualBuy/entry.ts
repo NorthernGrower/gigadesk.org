@@ -5,6 +5,7 @@ import { readAccount, pickFundingQuote, fetchMarketConstraints, fetchListedSymbo
 import { entryMinimum } from "../../shared/entryRules.ts";
 import { liveRule, liveRulesView } from "../../shared/deskRules.ts";
 import { riskPctAt, rulesSnapshot } from "../../shared/learn.ts";
+import { isDollarBtcTrade } from "../../shared/sources.ts";
 
 /**
  * A manual buy from the scanner: a real market order on the connected
@@ -24,6 +25,15 @@ export default async function (req) {
     const symbol = String(body.symbol || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     const usd = Number(body.usd) || 0;
     if (!symbol) return Response.json({ error: "A coin symbol is required" }, { status: 400 });
+    // this ticket settles in dollars, so it is the dollar desk's: bitcoin
+    // itself belongs to the Bitcoin book, and buying it here would put bitcoin
+    // in the dollar book, which then sells it back for dollars on exit
+    if (isDollarBtcTrade({ symbol, quote_asset: "USD" })) {
+      return Response.json(
+        { error: "The dollar desk does not trade bitcoin — trade BTC pairs from the Bitcoin book." },
+        { status: 409 },
+      );
+    }
     if (!(usd >= 10)) return Response.json({ error: "The order must be at least 10 USD" }, { status: 400 });
 
     const config = asArray(

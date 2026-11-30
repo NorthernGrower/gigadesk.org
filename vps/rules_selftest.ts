@@ -8,6 +8,7 @@
 import { analyzeCoin, gradeFor, verdictFor } from "../base44/shared/strategy.ts";
 import { entryRulesFor, gateReason, liveEntrySize, MARGIN_UNIVERSE } from "../base44/shared/entryRules.ts";
 import { tradeableCandidates } from "../base44/shared/scan.ts";
+import { isDollarBtcTrade } from "../base44/shared/sources.ts";
 import { LIVE_DEFAULTS, liveRule, liveRulesView } from "../base44/shared/deskRules.ts";
 import { BOOK_RULE_KEYS, BOOK_RULE_DEFAULTS, seedBookRules, btcBookView, btcSpendLimit } from "../base44/shared/bookRules.ts";
 import { riskState, capPositionSize, profitLock, safetyExit } from "../base44/shared/risk.ts";
@@ -460,5 +461,18 @@ assert(
   "and both the V3 branch and the plain branch run it",
 );
 assert(!/\(Number\(t\.target_r\) \|\| 0\) >= 3/.test(cycle), "a paper trade's trailing follows its own switch");
+// bitcoin itself never reaches the dollar desk's entry path or its tickets
+assert(
+  /String\(r\.symbol \|\| ""\)\.toUpperCase\(\) !== "BTC"/.test(cycle),
+  "the dollar desk's candidates exclude bitcoin",
+);
+const manualBuy = Deno.readTextFileSync(new URL("../base44/functions/manualBuy/entry.ts", import.meta.url));
+assert(isDollarBtcTrade({ symbol: "BTC" }), "the guard itself catches a BTC/USD trade");
+assert(/isDollarBtcTrade\(\{ symbol, quote_asset: "USD" \}\)/.test(manualBuy), "a manual dollar buy refuses bitcoin");
+const actions = Deno.readTextFileSync(new URL("../base44/functions/tradeAction/entry.ts", import.meta.url));
+assert(
+  /action === "approve" && isDollarBtcTrade\(trade\)/.test(actions),
+  "an old BTC/USD proposal cannot be approved into a position",
+);
 
 console.log(`\nrules selftest passed: ${checks} checks`);

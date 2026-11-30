@@ -7,6 +7,7 @@ import { excursionOf, outcomeFields, recordLesson, riskPctAt, rulesSnapshot } fr
 import { liveRule, liveRulesView } from "../../shared/deskRules.ts";
 import { btcBookView, btcSpendLimit } from "../../shared/bookRules.ts";
 import { toUsd } from "../../shared/quotes.ts";
+import { isDollarBtcTrade } from "../../shared/sources.ts";
 
 /**
  * Exit maths shared by the single close and the close-everything action.
@@ -216,6 +217,18 @@ export default async function (req) {
     if (!trade || trade.created_by_id !== user.id)
       return Response.json({ error: "Trade not found" }, { status: 404 });
     const isPaper = (trade.mode || "paper") === "paper";
+
+    // bitcoin itself is never a dollar-book trade. A BTC/USD proposal made
+    // before that rule must not be approved into a position: approving buys
+    // bitcoin with dollars, and closing it sells that bitcoin back for dollars
+    // — the one thing the desk must never do with a holding the Bitcoin book
+    // is funded from.
+    if (action === "approve" && isDollarBtcTrade(trade)) {
+      return Response.json(
+        { error: "The dollar desk does not trade bitcoin — bitcoin belongs to the Bitcoin book." },
+        { status: 409 },
+      );
+    }
 
     if (action === "approve") {
       if (trade.status !== "proposed") {

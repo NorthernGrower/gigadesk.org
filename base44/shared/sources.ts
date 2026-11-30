@@ -24,6 +24,19 @@ export const SOURCE_LABEL: Record<SourceName, string> = {
   harmonic: "harmonic patterns",
 };
 
+/**
+ * A BTC/USD trade on the dollar desk: bitcoin itself, quoted in dollars. That
+ * desk never touches it — the desk keeps its bitcoin in the Bitcoin book, and
+ * one wallet backs both books, so buying BTC there would spend dollars on the
+ * asset the other book holds as money, and closing it would sell that bitcoin
+ * back for dollars. Every opening path asks this, not only the scan.
+ */
+export function isDollarBtcTrade(trade: any): boolean {
+  if (!trade) return false;
+  if (trade.quote_asset === "BTC") return false;
+  return String(trade.symbol || "").toUpperCase() === "BTC";
+}
+
 /** Which of the desk's rules a scanned row came from. */
 export function sourceOfRow(row: any): SourceName {
   if (row && row.v3 === true) return "v3";

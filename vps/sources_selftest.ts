@@ -4,7 +4,7 @@
 //   deno run vps/sources_selftest.ts
 // Pure functions, synthetic inputs, non-zero exit on the first failed assertion.
 
-import { mergeCandidates, openSymbolsFor, sourceOfRow, SOURCE_LABEL } from "../base44/shared/sources.ts";
+import { mergeCandidates, openSymbolsFor, sourceOfRow, isDollarBtcTrade, SOURCE_LABEL } from "../base44/shared/sources.ts";
 
 let checks = 0;
 function assert(ok: boolean, label: string) {
@@ -62,5 +62,12 @@ assert(openSymbolsFor(open, "paper", "BTC").has("BCH"), "the paper Bitcoin book 
 assert(openSymbolsFor(open, "live", "BTC").has("LINK"), "the live Bitcoin book has its own");
 assert(!openSymbolsFor(open, "live", "BTC").has("BCH"), "a paper Bitcoin position never blocks the live book");
 assert(openSymbolsFor([], "paper", "USD").size === 0, "nothing open is nothing blocked");
+
+// ---- bitcoin itself is never a dollar-book trade
+assert(isDollarBtcTrade({ symbol: "BTC" }), "a BTC/USD trade is the one the dollar desk never makes");
+assert(isDollarBtcTrade({ symbol: "btc", quote_asset: "USD" }), "and the symbol is read in any case");
+assert(!isDollarBtcTrade({ symbol: "SOL", quote_asset: "BTC" }), "a BTC-quoted alt is the Bitcoin book's trade");
+assert(!isDollarBtcTrade({ symbol: "ETH", quote_asset: "USD" }), "and an ordinary dollar coin is the dollar desk's");
+assert(!isDollarBtcTrade(null), "no trade is no exception");
 
 console.log(`\nsources selftest passed: ${checks} checks`);
