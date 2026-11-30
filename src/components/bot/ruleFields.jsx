@@ -177,6 +177,11 @@ export function deskRuleWarnings(rules) {
     w.push(`Score bar ${Number(rules.score_bar)} differs from the tested optimum of 70: the backtested champion (77.8% win rate, profit factor 23.6 over 6 months) only traded score-70+ setups. Lower bars take more trades with weaker setups.`);
   if (rules.champion_engine !== false && rules.btc_gate === false)
     w.push('Warning: the BTC regime gate is off. It is part of the backtested champion stack, so turning it off can reduce profitability — longs will trade in any BTC tape, including risk-on ones the champion skipped.');
+  // the standalone harmonic tool no longer has a switch on this panel: a book
+  // still carrying the old one is running a strategy that measured break-even
+  // at best, so it is named here and the reset is the way out
+  if (rules.harmonic_algo === true)
+    w.push('Standalone harmonic patterns are no longer a switch on this panel, and this book still has them on. They measured +0.11% per trade at base costs and −0.51% at realistic ones over 110 out-of-sample trades — Reset rules switches them off.');
   return w;
 }
 
@@ -391,12 +396,13 @@ export function scanEngineFields(form, setNum, setV, market = null) {
             onChange={setV('harmonics')}
           />
         ) : null}
-        <Toggle
-          label="Harmonic patterns"
-          hint="A Gartley, Bat, Butterfly, Crab, Cypher, Shark, 5-0 or Three Drives completing at the price is traded on its own: entry at the reversal zone, stop just beyond it, target from the pattern's own projections. It waits for the last closed bar to turn its way, and needs no V3 switch. Ordinary exits manage the trade once it is open."
-          checked={form.harmonic_algo === true}
-          onChange={setV('harmonic_algo')}
-        />
+        {/* The standalone harmonic tool's own switch is gone: it was drawn here
+            and again under "Ways to trade", which is the pair of identical rows
+            the panel used to show, and it is measured break-even at best
+            (+0.11% over 110 out-of-sample trades, −0.51% at realistic costs).
+            The weight above is the one harmonic input that runs inside V3, the
+            only strategy that cleared the promotion bar. A book still carrying
+            the old switch is told so under the panel's warnings. */}
         <Toggle
           label="Desk analyst"
           hint="A read-only analyst on this desk: once a day it writes a short note from the desk's own trades and rules, plus the scanner's setups, BTC's tape, recent alerts and your watchlist. It cannot place, close, size or approve anything — it only tells you what it sees."
@@ -432,23 +438,6 @@ export function pyramidFields(form, setV) {
       hint="The bot adds to a trade that is doing well: once it is up by 1.5%, half the opening size joins at market. Position max is twice the opening size (two adds). Stops and exits manage the whole position as usual."
       checked={form.pyramid === true}
       onChange={setV('pyramid')}
-    />
-  );
-}
-
-// The harmonic pattern tool: a strategy of its own, never a V3 accessory. A
-// pattern that completes at the price is an entry — the tool sets the stop just
-// beyond the reversal zone and the target from its own projections — and the
-// desk's ordinary exits run the trade once it is open. The 2R target, 1.5 ATR
-// stop and confirmation on the last closed bar are baked into the tool, so a
-// desk only turns the strategy on or off.
-export function harmonicAlgoFields(form, setV) {
-  return (
-    <Toggle
-      label="Harmonic patterns"
-      hint="A Gartley, Bat, Butterfly, Crab, Cypher, Shark, 5-0 or Three Drives completing at the price is traded on its own: entry at the reversal zone once the last closed bar turns its way, stop just beyond the zone, target from the pattern's own projections. It runs beside V3, never through it, and needs no V3 switch. Ordinary exits manage the trade once it is open."
-      checked={form.harmonic_algo === true}
-      onChange={setV('harmonic_algo')}
     />
   );
 }

@@ -9,7 +9,7 @@ import { pageItems, roundTo } from '@/lib/market';
 import { fmtUsd } from '@/lib/format';
 import { bookRuleKeys, bookRuleSet } from '@/lib/bookRules';
 import { bestRulesFor } from '@/lib/bestRules';
-import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, pyramidFields, harmonicAlgoFields, BtcBalanceNote, SectionTitle } from '@/components/bot/ruleFields';
+import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, pyramidFields, BtcBalanceNote, SectionTitle } from '@/components/bot/ruleFields';
 // The margin engine is live-desk only — the paper panel never shows or saves it.
 
 // Each desk has a paper rules panel for each book. The books share the engine
@@ -303,7 +303,6 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
 
       <SectionTitle title="Ways to trade" hint="Optional strategies that run beside the main engine. Each decides its own entries; their stops and targets stay fixed at the tested settings." />
       {pyramidFields(paper, setPaperV)}
-      {harmonicAlgoFields(paper, setPaperV)}
 
       <SectionTitle title="Exits" hint="How an open trade is protected and when it is let go." />
       {exitFields(paper, setPaperNum, setPaperV)}

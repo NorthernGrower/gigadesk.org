@@ -8,7 +8,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { roundTo } from '@/lib/market';
 import { bookRuleKeys, bookRuleSet } from '@/lib/bookRules';
 import { bestRulesFor } from '@/lib/bestRules';
-import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, marginFields, pyramidFields, harmonicAlgoFields, BtcBalanceNote, SectionTitle } from '@/components/bot/ruleFields';
+import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, marginFields, pyramidFields, BtcBalanceNote, SectionTitle } from '@/components/bot/ruleFields';
 
 const EXCHANGE_LABELS = {
   binance_us: 'Binance US',
@@ -308,7 +308,6 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
 
       <SectionTitle title="Ways to trade" hint="Optional strategies that run beside the main engine. Each decides its own entries; their stops and targets stay fixed at the tested settings." />
       {pyramidFields(live, setLiveV)}
-      {harmonicAlgoFields(live, setLiveV)}
       {!isBtc ? marginFields(live, setLiveNum, setLiveV) : null}
 
       <SectionTitle title="Exits" hint="How an open trade is protected and when it is let go." />
