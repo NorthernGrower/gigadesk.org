@@ -60,13 +60,19 @@ function fmt(s: ReturnType<typeof stats>) {
 // -- V3: the live gates, the live 2xATR stop, the 30-bar horizon. Closed on the
 // close that touches the stop (conservative: no gap-through assumption) or at
 // the 30-bar close. No target, as in production.
-function replayV3(bars: Bar[], btc: Bar[], profile: string): Trade[] {
+function replayV3(bars: Bar[], btcAllBars: Bar[], profile: string): Trade[] {
   const out: Trade[] = [];
-  const btcAbove = btcTrendUp(btc);
   let openIdx = -1, stop = 0, entry = 0;
+  // the regime is read at EACH signal bar, as in production — not once from the
+  // segment's final bar. A single end-of-window verdict vetoed every trade in a
+  // segment that started bullish and ended bearish.
+  const regimeAt = (time: number) => {
+    const upto = btcAllBars.filter((b) => b.t <= time);
+    return upto.length >= V3.sma_regime + 1 ? btcTrendUp(upto.slice(-260)) : false;
+  };
   for (let i = V3.min_bars; i < bars.length - 1; i++) {
     const candles = bars.slice(0, i + 1);
-    const ev = evaluateV3({ candles, btcAboveSma200: btcAbove, profile });
+    const ev = evaluateV3({ candles, btcAboveSma200: regimeAt(bars[i].t), profile });
     if (openIdx >= 0) {
       const held = i - openIdx;
       const hit = bars[i].c <= stop;
