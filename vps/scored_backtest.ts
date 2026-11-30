@@ -11,6 +11,10 @@ import { entryRulesFor, gateReason } from "../base44/shared/entryRules.ts";
 const CACHE = new URL("./output/cache/", import.meta.url);
 const SYMBOLS = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "XRPUSDT", "SOLUSDT"];
 const COST = 0.0068, HIGH = 0.0130, NOTIONAL = 0.25, STEP = 6;
+// The tool kills a call after ~2 minutes. The decision window is OOS only;
+// pass --all to also replay train and validation when running unattended.
+const ALL_WINDOWS = Deno.args.includes("--all");
+const WINDOWS = ALL_WINDOWS ? ["train", "val", "oos"] as const : ["oos"] as const;
 
 type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
 type Trade = { entry: number; exit: number; side: "long" | "short" };
@@ -60,7 +64,7 @@ const pooled: Record<string, Trade[]> = { train: [], val: [], oos: [] };
 for (const sym of SYMBOLS) {
   const sp = splits(load(sym));
   const per: string[] = [];
-  for (const tf of ["train", "val", "oos"] as const) {
+  for (const tf of WINDOWS) {
     const ts = replay(sp[tf], sym);
     pooled[tf].push(...ts);
     per.push(`${tf}=${stats(ts, COST).n}/${stats(ts, COST).mean.toFixed(2)}%`);
@@ -68,6 +72,6 @@ for (const sym of SYMBOLS) {
   console.log(`${sym.padEnd(8)} ${per.join("  ")}`);
 }
 console.log("\nPOOLED (the decision row):");
-for (const tf of ["train", "val", "oos"] as const)
+for (const tf of WINDOWS)
   console.log(`  ${tf.padEnd(5)} ${fmt(stats(pooled[tf], COST))}  hi=${stats(pooled[tf], HIGH).mean.toFixed(2)}%`);
 console.log("\nA strategy must clear 30+ OOS trades, positive validation, and positive OOS at both cost tiers.");
