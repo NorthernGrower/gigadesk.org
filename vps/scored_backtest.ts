@@ -15,6 +15,8 @@ const COST = 0.0068, HIGH = 0.0130, NOTIONAL = 0.25, STEP = 6;
 // pass --all to also replay train and validation when running unattended.
 const ALL_WINDOWS = Deno.args.includes("--all");
 const WINDOWS = ALL_WINDOWS ? ["train", "val", "oos"] as const : ["oos"] as const;
+const ONLY = Deno.args.includes("--symbol") ? Deno.args[Deno.args.indexOf("--symbol") + 1] : null;
+const RUN_SYMBOLS = ONLY ? SYMBOLS.filter((s) => s.toUpperCase() === ONLY.toUpperCase()) : SYMBOLS;
 
 type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
 type Trade = { entry: number; exit: number; side: "long" | "short" };
@@ -61,7 +63,7 @@ function replay(bars: Bar[], symbol: string): Trade[] {
 console.log(`SCORED ENGINE — 1h klines, sampled every ${STEP}h, 50/25/25 split`);
 console.log("Next-open fill, close exits, 68/130 bps round trip.\n");
 const pooled: Record<string, Trade[]> = { train: [], val: [], oos: [] };
-for (const sym of SYMBOLS) {
+for (const sym of RUN_SYMBOLS) {
   const sp = splits(load(sym));
   const per: string[] = [];
   for (const tf of WINDOWS) {
