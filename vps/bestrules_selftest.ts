@@ -1,5 +1,5 @@
 // Self-test for the reset-to-best-settings rules. Pure data checks, run with
-//   deno run vps/bestrules_selftest.ts
+//   deno run --allow-read vps/bestrules_selftest.ts
 // It verifies the measured settings and, more importantly, that a reset cannot
 // reach across a desk or book boundary.
 
