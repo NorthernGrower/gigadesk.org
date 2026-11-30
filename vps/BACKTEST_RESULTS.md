@@ -74,3 +74,112 @@ val 57 / +5.20%. Harmonic: train 256 / −1.91%, val 122 / +1.01%.
    risk sizing and cooldowns.
 
 Nothing in `base44/` was changed by this study.
+
+---
+
+# Follow-up study — all five suggestions, 2026-12-01
+
+Harness: `vps/improvement_study.ts`, run from the VPS reset to `origin/main`:
+
+```
+cd /root/gigadesk.org && git fetch origin -q && git reset --hard origin/main -q
+/root/.deno/bin/deno run --allow-read vps/improvement_study.ts
+```
+
+Same conventions as the first study: 50/25/25 time-ordered split, signals on
+bar close filled at the next open, close-based exits, 68 bps base and 130 bps
+high costs. Sections 1–4 pool the five Binance series' OOS windows; section 5
+adds ten Kraken daily series. Every signal comes from the current production
+modules, not a reimplementation. Read-only, no keys, no orders.
+
+## 1. Scored engine — exit variants (1h bars sampled every 6h, 52 OOS trades)
+
+| Exit | Win | Mean @68bps | $10k @68bps | Mean @130bps |
+| --- | ---: | ---: | ---: | ---: |
+| 2R target (baseline) | 32.7% | −0.78% | −10.1% | −1.40% |
+| 1R target | 44.2% | −0.82% | −10.7% | −1.44% |
+| 1.2R target | 40.4% | −0.68% | −8.9% | −1.30% |
+| **Trailing 2% trigger / 1.5% distance** | **40.4%** | **+0.70%** | **+9.1%** | **+0.08%** |
+| Time exit (30 days) | 25.0% | −0.93% | −12.1% | −1.55% |
+
+Shortening the fixed target barely helps — 1.2R is the least bad and still
+loses. Removing the target and trailing from a +2% gain is the only variant
+that turns these entries positive, and it is only just positive at 130 bps.
+A time exit is worse than every fixed target. The entry gates were **not**
+touched.
+
+## 2. V3 profiles (daily, five symbols, pooled OOS)
+
+| Profile | Trades | Win | Mean @68bps | $10k @68bps | Mean @130bps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| strict | 25 | 52.0% | +6.12% | +38.3% | +5.50% |
+| **loose (default)** | **29** | **51.7%** | **+5.51%** | **+40.0%** | **+4.89%** |
+| aggressive (no regime gate) | 49 | 36.7% | +0.96% | +11.7% | +0.34% |
+
+Loose is already the default in `deskRules.ts`, `bookRules.ts`, `BotConfig.jsonc`
+and both panels; the BTC 200-day gate stays on in strict and loose. Dropping
+that gate nearly doubles the trade count for a sixth of the edge. **No code
+change needed.**
+
+## 3. Harmonic standalone (daily, five symbols, pooled OOS)
+
+110 trades, 35.5% wins, +0.11% per trade at 68 bps and −0.51% at 130 bps —
+the same break-even result as the first study. The standalone tool stays off
+(`harmonic_algo: false`). Its pattern weight for V3 stays available but off by
+default (`harmonics: false`): the study measures the standalone book, not the
+weight, so there is no evidence here to promote the weight either.
+
+## 4. Desk exits on V3 entries (loose profile, pooled OOS)
+
+| Exit policy | Trades | Win | Mean @68bps | $10k @68bps | Mean @130bps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Horizon, no exit overlays | 29 | 51.7% | +5.51% | +40.0% | +4.89% |
+| Trailing 3% / 1.5% | 45 | 71.1% | +4.22% | +47.5% | +3.60% |
+| Profit lock +2%, give back half | 46 | 71.7% | +3.99% | +45.8% | +3.37% |
+| Trailing + lock | 46 | 71.7% | +3.99% | +45.8% | +3.37% |
+
+Trailing and the lock turn more of the winners into small wins (71% vs 52%),
+which raises the banked total but lowers the average. The two overlays
+converge to the same result: the lock's stop ends up tighter than the trail on
+these daily bars. The desk already applies both to V3 entries on top of its
+2×ATR floor, so **no code change needed**.
+
+## 5. More OOS symbols, with the desk's sizing (Kraken daily, 10 series)
+
+| Symbol | Trades | Win | Mean @68bps | Mean @130bps |
+| --- | ---: | ---: | ---: | ---: |
+| ADAUSD | 5 | 60.0% | +1.69% | +1.07% |
+| DOTUSD | 3 | 33.3% | −5.88% | −6.50% |
+| LINKUSD | 4 | 100.0% | +19.50% | +18.88% |
+| LTCUSD | 11 | 45.5% | +8.63% | +8.01% |
+| BCHUSD | 6 | 33.3% | −1.56% | −2.18% |
+| ALGOUSD | 1 | 0.0% | −14.04% | −14.66% |
+| ATOMUSD | 0 | — | — | — |
+| AVAXUSDT | 0 | — | — | — |
+| XTZUSD | 1 | 0.0% | −19.03% | −19.65% |
+| XBTUSD | 18 | 44.4% | +5.80% | +5.18% |
+| **Pooled** | **49** | **46.9%** | **+4.60%** | **+3.98%** |
+
+The original run died on a missing `AVAXUSD_1440.csv` — only `AVAXUSDT` exists
+on disk — so the harness now uses that file and finishes the pool. The latest
+Kraken listings leave several symbols with 0–6 OOS trades; those per-symbol
+means are noise, and the pooled row is the decision row.
+
+Replaying those 49 signals with the desk's actual rules — 4% risk against the
+trade's own 2×ATR stop, 10% position cap, 8 slots, 120-minute cooldown, 68 bps
+round trip — took all 49, ended **$12,333 on $10,000 (+23.33%)** with a 6.83%
+peak-to-trough drawdown. On daily bars the cooldown cannot bind; the stop-based
+sizing and the 10% cap reduce each position to roughly $400–$1,000 instead of
+the first study's fixed 25% notional. The full production rule set (risk
+brakes, sentiment pass, pyramid, scale-outs, approval mode) is not modelled.
+
+## What this changes
+
+Nothing in `base44/` or `src/` was changed by this round. The two default
+checks were already correct, the two exit studies were measurements, and the
+scored engine's winning exit is only just positive after high costs on one
+OOS window. V3 loose remains the only strategy that clears the promotion bar
+on this data. Do not promote the scored engine or the standalone harmonic
+tool on these results; if the desk wants to trial the scored entries, use a
+trailing stop and no fixed target, and keep it out of the live book until it
+clears 130 bps on more than one window.
