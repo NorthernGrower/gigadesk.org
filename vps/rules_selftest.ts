@@ -478,7 +478,6 @@ assert(
   /posQuote === "USD" && String\(t\.symbol \|\| ""\)\.toUpperCase\(\) === "BTC"/.test(cycle),
   "and a BTC position the dollar book already holds is never managed or closed by it",
 );
-const guard = Deno.readTextFileSync(new URL("../base44/functions/deskGuard/entry.ts", import.meta.url));
 assert(
   /quote === "USD" && String\(t\.symbol \|\| ""\)\.toUpperCase\(\) === "BTC"/.test(guard),
   "the five-minute guard leaves it alone as well",
