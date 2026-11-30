@@ -115,6 +115,11 @@ export default async function (req) {
 
       for (const t of open) {
         const quote = String(t.quote_asset || "").toUpperCase() === "BTC" ? "BTC" : "USD";
+        // bitcoin itself is never a dollar-book position, and this pass never
+        // touches one: every exit here sells the bitcoin for dollars, which is
+        // what the dollar desk must never do with the wallet the Bitcoin book
+        // is funded from. It stays open until the user closes it themselves.
+        if (quote === "USD" && String(t.symbol || "").toUpperCase() === "BTC") continue;
         // a BTC-quoted position's levels are in bitcoin: its tape is the
         // pair's price, taken from the dollar feed. For P&L that tape must be
         // translated at the rate the trade was opened (or last re-sized at) —

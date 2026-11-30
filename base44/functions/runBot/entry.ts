@@ -746,6 +746,17 @@ export default async function (req) {
       const deskCfg = isBtcPos ? (isRealPos ? liveBtcView : paperBtcView) : isRealPos ? liveView : paperView;
       const deskEng = isBtcPos ? (isRealPos ? liveBtcEngine : paperBtcEngine) : isRealPos ? liveEngine : paperEngine;
 
+      // a dollar-book bitcoin position is not this desk's to manage: bitcoin
+      // belongs to the Bitcoin book, and every exit here — stop, target,
+      // trailing, the loss cap — sells that bitcoin for dollars, which is
+      // exactly what the desk must never do with the wallet the other book is
+      // funded from. It is left open and untouched, so the account keeps the
+      // bitcoin; closing it stays the user's own call, from the Journal.
+      if (posQuote === "USD" && String(t.symbol || "").toUpperCase() === "BTC") {
+        console.log(`dollar desk leaves the BTC position ${t.id} alone: bitcoin is not a dollar-book trade`);
+        continue;
+      }
+
       // ---- V3 positions hold to the algorithm's own exit, which is the one that
       // was measured: a 2xATR daily stop and a 30-bar horizon, no target. The
       // scored exits — target, break-even, scale-out, pyramid and the sentiment
