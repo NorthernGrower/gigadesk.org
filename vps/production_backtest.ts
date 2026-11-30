@@ -177,8 +177,11 @@ for (const profile of ["strict", "loose", "aggressive"]) {
     const sp = splits(load(sym));
     for (const tf of timeframes) {
       const seg = sp[tf];
-      const start = seg[0].t, end = seg[seg.length - 1].t;
-      const btc = btcAll.filter((b) => b.t >= start && b.t <= end);
+      const end = seg[seg.length - 1].t;
+      // btcTrendUp needs 200 bars of history. Give it every BTC bar UP TO the
+      // segment's end, not just the segment: slicing to the start starved the
+      // 200-day average and silently vetoed every strict/loose entry.
+      const btc = btcAll.filter((b) => b.t <= end);
       pooled[tf].push(...replayV3(seg, btc, profile));
     }
   }
