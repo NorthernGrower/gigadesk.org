@@ -1,0 +1,199 @@
+// vps/improvement_study.ts — the five follow-ups from BACKTEST_RESULTS.md.
+//
+//   deno run --allow-read vps/improvement_study.ts
+//
+// 1. Scored engine: 2R vs 1R vs 1.2R vs trailing vs time exit (1h, OOS, 6h step)
+// 2. V3 default profile: strict vs loose vs aggressive (daily, OOS) [already loose]
+// 3. Harmonic standalone vs V3+weight (daily, OOS)
+// 4. Desk exits on V3 entries: trailing 1.5ATR / profit lock / loss cap
+// 5. V3 on more symbols: the 10 Kraken USD daily series on disk
+//
+// Signals come from the CURRENT production modules. Read-only, no keys/orders.
+
+import { analyzeCoin } from "../base44/shared/strategy.ts";
+import { entryRulesFor, gateReason } from "../base44/shared/entryRules.ts";
+import { evaluateV3, v3Plan, btcTrendUp, V3 } from "../base44/shared/v3algo.ts";
+import { detectHarmonic } from "../base44/shared/harmonics.ts";
+import { harmonicPlan, HARMONIC_ALGO } from "../base44/shared/harmonicAlgo.ts";
+import { trailingStop, profitLock, safetyExit } from "../base44/shared/risk.ts";
+
+const CG = new URL("./output/cache/", import.meta.url);
+const KR = "/root/candlestick-research/data/raw/kraken/";
+const COST = 0.0068, HIGH = 0.0130, NOTIONAL = 0.25;
+type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
+type Trade = { entry: number; exit: number; side: "long" | "short" };
+
+const load = (sym: string, tf = "1d"): Bar[] => JSON.parse(Deno.readTextFileSync(new URL(`${sym}_${tf}.json`, CG)));
+function loadKraken(name: string): Bar[] {
+  const text = Deno.readTextFileSync(`${KR}${name}_1440.csv`);
+  return text.trim().split("\n").slice(1).map((line) => {
+    const [t, o, h, l, c, v] = line.split(",").map(Number);
+    return { t: t * 1000, o, h, l, c, v };
+  }).filter((b) => b.c > 0 && b.o > 0 && b.h >= b.l);
+}
+function splits<T>(a: T[]) { const p = Math.floor(a.length * .5), q = Math.floor(a.length * .75); return { train: a.slice(0, p), val: a.slice(p, q), oos: a.slice(q) }; }
+function stats(ts: Trade[], cost: number) {
+  if (!ts.length) return { n: 0, win: 0, mean: 0, pnl: 0 };
+  let w = 0, sum = 0, pnl = 0;
+  for (const t of ts) {
+    const r = ((t.exit - t.entry) / t.entry) * (t.side === "long" ? 1 : -1) - cost;
+    if (r > 0) w++;
+    sum += r; pnl += r * NOTIONAL * 100;
+  }
+  return { n: ts.length, win: w / ts.length * 100, mean: sum / ts.length * 100, pnl };
+}
+const row = (label: string, ts: Trade[]) => {
+  const s = stats(ts, COST), hi = stats(ts, HIGH);
+  console.log(`  ${label.padEnd(26)} n=${String(s.n).padStart(4)} win=${s.win.toFixed(1).padStart(5)}% mean=${s.mean.toFixed(2).padStart(6)}% $10k=${s.pnl.toFixed(1).padStart(7)}% hi=${hi.mean.toFixed(2)}%`);
+};
+
+// ---- 1. scored engine exit variants on 1h OOS (sampled 6h)
+function scored(bars: Bar[], sym: string, exitMode: string): Trade[] {
+  const out: Trade[] = [];
+  const rules = entryRulesFor({ combo_engine: true, engine_v2: true, champion_engine: true, score_bar: 70 }, "paper", null);
+  let openIdx = -1, entry = 0, stop = 0, target = 0, side: "long" | "short" = "long", peak = 0;
+  for (let i = 80; i < bars.length - 6; i += 6) {
+    if (openIdx >= 0) {
+      const up = side === "long";
+      const hitS = up ? bars[i].c <= stop : bars[i].c >= stop;
+      const hitT = exitMode !== "trail" && exitMode !== "time" && (up ? bars[i].c >= target : bars[i].c <= target);
+      const gain = up ? bars[i].c / entry - 1 : 1 - bars[i].c / entry;
+      peak = up ? Math.max(peak, bars[i].c) : Math.min(peak, bars[i].c);
+      if (exitMode === "trail" && gain > 0.02) {
+        const trail = up ? peak * 0.985 : peak * 1.015;
+        stop = up ? Math.max(stop, trail) : Math.min(stop, trail);
+      }
+      if (hitS || hitT || i - openIdx >= 120) {
+        out.push({ entry, exit: hitS ? stop : hitT ? target : bars[i].c, side });
+        openIdx = -1;
+      }
+      continue;
+    }
+    const coin = { symbol: sym.replace("USDT", ""), name: sym, market_cap: 1e10, volume24h: 1e8, change24h: 0, change7d: 0 };
+    const r = analyzeCoin(coin, bars.slice(0, i + 1), { minBars: 80, confluenceV2: true, barsPerDay: 24 });
+    if (!r || gateReason(r, "paper", rules)) continue;
+    entry = bars[i + 1].o; stop = r.stop; target = r.target; peak = entry;
+    // the R variants scale the engine's target around the same stop
+    if (exitMode === "1R" || exitMode === "1.2R") {
+      const rUnit = Math.abs(r.entry - r.stop);
+      target = r.side === "short" ? entry - rUnit * (exitMode === "1R" ? 1 : 1.2) : entry + rUnit * (exitMode === "1R" ? 1 : 1.2);
+    }
+    side = r.side === "short" ? "short" : "long";
+    openIdx = i + 1;
+  }
+  return out;
+}
+
+// ---- 2/4/5. V3 on daily bars with a configurable exit policy
+function v3(bars: Bar[], btcAll: Bar[], profile: string, exitMode: string): Trade[] {
+  const out: Trade[] = [];
+  let openIdx = -1, entry = 0, stop = 0, peak = 0, side: "long" | "short" = "long";
+  const regimeAt = (time: number) => {
+    const upto = btcAll.filter((b) => b.t <= time);
+    return upto.length >= V3.sma_regime + 1 ? btcTrendUp(upto.slice(-260)) : false;
+  };
+  for (let i = V3.min_bars; i < bars.length - 1; i++) {
+    const ev = evaluateV3({ candles: bars.slice(0, i + 1), btcAboveSma200: regimeAt(bars[i].t), profile });
+    if (openIdx >= 0) {
+      const up = side === "long";
+      peak = up ? Math.max(peak, bars[i].c) : Math.min(peak, bars[i].c);
+      // production exits: trailing only raises, lock only raises, cap closes
+      if (exitMode !== "horizon") {
+        const tr = trailingStop({ side, entry, stop, peak, price: bars[i].c, triggerPct: 3, distancePct: 1.5 });
+        if (tr) { stop = tr.stop; peak = tr.peak; }
+      }
+      if (exitMode === "lock" || exitMode === "trail+lock") {
+        const lk = profitLock({ side, entry, stop, peak, price: bars[i].c, armPct: 2, givebackPct: 50 });
+        if (lk) { stop = lk.stop; peak = lk.peak; }
+      }
+      const safety = safetyExit({ side, entry, stop, price: bars[i].c, maxLossPct: 20 });
+      const hit = safety != null || (up ? bars[i].c <= stop : bars[i].c >= stop);
+      if (hit || i - openIdx >= V3.horizon_bars) {
+        out.push({ entry, exit: hit ? stop : bars[i].c, side });
+        openIdx = -1;
+      }
+      continue;
+    }
+    if (ev.state !== "entry") continue;
+    const plan = v3Plan({ entryPx: bars[i].c, atr: ev.atr });
+    if (!plan) continue;
+    entry = bars[i + 1].o; stop = plan.stop; peak = entry; side = "long"; openIdx = i + 1;
+  }
+  return out;
+}
+
+// ---- 3. harmonic standalone on daily bars
+function harmonic(bars: Bar[]): Trade[] {
+  const out: Trade[] = [];
+  let openIdx = -1, entry = 0, stop = 0, target = 0, side: "long" | "short" = "long";
+  for (let i = 90; i < bars.length - 1; i++) {
+    const ev = evaluateV3({ candles: bars.slice(0, i + 1), btcAboveSma200: true, profile: "loose" });
+    if (openIdx >= 0) {
+      const hitS = side === "long" ? bars[i].c <= stop : bars[i].c >= stop;
+      const hitT = side === "long" ? bars[i].c >= target : bars[i].c <= target;
+      if (hitS || hitT || i - openIdx >= 30) { out.push({ entry, exit: hitS ? stop : hitT ? target : bars[i].c, side }); openIdx = -1; }
+      continue;
+    }
+    const hit = detectHarmonic({ candles: bars.slice(0, i + 1), atr: ev.atr });
+    if (!hit) continue;
+    const plan = harmonicPlan({ hit, price: bars[i].c });
+    if (!plan) continue;
+    entry = bars[i + 1].o; stop = plan.stop; target = plan.target; side = plan.side; openIdx = i + 1;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- run
+console.log("IMPROVEMENT STUDY — production signals, saved klines, OOS only\n");
+
+const SCORED = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "XRPUSDT", "SOLUSDT"];
+console.log("1) Scored engine — exit variants (1h, 6h sample, pooled OOS)");
+for (const mode of ["2R", "1R", "1.2R", "trail", "time"]) {
+  const pool: Trade[] = [];
+  for (const s of SCORED) {
+    const oos = splits(load(s, "1h")).oos;
+    // scale the target from the engine's default 2R for the R variants
+    pool.push(...scored(oos, s, mode));
+  }
+  row(`exit=${mode}`, pool);
+}
+
+const btcAll = load("BTCUSDT");
+console.log("\n2) V3 profiles — daily OOS, five symbols");
+for (const p of ["strict", "loose", "aggressive"]) {
+  const pool: Trade[] = [];
+  for (const s of SCORED) pool.push(...v3(splits(load(s)).oos, btcAll, p, "horizon"));
+  row(`profile=${p}`, pool);
+}
+
+console.log("\n3) Harmonic standalone vs V3+weight (weight already in V3 score)");
+{
+  const pool: Trade[] = [];
+  for (const s of SCORED) pool.push(...harmonic(splits(load(s)).oos));
+  row("harmonic standalone", pool);
+}
+
+console.log("\n4) Desk exits on V3 entries (loose profile, pooled OOS)");
+for (const mode of ["horizon", "trail", "lock", "trail+lock"]) {
+  const pool: Trade[] = [];
+  for (const s of SCORED) pool.push(...v3(splits(load(s)).oos, btcAll, "loose", mode));
+  row(`v3 exit=${mode}`, pool);
+}
+
+console.log("\n5) V3 loose on ten Kraken daily series (full history, OOS)");
+{
+  const extra = ["ADAUSD", "DOTUSD", "LINKUSD", "LTCUSD", "BCHUSD", "ALGOUSD", "ATOMUSD", "AVAXUSD", "XTZUSD", "XBTUSD"];
+  const krBtc = loadKraken("XBTUSD");
+  const pool: Trade[] = [];
+  for (const name of extra) {
+    const bars = loadKraken(name);
+    if (bars.length < 400) { console.log(`  ${name.padEnd(10)} skipped (${bars.length} bars)`); continue; }
+    const ts = v3(splits(bars).oos, krBtc, "loose", "horizon");
+    pool.push(...ts);
+    const s = stats(ts, COST);
+    console.log(`  ${name.padEnd(10)} n=${String(s.n).padStart(3)} win=${s.win.toFixed(1).padStart(5)}% mean=${s.mean.toFixed(2).padStart(6)}% hi=${stats(ts, HIGH).mean.toFixed(2)}%`);
+  }
+  row("POOLED 10 symbols", pool);
+}
+
+console.log(`\nHarness defaults: harmonic target floor ${HARMONIC_ALGO.target_r}R, 1.5 ATR stop, confirmation on.`);
