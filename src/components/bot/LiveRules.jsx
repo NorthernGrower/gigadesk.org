@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, Save } from 'lucide-react';
+import { Loader2, RotateCcw, Save } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/components/ui/use-toast';
 import { roundTo } from '@/lib/market';
 import { bookRuleKeys, bookRuleSet } from '@/lib/bookRules';
+import { bestRulesFor } from '@/lib/bestRules';
 import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, marginFields, pyramidFields, harmonicAlgoFields, BtcBalanceNote, SectionTitle } from '@/components/bot/ruleFields';
 
 const EXCHANGE_LABELS = {
@@ -172,6 +173,31 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
     }
   };
 
+  // rules-only reset: the best measured settings for THIS book. Real orders,
+  // the connection, the dollar budget cap, the other book and every trade are
+  // left exactly as they were.
+  const resetRules = async () => {
+    if (!window.confirm(`Reset the ${isBtc ? 'Bitcoin' : 'dollar'} live book's rules to the best measured settings? Only this book's strategy rules change — real orders, the exchange connection, the budget, trades and the other book are untouched.`)) return;
+    setSaving('live');
+    try {
+      const best = bestRulesFor('live', book);
+      const liveRules = { ...(config.live_rules || {}) };
+      if (isBtc) liveRules.live_btc_rules = { ...(liveRules.live_btc_rules || {}), ...best };
+      else Object.assign(liveRules, best);
+      await base44.entities.BotConfig.update(config.id, { live_rules: liveRules });
+      setLive(fromConfig({ ...config, live_rules: liveRules }));
+      toast({
+        title: `${isBtc ? 'Bitcoin' : 'Dollar'} live rules reset`,
+        description: 'V3 loose on; top picks, standalone harmonics and the harmonic weight off; 4% risk, 8 slots, 120m cooldown. Orders, connection and the other book are untouched.',
+      });
+      if (onSaved) onSaved();
+    } catch (error) {
+      toast({ title: 'Could not reset rules', description: error.message, variant: 'destructive' });
+    } finally {
+      setSaving(null);
+    }
+  };
+
   return (
     <div className="surface space-y-4 p-4">
       <div>
@@ -285,6 +311,10 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       <Button className="w-full" onClick={saveLive} disabled={saving === 'live'}>
         {saving === 'live' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
         Save {isBtc ? 'Bitcoin' : 'dollar'} live rules
+      </Button>
+      <Button variant="outline" className="w-full" onClick={resetRules} disabled={saving === 'live'}>
+        <RotateCcw className="mr-2 h-4 w-4" />
+        Reset rules to best settings
       </Button>
     </div>
   );

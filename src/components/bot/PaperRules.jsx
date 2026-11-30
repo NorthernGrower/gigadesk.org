@@ -8,6 +8,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { pageItems, roundTo } from '@/lib/market';
 import { fmtUsd } from '@/lib/format';
 import { bookRuleKeys, bookRuleSet } from '@/lib/bookRules';
+import { bestRulesFor } from '@/lib/bestRules';
 import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, pyramidFields, harmonicAlgoFields, BtcBalanceNote, SectionTitle } from '@/components/bot/ruleFields';
 // The margin engine is live-desk only — the paper panel never shows or saves it.
 
@@ -177,6 +178,37 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
     }
   };
 
+  // rules-only reset: the best measured settings for THIS book. No trades,
+  // balances, equity history, bankroll, desk switch or other book is touched.
+  const resetRules = async () => {
+    if (!window.confirm(`Reset the ${isBtc ? 'Bitcoin' : 'dollar'} paper book's rules to the best measured settings? Only this book's rules change — trades, balance, history and the other book are untouched.`)) return;
+    setSaving('paper');
+    try {
+      const best = bestRulesFor('paper', book);
+      // only this book's rule keys; other fields on btc_rules are left alone
+      const bestBtc = Object.fromEntries(
+        bookRuleKeys('paper', 'BTC').filter((k) => best[k] != null).map((k) => [k, best[k]]),
+      );
+      if (isBtc) {
+        await base44.entities.BotConfig.update(config.id, {
+          btc_rules: { ...(config.btc_rules || {}), ...bestBtc },
+        });
+      } else {
+        await base44.entities.BotConfig.update(config.id, best);
+      }
+      setPaper(fromConfig({ ...config, ...(isBtc ? { btc_rules: { ...(config.btc_rules || {}), ...bestBtc } } : best) }));
+      toast({
+        title: `${isBtc ? 'Bitcoin' : 'Dollar'} paper rules reset`,
+        description: 'V3 loose on; top picks, standalone harmonics and the harmonic weight off; 4% risk, 8 slots, 120m cooldown. Only this book changed.',
+      });
+      if (onSaved) onSaved();
+    } catch (error) {
+      toast({ title: 'Could not reset rules', description: error.message, variant: 'destructive' });
+    } finally {
+      setSaving(null);
+    }
+  };
+
   // full reset: wipes every paper trade, the equity history, the bot's
   // lessons and those trades' alerts, then puts the balance back to the
   // starting amount — the desk is as good as brand new
@@ -283,6 +315,10 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
       <Button className="w-full" onClick={savePaper} disabled={saving === 'paper'}>
         {saving === 'paper' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
         Save {isBtc ? 'Bitcoin' : 'dollar'} paper rules
+      </Button>
+      <Button variant="outline" className="w-full" onClick={resetRules} disabled={saving === 'paper'}>
+        <RotateCcw className="mr-2 h-4 w-4" />
+        Reset rules to best settings
       </Button>
       <Button variant="outline" className="w-full border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={resetBalance} disabled={saving === 'paper'}>
         <RotateCcw className="mr-2 h-4 w-4" />
