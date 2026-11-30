@@ -185,18 +185,16 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
     setSaving('paper');
     try {
       const best = bestRulesFor('paper', book);
-      // only this book's rule keys; other fields on btc_rules are left alone
-      const bestBtc = Object.fromEntries(
-        bookRuleKeys('paper', 'BTC').filter((k) => best[k] != null).map((k) => [k, best[k]]),
-      );
+      // the same keys the Save button writes for this book, and nothing else
+      const bestForBook = pick(bookRuleKeys('paper', book), best);
       if (isBtc) {
         await base44.entities.BotConfig.update(config.id, {
-          btc_rules: { ...(config.btc_rules || {}), ...bestBtc },
+          btc_rules: { ...(config.btc_rules || {}), ...bestForBook },
         });
       } else {
-        await base44.entities.BotConfig.update(config.id, best);
+        await base44.entities.BotConfig.update(config.id, bestForBook);
       }
-      setPaper(fromConfig({ ...config, ...(isBtc ? { btc_rules: { ...(config.btc_rules || {}), ...bestBtc } } : best) }));
+      setPaper(fromConfig({ ...config, ...(isBtc ? { btc_rules: { ...(config.btc_rules || {}), ...bestForBook } } : bestForBook) }));
       toast({
         title: `${isBtc ? 'Bitcoin' : 'Dollar'} paper rules reset`,
         description: 'V3 loose on; top picks, standalone harmonics and the harmonic weight off; 4% risk, 8 slots, 120m cooldown. Only this book changed.',

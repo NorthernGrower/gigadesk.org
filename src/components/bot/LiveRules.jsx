@@ -181,9 +181,17 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
     setSaving('live');
     try {
       const best = bestRulesFor('live', book);
+      // the same keys the Save button writes for this book, and nothing else
+      const bestForBook = Object.fromEntries(
+        bookRuleKeys('live', book)
+          .filter((key) => !['btc_markets', 'analyst_on'].includes(key))
+          .filter((key) => isBtc || !['btc_use_pct', 'btc_cap_btc'].includes(key))
+          .filter((key) => best[key] != null)
+          .map((key) => [key, best[key]]),
+      );
       const liveRules = { ...(config.live_rules || {}) };
-      if (isBtc) liveRules.live_btc_rules = { ...(liveRules.live_btc_rules || {}), ...best };
-      else Object.assign(liveRules, best);
+      if (isBtc) liveRules.live_btc_rules = { ...(liveRules.live_btc_rules || {}), ...bestForBook };
+      else Object.assign(liveRules, bestForBook);
       await base44.entities.BotConfig.update(config.id, { live_rules: liveRules });
       setLive(fromConfig({ ...config, live_rules: liveRules }));
       toast({

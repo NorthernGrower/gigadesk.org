@@ -27,8 +27,8 @@ for (const key of ["starting_balance", "cash_balance", "btc_starting_btc", "btc_
 // book isolation: the dollar book never receives the Bitcoin spending limits
 const usd = bestRulesFor("paper", "USD");
 assert(!("btc_use_pct" in usd) && !("btc_cap_btc" in usd), "a paper dollar reset carries no BTC spending rules");
-const btc = bestRulesFor("paper", "BTC");
-assert(btc.btc_use_pct === 100 && btc.btc_cap_btc === 0, "the paper Bitcoin book keeps its own spending limits");
+const btc = bestRulesFor("live", "BTC");
+assert(btc.btc_use_pct === 100 && btc.btc_cap_btc === 0, "the live Bitcoin book keeps its own spending limits");
 assert(bestRulesFor("live", "USD").v3_algo === true, "the live dollar book gets the same measured algo settings");
 assert(bestRulesFor("live", "BTC").allow_shorts === true, "the live Bitcoin book keeps its full rule set");
 
@@ -37,9 +37,9 @@ const paperPanel = Deno.readTextFileSync(new URL("../src/components/bot/PaperRul
 const livePanel = Deno.readTextFileSync(new URL("../src/components/bot/LiveRules.jsx", import.meta.url));
 assert(/const resetRules = async \(\) =>/.test(paperPanel), "the paper panel has a rules-only reset");
 assert(/const resetRules = async \(\) =>/.test(livePanel), "the live panel has a rules-only reset");
-assert(/btc_rules: \{ \.\.\.\(config\.btc_rules \|\| \{\}\), \.\.\.bestBtc \}/.test(paperPanel), "the paper BTC reset writes only BTC rules");
-assert(/Object\.assign\(liveRules, best\)/.test(livePanel), "the live dollar reset writes only live dollar rules");
-assert(/liveRules\.live_btc_rules = \{ \.\.\.\(liveRules\.live_btc_rules \|\| \{\}\), \.\.\.best \}/.test(livePanel), "the live BTC reset writes only live BTC rules");
+assert(/btc_rules: \{ \.\.\.\(config\.btc_rules \|\| \{\}\), \.\.\.bestForBook \}/.test(paperPanel), "the paper BTC reset writes only BTC rules");
+assert(/Object\.assign\(liveRules, bestForBook\)/.test(livePanel), "the live dollar reset writes only live dollar rules");
+assert(/liveRules\.live_btc_rules = \{ \.\.\.\(liveRules\.live_btc_rules \|\| \{\}\), \.\.\.bestForBook \}/.test(livePanel), "the live BTC reset writes only live BTC rules");
 assert(!/resetRules[\s\S]*?entities\.Trade\.(delete|deleteMany)/.test(paperPanel), "the rules reset deletes no trades");
 assert(!/resetRules[\s\S]*?entities\.Trade\.(delete|deleteMany)/.test(livePanel), "and neither does the live one");
 
