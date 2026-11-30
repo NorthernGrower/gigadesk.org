@@ -6,7 +6,8 @@
 // 2. V3 default profile: strict vs loose vs aggressive (daily, OOS) [already loose]
 // 3. Harmonic standalone vs V3+weight (daily, OOS)
 // 4. Desk exits on V3 entries: trailing 1.5ATR / profit lock / loss cap
-// 5. V3 on more symbols: the 10 Kraken USD daily series on disk
+// 5. V3 on more symbols: the Kraken USD daily series on disk (AVAX has only a
+//    USDT series, so it is read under that name).
 //
 // Signals come from the CURRENT production modules. Read-only, no keys/orders.
 
@@ -15,13 +16,23 @@ import { entryRulesFor, gateReason } from "../base44/shared/entryRules.ts";
 import { evaluateV3, v3Plan, btcTrendUp, V3 } from "../base44/shared/v3algo.ts";
 import { detectHarmonic } from "../base44/shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../base44/shared/harmonicAlgo.ts";
-import { trailingStop, profitLock, safetyExit } from "../base44/shared/risk.ts";
+import { capPositionSize, trailingStop, profitLock, safetyExit } from "../base44/shared/risk.ts";
 
 const CG = new URL("./output/cache/", import.meta.url);
 const KR = "/root/candlestick-research/data/raw/kraken/";
 const COST = 0.0068, HIGH = 0.0130, NOTIONAL = 0.25;
 type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
-type Trade = { entry: number; exit: number; side: "long" | "short" };
+// the desk-sizing pass needs the entry's stop and both dates; the other
+// sections only read entry/exit/side and ignore these
+type Trade = {
+  entry: number;
+  exit: number;
+  side: "long" | "short";
+  stop?: number;
+  tEntry?: number;
+  tExit?: number;
+  symbol?: string;
+};
 
 const load = (sym: string, tf = "1d"): Bar[] => JSON.parse(Deno.readTextFileSync(new URL(`${sym}_${tf}.json`, CG)));
 function loadKraken(name: string): Bar[] {
@@ -85,9 +96,9 @@ function scored(bars: Bar[], sym: string, exitMode: string): Trade[] {
 }
 
 // ---- 2/4/5. V3 on daily bars with a configurable exit policy
-function v3(bars: Bar[], btcAll: Bar[], profile: string, exitMode: string): Trade[] {
+function v3(bars: Bar[], btcAll: Bar[], profile: string, exitMode: string, symbol = ""): Trade[] {
   const out: Trade[] = [];
-  let openIdx = -1, entry = 0, stop = 0, peak = 0, side: "long" | "short" = "long";
+  let openIdx = -1, entry = 0, stop = 0, entryStop = 0, peak = 0, side: "long" | "short" = "long";
   const regimeAt = (time: number) => {
     const upto = btcAll.filter((b) => b.t <= time);
     return upto.length >= V3.sma_regime + 1 ? btcTrendUp(upto.slice(-260)) : false;
@@ -109,7 +120,15 @@ function v3(bars: Bar[], btcAll: Bar[], profile: string, exitMode: string): Trad
       const safety = safetyExit({ side, entry, stop, price: bars[i].c, maxLossPct: 20 });
       const hit = safety != null || (up ? bars[i].c <= stop : bars[i].c >= stop);
       if (hit || i - openIdx >= V3.horizon_bars) {
-        out.push({ entry, exit: hit ? stop : bars[i].c, side });
+        out.push({
+          entry,
+          exit: hit ? stop : bars[i].c,
+          side,
+          stop: entryStop,
+          tEntry: bars[openIdx - 1]?.t ?? bars[i].t,
+          tExit: bars[i].t,
+          symbol,
+        });
         openIdx = -1;
       }
       continue;
@@ -117,7 +136,7 @@ function v3(bars: Bar[], btcAll: Bar[], profile: string, exitMode: string): Trad
     if (ev.state !== "entry") continue;
     const plan = v3Plan({ entryPx: bars[i].c, atr: ev.atr });
     if (!plan) continue;
-    entry = bars[i + 1].o; stop = plan.stop; peak = entry; side = "long"; openIdx = i + 1;
+    entry = bars[i + 1].o; stop = plan.stop; entryStop = plan.stop; peak = entry; side = "long"; openIdx = i + 1;
   }
   return out;
 }
@@ -182,18 +201,59 @@ for (const mode of ["horizon", "trail", "lock", "trail+lock"]) {
 
 console.log("\n5) V3 loose on ten Kraken daily series (full history, OOS)");
 {
-  const extra = ["ADAUSD", "DOTUSD", "LINKUSD", "LTCUSD", "BCHUSD", "ALGOUSD", "ATOMUSD", "AVAXUSD", "XTZUSD", "XBTUSD"];
+  // AVAX has no USD series on disk; its USDT series is the same daily tape for
+  // this read, and the crash on a missing file cost the other nine rows their
+  // pooled total.
+  const extra = ["ADAUSD", "DOTUSD", "LINKUSD", "LTCUSD", "BCHUSD", "ALGOUSD", "ATOMUSD", "AVAXUSDT", "XTZUSD", "XBTUSD"];
   const krBtc = loadKraken("XBTUSD");
   const pool: Trade[] = [];
   for (const name of extra) {
     const bars = loadKraken(name);
     if (bars.length < 400) { console.log(`  ${name.padEnd(10)} skipped (${bars.length} bars)`); continue; }
-    const ts = v3(splits(bars).oos, krBtc, "loose", "horizon");
+    const ts = v3(splits(bars).oos, krBtc, "loose", "horizon", name);
     pool.push(...ts);
     const s = stats(ts, COST);
     console.log(`  ${name.padEnd(10)} n=${String(s.n).padStart(3)} win=${s.win.toFixed(1).padStart(5)}% mean=${s.mean.toFixed(2).padStart(6)}% hi=${stats(ts, HIGH).mean.toFixed(2)}%`);
   }
   row("POOLED 10 symbols", pool);
+  // The desk risks 4% against the trade's own stop, caps a position at 10% of
+  // equity, holds at most 8 and blocks a symbol for 120 minutes after a close.
+  // Daily entries are days apart, so the cooldown cannot bind here; the stop,
+  // slot and concentration caps can. Signals are placed in entry-date order
+  // across symbols, the way one bot cycle would meet them.
+  const START = 10_000, RISK = 4, SLOTS = 8, MAX_POS_PCT = 10, COOLDOWN_MS = 120 * 60000;
+  let equity = START;
+  const open: { freeAt: number; size: number; pnl: number; symbol: string }[] = [];
+  const lastClose = new Map<string, number>();
+  let taken = 0, noSlot = 0, cooling = 0, peakEquity = START, maxDD = 0;
+  const ordered = [...pool].sort((a, b) => (a.tEntry || 0) - (b.tEntry || 0));
+  for (const t of ordered) {
+    const now = t.tEntry || 0, symbol = t.symbol || "";
+    for (let k = open.length - 1; k >= 0; k--) {
+      if (open[k].freeAt > now) continue;
+      equity += open[k].pnl;
+      open.splice(k, 1);
+      peakEquity = Math.max(peakEquity, equity);
+      maxDD = Math.max(maxDD, ((peakEquity - equity) / peakEquity) * 100);
+    }
+    if (open.length >= SLOTS) { noSlot++; continue; }
+    if (now - (lastClose.get(symbol) ?? -Infinity) < COOLDOWN_MS) { cooling++; continue; }
+    const stopDist = Math.abs(t.entry - (t.stop || 0));
+    if (!(stopDist > 0)) continue;
+    let size = ((equity * RISK) / 100 / stopDist) * t.entry;
+    size = Math.min(capPositionSize(size, equity), (equity * MAX_POS_PCT) / 100);
+    const occupied = open.reduce((sum, o) => sum + o.size, 0);
+    size = Math.min(size, Math.max(0, equity - occupied) / Math.max(1, SLOTS - open.length));
+    if (!(size >= 10)) { noSlot++; continue; }
+    const sign = t.side === "long" ? 1 : -1;
+    const ret = ((t.exit - t.entry) / t.entry) * sign - COST;
+    open.push({ freeAt: t.tExit || now, size, pnl: size * ret, symbol });
+    lastClose.set(symbol, t.tExit || now);
+    taken++;
+  }
+  for (const o of open) equity += o.pnl;
+  console.log(`  DESK $10k: risk ${RISK}%, max ${MAX_POS_PCT}% per position, ${SLOTS} slots, ${COOLDOWN_MS / 60000}m cooldown`);
+  console.log(`  signals=${pool.length} taken=${taken} skipped(no slot/afford)=${noSlot} skipped(cooldown)=${cooling} end=$${equity.toFixed(0)} (${(((equity / START) - 1) * 100).toFixed(2)}%) maxDD=${maxDD.toFixed(2)}%`);
 }
 
 console.log(`\nHarness defaults: harmonic target floor ${HARMONIC_ALGO.target_r}R, 1.5 ATR stop, confirmation on.`);
