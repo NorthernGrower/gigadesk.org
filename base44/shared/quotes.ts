@@ -34,6 +34,25 @@ export function toUsd(priceQuote: any, quote: any, fx: any): number {
   return rate > 0 ? px * rate : 0;
 }
 
+/**
+ * A price at the precision it actually needs. A fixed number of *decimals* is
+ * the wrong unit for a price: six is right for a dollar pair and wrong for a
+ * bitcoin one. ADA/XBT trades near 0.0000077 and DOGE/XBT near 0.0000013, so
+ * six decimals moved their stop and their target onto the entry — the trade
+ * opened already at its own target and the desk booked it as a cut at a sliver
+ * of a gain. Eight decimals fails the same way once a pair quotes below 1e-7.
+ * This keeps eight significant digits and never fewer than six decimals, so a
+ * dollar pair rounds exactly as before and a bitcoin pair keeps its own scale.
+ */
+export function roundPrice(px: any): number {
+  const value = Number(px) || 0;
+  if (!value) return 0;
+  const magnitude = Math.floor(Math.log10(Math.abs(value)));
+  const decimals = Math.max(6, Math.min(16, 8 - magnitude));
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
 /** The quote code an exchange's pair names use — Kraken calls BTC "XBT". */
 export function orderQuote(quote: any, exchange: any): string {
   if (quoteOf(quote) !== "BTC") return "USD";

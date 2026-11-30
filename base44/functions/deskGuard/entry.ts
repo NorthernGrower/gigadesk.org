@@ -126,13 +126,19 @@ export default async function (req) {
         // using today's rate against a size fixed at the old one made a solid
         // pair move read as a sliver of profit at the stop. Without a stored
         // rate the live one is the only option.
+        // That rate is the P&L's, never the tape's. Dividing the price by it
+        // mispriced every pair by the whole move in bitcoin since the entry — a
+        // bitcoin that had fallen 10% read as a 10% drop in a pair that was
+        // holding up — so this pass cut positions the cycle saw as healthy and
+        // booked them at a sliver. The tape converts at today's rate, exactly
+        // as the cycle does; the stored rate stays with the P&L below.
         let fx = quote === "BTC"
           ? Number(t.exit_fx_usd) > 0 ? Number(t.exit_fx_usd) : Number(t.fx_usd) || btcUsd
           : 1;
         if (!(fx > 0)) continue;
         const priceUsd = Number(prices.get(String(t.symbol || "").toUpperCase())) || 0;
         if (!(priceUsd > 0)) continue; // cannot price it: leave it for the next pass
-        const price = quote === "BTC" ? priceUsd / fx : priceUsd;
+        const price = quote === "BTC" ? priceUsd / (btcUsd > 0 ? btcUsd : fx) : priceUsd;
         const side = t.side === "short" ? "short" : "long";
         const entry = Number(t.entry_price) || 0;
         if (!(entry > 0)) continue;

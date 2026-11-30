@@ -19,10 +19,20 @@ import {
 } from "./indicators.ts";
 import { fibRead, elliottRead, zoneRead, breakoutAge } from "./confluence.ts";
 import { chartPattern } from "./patterns.ts";
+import { roundPrice } from "./quotes.ts";
 
 const last = (arr) => (arr && arr.length ? arr[arr.length - 1] : null);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// A rounding to six decimals is a *price* rounding here: the row's price, its
+// entry, its stop, its target, a pattern's own level. Six decimals is right for
+// a dollar pair and wrong for a bitcoin one — ADA/XBT trades near 0.0000077 and
+// DOGE/XBT near 0.0000013 — where it moved the stop and the target onto the
+// entry, so a BTC-book trade opened already at its own target and the desk
+// booked it as a cut at a sliver of a gain. Those go through roundPrice, which
+// keeps the scale a price actually needs. Every other rounding here is a
+// percentage, a score or a ratio, and stays as it was.
 const r2 = (n, d = 2) => {
+  if (d === 6) return roundPrice(n);
   const f = 10 ** d;
   return Math.round((Number(n) || 0) * f) / f;
 };
