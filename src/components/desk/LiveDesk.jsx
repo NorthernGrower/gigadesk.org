@@ -37,7 +37,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { base44 } from '@/api/base44Client';
 import useSavedBalance from '@/hooks/useSavedBalance';
-import { emitBotTick, runBot } from '@/lib/market';
+import { emitBotTick, runBot, tradeAction } from '@/lib/market';
 import { fmtPct, fmtUsd } from '@/lib/format';
 import { formatDistanceToNowStrict } from 'date-fns';
 

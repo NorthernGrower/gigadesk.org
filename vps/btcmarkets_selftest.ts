@@ -254,6 +254,7 @@ assert(
   "never more than the account holds, minus the fee buffer",
 );
 const panelSrc = Deno.readTextFileSync(new URL("../src/components/desk/LiveDesk.jsx", import.meta.url));
+assert(/import \{[^}]*tradeAction[^}]*\} from '@\/lib\/market'/.test(panelSrc), "the panel imports the action it calls");
 assert(/tradeAction\('sell_btc'/.test(panelSrc), "the Bitcoin desk's panel offers that sale");
 assert(/disabled=\{!\(btcBalance > 0\) \|\| selling\}/.test(panelSrc), "and offers nothing to sell when the account holds none");
 
