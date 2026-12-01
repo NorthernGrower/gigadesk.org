@@ -217,8 +217,20 @@ assert(
 const dash = Deno.readTextFileSync(new URL("../src/pages/Dashboard.jsx", import.meta.url));
 assert(!/if \(full\) setBookMode\(/.test(dash), "the saved book is never re-applied on every poll");
 assert(
-  /if \(full && cfgId && bookAdopted\.current !== cfgId\)/.test(dash),
-  "the saved book is adopted once per config",
+  /if \(cfgId && bookAdopted\.current !== cfgId\)/.test(dash),
+  "the saved book is taken from the first read, not only a full cycle",
+);
+assert(
+  !/if \(full && cfgId && bookAdopted/.test(dash),
+  "so it can never flip the page a full cycle later, midway down a scroll",
+);
+assert(
+  /bookAdopted\.current = cached\.config\.id/.test(dash),
+  "the cached snapshot's book opens the page, and counts as taken",
+);
+assert(
+  /deskAdopted\.current = cached\.config\.id/.test(dash),
+  "the cached snapshot's desk does too, so the desk never flips either",
 );
 assert(/if \(cfgId && deskAdopted\.current !== cfgId\)/.test(dash), "and so is the saved desk");
 assert(/bookAdopted\.current = bot\.config\.id/.test(dash), "a book switch is never undone by a late read");

@@ -66,8 +66,19 @@ export default function Dashboard() {
       const cached = getLastBot(Number.POSITIVE_INFINITY);
       if (cached) {
         setBot(cached);
-        if (cached?.config?.active_desk === 'live' || cached?.config?.active_desk === 'paper') {
-          setDeskMode(cached.config.active_desk);
+        // the snapshot carries the saved desk and the saved book as well:
+        // adopting both here opens the page where it was left, and marks them
+        // as taken. Reading them only from a later read left the page on the
+        // defaults instead, then flipped it — a minute into the visit, halfway
+        // down the reader's scroll, and the live desk of the other book is
+        // exactly what appeared.
+        if (cached?.config?.id) {
+          deskAdopted.current = cached.config.id;
+          bookAdopted.current = cached.config.id;
+          if (cached.config.active_desk === 'live' || cached.config.active_desk === 'paper') {
+            setDeskMode(cached.config.active_desk);
+          }
+          setBookMode(cached.config.active_book === 'BTC' ? 'BTC' : 'USD');
         }
         setLoading(false);
       }
@@ -104,7 +115,11 @@ export default function Dashboard() {
           deskAdopted.current = cfgId;
           if (desk === 'live' || desk === 'paper') setDeskMode(desk);
         }
-        if (full && cfgId && bookAdopted.current !== cfgId) {
+        // the saved book is taken from the first read of any kind — the
+        // snapshot above, the fast pass or a full cycle. Waiting for a full
+        // cycle left the page on the default dollar book and then flipped it
+        // to the Bitcoin one a minute later, under the reader, mid-scroll.
+        if (cfgId && bookAdopted.current !== cfgId) {
           bookAdopted.current = cfgId;
           setBookMode(data?.config?.active_book === 'BTC' ? 'BTC' : 'USD');
         }
