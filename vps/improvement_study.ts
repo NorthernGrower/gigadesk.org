@@ -260,6 +260,63 @@ function scoredDaily(bars: Bar[], sym: string, filter: string, oosStart: number,
   return out;
 }
 
+// The daily rows already answer half of it: the scored engine takes NO daily
+// entry at all — on daily bars its own gates never open one (417 of 575 rows sat
+// under the score floor, 105 were more than 5% stretched). So the VCP read is
+// applied where the engine actually trades: on the 1h breakout, with the daily
+// base looked up by time at the entry bar.
+function vcpFlags(bars: Bar[]) {
+  const range: boolean[] = [], swings: boolean[] = [], template: boolean[] = [];
+  for (let i = 0; i < bars.length; i++) {
+    range.push(rangeContracted(bars, i));
+    swings.push(pullbacksShrinking(bars, i));
+    template.push(trendTemplate(bars, i));
+  }
+  return { range, swings, template };
+}
+// the daily bar a 1h entry belongs to: the last one that opened at or before it
+function dailyIndexAt(bars: Bar[], time: number): number {
+  let lo = 0, hi = bars.length - 1, ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (bars[mid].t <= time) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return ans;
+}
+function scoredVcp(bars: Bar[], sym: string, oosStart: number, filter: string, daily: Bar[], flags: any, blocked: { n: number }): Trade[] {
+  const out: Trade[] = [];
+  const rules = entryRulesFor({ combo_engine: true, engine_v2: true, champion_engine: true, score_bar: 70 }, "paper", null);
+  let openIdx = -1, entry = 0, stop = 0, target = 0, side: "long" | "short" = "long";
+  for (let i = 80; i < bars.length - 6; i += 6) {
+    if (openIdx >= 0) {
+      const up = side === "long";
+      const hitS = up ? bars[i].c <= stop : bars[i].c >= stop;
+      const hitT = up ? bars[i].c >= target : bars[i].c <= target;
+      if (hitS || hitT || i - openIdx >= 120) {
+        out.push({ entry, exit: hitS ? stop : hitT ? target : bars[i].c, side });
+        openIdx = -1;
+      }
+      continue;
+    }
+    if (i < oosStart) continue;
+    if (filter !== "none") {
+      const d = dailyIndexAt(daily, bars[i].t);
+      if (d < 0) continue;
+      const pass =
+        filter === "range" ? flags.range[d]
+          : filter === "both" ? flags.range[d] && flags.swings[d]
+            : flags.template[d];
+      if (!pass) { blocked.n++; continue; }
+    }
+    const coin = { symbol: sym.replace("USDT", ""), name: sym, market_cap: 1e10, volume24h: 1e8, change24h: 0, change7d: 0 };
+    const r = analyzeCoin(coin, bars.slice(Math.max(0, i - 299), i + 1), { minBars: 80, confluenceV2: true, barsPerDay: 24 });
+    if (!r || gateReason(r, "paper", rules)) continue;
+    entry = bars[i + 1].o; stop = r.stop; target = r.target; side = r.side === "short" ? "short" : "long";
+    openIdx = i + 1;
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- run
 console.log("IMPROVEMENT STUDY — production signals, saved klines, OOS only\n");
 
@@ -354,7 +411,8 @@ if (want("5")) {
   console.log(`  signals=${pool.length} taken=${taken} skipped(no slot/afford)=${noSlot} skipped(cooldown)=${cooling} end=$${equity.toFixed(0)} (${(((equity / START) - 1) * 100).toFixed(2)}%) maxDD=${maxDD.toFixed(2)}%`);
 }
 
-console.log("\n6) VCP contraction in front of the scored engine (daily entries, pooled OOS)");
+console.log("\n6) VCP contraction on the scored engine");
+console.log("   A) daily entries — the engine's own gates, 2R exit (does it trade at all?)");
 for (const filter of (want("6") ? ["none", "range", "both", "template"] : [])) {
   const pool: Trade[] = [];
   const blocked = { n: 0 };
@@ -362,8 +420,21 @@ for (const filter of (want("6") ? ["none", "range", "both", "template"] : [])) {
     const full = load(s);
     pool.push(...scoredDaily(full, s, filter, Math.floor(full.length * 0.75), blocked));
   }
-  row(`vcp=${filter}`, pool);
-  if (filter !== "none") console.log(`      ${filter} blocked ${blocked.n} entries the engine would have taken`);
+  row(`daily vcp=${filter}`, pool);
+  if (filter !== "none") console.log(`      ${filter} blocked ${blocked.n} daily bars`);
+}
+console.log("   B) 1h entries with the DAILY base read by time at the entry (2R exit, pooled OOS)");
+for (const filter of (want("6") ? ["none", "range", "both", "template"] : [])) {
+  const pool: Trade[] = [];
+  const blocked = { n: 0 };
+  for (const s of SCORED) {
+    const hourly = load(s, "1h");
+    const daily = load(s);
+    const flags = vcpFlags(daily);
+    pool.push(...scoredVcp(hourly, s, Math.floor(hourly.length * 0.75), filter, daily, flags, blocked));
+  }
+  row(`1h vcp=${filter}`, pool);
+  if (filter !== "none") console.log(`      ${filter} blocked ${blocked.n} 1h entries the engine would have taken`);
 }
 
 console.log(`\nHarness defaults: harmonic target floor ${HARMONIC_ALGO.target_r}R, 1.5 ATR stop, confirmation on.`);
