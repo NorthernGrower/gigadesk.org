@@ -92,6 +92,8 @@ assert(/imported === true\) return 'imported'/.test(badge), "and an imported hol
 assert(/v3_algo === true\) return 'v3'/.test(badge), "an older row still names V3 from its own flag");
 const panel = Deno.readTextFileSync(new URL("../src/components/dashboard/PositionsPanel.jsx", import.meta.url));
 assert(/<SourceBadge trade=\{p\} \/>/.test(panel), "every desk position shows its source");
+assert(/flex flex-wrap items-center gap-1\.5/.test(panel), "a position's badges wrap instead of running under its profit");
+assert(/flex flex-wrap items-start justify-between/.test(panel), "and the row drops the profit block to its own line when it must");
 const journal = Deno.readTextFileSync(new URL("../src/components/journal/TradeTable.jsx", import.meta.url));
 assert(/<SourceBadge trade=\{trade\} \/>/.test(journal), "every journal row shows its source");
 const closes = Deno.readTextFileSync(new URL("../src/components/desk/RecentCloses.jsx", import.meta.url));

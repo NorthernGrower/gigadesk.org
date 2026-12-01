@@ -60,7 +60,7 @@ export default function SourceBadge({ trade, source }) {
   const meta = SOURCES[key] || SOURCES.gated;
   return (
     <span
-      className={`rounded-full px-1.5 py-0.5 text-[10px] uppercase ${meta.tone}`}
+      className={`whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] uppercase ${meta.tone}`}
       title={`${meta.label}: ${meta.hint}`}
     >
       {meta.label}

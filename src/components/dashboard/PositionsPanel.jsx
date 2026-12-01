@@ -56,25 +56,30 @@ export default function PositionsPanel({
           />
         </div>
       ) : (
-        <div className="mt-3 space-y-2.5">
+        <div className="mt-3 space-y-3">
           {positions.map((p) => {
             const isShort = p.side === 'short';
             const Icon = isShort ? ArrowDownRight : ArrowUpRight;
             return (
               <div
                 key={p.id || p.symbol}
-                className={`rounded-xl border border-border/60 bg-secondary/20 p-3 ${p.id ? 'cursor-pointer transition-colors hover:border-primary/40' : ''}`}
+                className={`rounded-xl border border-border/60 bg-secondary/20 p-3.5 ${p.id ? 'cursor-pointer transition-colors hover:border-primary/40' : ''}`}
                 onClick={p.id ? () => navigate(`/trade/${p.id}`) : undefined}
                 title={p.id ? 'Open the call card' : undefined}
               >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2.5">
+                {/* A row can carry its side, the rule that opened it, the
+                    pair's own book and its pyramid legs — more than one phone
+                    line. The badges wrap instead of running under the profit
+                    block, and the profit block drops to its own line when it
+                    has to. */}
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
                     <CoinAvatar symbol={p.symbol} />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <p className="font-display text-sm font-semibold">{p.symbol}</p>
                         <span
-                          className={`flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] uppercase ${
+                          className={`flex items-center gap-0.5 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] uppercase ${
                             isShort ? 'bg-destructive/15 text-destructive' : 'bg-primary/15 text-primary'
                           }`}
                         >
@@ -87,13 +92,13 @@ export default function PositionsPanel({
                             holding are all named rather than left to guess */}
                         <SourceBadge trade={p} />
                         {p.quote_asset === 'BTC' ? (
-                          <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground" title="Priced on its Bitcoin market; entry, stop and target are in BTC">
+                          <span className="whitespace-nowrap rounded-full bg-secondary px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground" title="Priced on its Bitcoin market; entry, stop and target are in BTC">
                             BTC pair
                           </span>
                         ) : null}
                         {Number(p.adds) > 0 ? (
                           <span
-                            className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] uppercase text-primary"
+                            className="whitespace-nowrap rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] uppercase text-primary"
                             title="Pyramiding: the bot added to this winner — half the opening size per leg, two legs at most"
                           >
                             +{Number(p.adds)} leg{Number(p.adds) > 1 ? 's' : ''}
@@ -105,7 +110,7 @@ export default function PositionsPanel({
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="ml-auto flex shrink-0 items-center gap-3">
                     <div className="text-right">
                       <p className={`num text-sm font-medium ${p.pnl_usd >= 0 ? 'text-primary' : 'text-destructive'}`}>
                         {fmtUsd(p.pnl_usd)}
@@ -130,7 +135,7 @@ export default function PositionsPanel({
                   </div>
                 </div>
 
-                <div className="mt-2.5 flex items-center gap-2">
+                <div className="mt-3 flex items-center gap-2">
                   <div className="h-1 flex-1 overflow-hidden rounded-full bg-border/60">
                     <div
                       className={`h-full rounded-full ${p.pnl_usd >= 0 ? 'bg-primary' : 'bg-destructive'}`}
@@ -138,7 +143,7 @@ export default function PositionsPanel({
                     />
                   </div>
                   <span
-                    className="num text-[10px] text-muted-foreground"
+                    className="num min-w-0 shrink truncate text-[10px] text-muted-foreground"
                     title={
                       Number(p.target_price) > 0
                         ? undefined
