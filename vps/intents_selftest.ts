@@ -74,11 +74,11 @@ assert(/^[0-9a-f]{8}$/.test(hash8("anything")), "and is eight hex characters");
 // ---- wiring: every live order path goes through an intent, and the order
 // path honours the caller's client id
 const cycle = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts", import.meta.url));
-assert(/sendWithIntent\(base44/.test(cycle), "the cycle sends live orders under an intent");
+assert(/sendWithIntent\(\s*base44/.test(cycle), "the cycle sends live orders under an intent");
 const guardSrc = Deno.readTextFileSync(new URL("../base44/functions/deskGuard/entry.ts", import.meta.url));
-assert(/sendWithIntent\(base44/.test(guardSrc), "and so does the desk guard");
+assert(/sendWithIntent\(\s*base44/.test(guardSrc), "and so does the desk guard");
 const action = Deno.readTextFileSync(new URL("../base44/functions/tradeAction/entry.ts", import.meta.url));
-assert(/sendWithIntent\(base44/.test(action), "and the proposal path");
+assert(/sendWithIntent\(\s*base44/.test(action), "and the proposal path");
 const orders = Deno.readTextFileSync(new URL("../base44/shared/orders.ts", import.meta.url));
 assert(/const supplied = String\(\(paramsIn \|\| \{\}\)\.clientId/.test(orders), "the order path takes a caller's client id");
 assert(/const idem = supplied \|\| idemKey\(params\.symbol\)/.test(orders), "and keeps the minute key only as the fallback");
