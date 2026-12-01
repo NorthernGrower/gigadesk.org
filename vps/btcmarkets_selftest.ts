@@ -258,4 +258,24 @@ assert(/import \{[^}]*tradeAction[^}]*\} from '@\/lib\/market'/.test(panelSrc), 
 assert(/tradeAction\('sell_btc'/.test(panelSrc), "the Bitcoin desk's panel offers that sale");
 assert(/disabled=\{!\(btcBalance > 0\) \|\| selling\}/.test(panelSrc), "and offers nothing to sell when the account holds none");
 
+// ---- 11. each book's day movers are its own. The live dollar list was the one
+// list without a quote filter, so a Bitcoin-book close was shown as the dollar
+// desk's best or worst of the day — a trade that book never made.
+assert(
+  /const liveDayTrades = todays[\s\S]{0,140}quoteOf\(t\.quote_asset\) === "USD"/.test(cycleSrc),
+  "the live dollar desk's movers are its own book's",
+);
+assert(
+  /const paperDayTrades = todays[\s\S]{0,140}quoteOf\(t\.quote_asset\) === "USD"/.test(cycleSrc),
+  "and so are the paper dollar desk's",
+);
+assert(
+  /const btcPaperDay = todays[\s\S]{0,140}quoteOf\(t\.quote_asset\) === "BTC"/.test(cycleSrc),
+  "the Bitcoin book's come from its own trades",
+);
+assert(
+  /pnl_pct: t\.pnl_pct == null \? null : round\(Number\(t\.pnl_pct\) \|\| 0\)/.test(cycleSrc),
+  "a close with no percent keeps none, so a card never invents a flat one",
+);
+
 console.log("all BTC-market self-tests passed");

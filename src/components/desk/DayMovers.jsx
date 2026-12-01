@@ -1,11 +1,17 @@
 import React from 'react';
 import { TrendingDown, TrendingUp } from 'lucide-react';
 import CoinAvatar from '@/components/common/CoinAvatar';
-import { fmtPrice, fmtUsd } from '@/lib/format';
+import { fmtPct, fmtUsd } from '@/lib/format';
 
 function MoverCard({ trade, best }) {
   if (!trade) return null;
   const up = (trade.pnl_usd || 0) >= 0;
+  // A percentage is not a price. fmtPrice keeps a *price* at the scale it needs
+  // and half a percent is a tiny price, so a −0.55% loser printed as −0.55000%
+  // on the dollar desk. A percent has its own formatter, on both books, and a
+  // close with no percent shows none rather than a made-up zero.
+  const pct =
+    trade.pnl_pct == null || !Number.isFinite(Number(trade.pnl_pct)) ? null : fmtPct(trade.pnl_pct);
   const Icon = best ? TrendingUp : TrendingDown;
   return (
     <div className="rounded-xl border border-border/60 bg-secondary/20 p-3">
@@ -41,9 +47,9 @@ function MoverCard({ trade, best }) {
           <p className={`num text-sm font-semibold ${up ? 'text-primary' : 'text-destructive'}`}>
             {fmtUsd(trade.pnl_usd)}
           </p>
-          <p className={`num text-[11px] ${up ? 'text-primary' : 'text-destructive'}`}>
-            {fmtPrice(trade.pnl_pct)}%
-          </p>
+          {pct ? (
+            <p className={`num text-[11px] ${up ? 'text-primary' : 'text-destructive'}`}>{pct}</p>
+          ) : null}
         </div>
       </div>
     </div>

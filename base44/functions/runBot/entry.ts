@@ -3449,13 +3449,20 @@ export default async function (req) {
           ? Number(managed.info.balance_usd)
           : null;
     const liveGoal = liveGoalBase != null ? round((liveGoalBase * liveDayPct) / 100) : null;
+    // the live dollar desk's own day movers. This was the one list without a
+    // quote filter, so a Bitcoin-book close — same mode, other book — was shown
+    // as the dollar desk's best or worst of the day: a trade the dollar desk
+    // never made, at a scale it never uses. Every list below is filtered to its
+    // own quote, exactly as the paper and Bitcoin lists already were.
     const liveDayTrades = todays
-      .filter((t) => (t.mode || "paper") === "real")
+      .filter((t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "USD")
       .map((t) => ({
         symbol: t.symbol,
         side: t.side === "short" ? "short" : "long",
         pnl_usd: round(Number(t.pnl_usd) || 0),
-        pnl_pct: round(Number(t.pnl_pct) || 0),
+        // a close with no percent keeps none: writing 0 made a missing figure
+        // read as a flat trade on the desk's card
+        pnl_pct: t.pnl_pct == null ? null : round(Number(t.pnl_pct) || 0),
         exit_reason: t.exit_reason || null,
         exchange: t.exchange || null,
         closed_at: t.closed_at || null,
@@ -3469,7 +3476,9 @@ export default async function (req) {
         symbol: t.symbol,
         side: t.side === "short" ? "short" : "long",
         pnl_usd: round(Number(t.pnl_usd) || 0),
-        pnl_pct: round(Number(t.pnl_pct) || 0),
+        // a close with no percent keeps none: writing 0 made a missing figure
+        // read as a flat trade on the desk's card
+        pnl_pct: t.pnl_pct == null ? null : round(Number(t.pnl_pct) || 0),
         exit_reason: t.exit_reason || null,
         closed_at: t.closed_at || null,
       }))
@@ -3701,7 +3710,8 @@ export default async function (req) {
       symbol: t.symbol,
       side: t.side === "short" ? "short" : "long",
       pnl_usd: round(Number(t.pnl_usd) || 0),
-      pnl_pct: round(Number(t.pnl_pct) || 0),
+      // a close with no percent keeps none — see the dollar lists above
+      pnl_pct: t.pnl_pct == null ? null : round(Number(t.pnl_pct) || 0),
       exit_reason: t.exit_reason || null,
       closed_at: t.closed_at || null,
     });

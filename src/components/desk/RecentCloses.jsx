@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { base44 } from '@/api/base44Client';
-import { fmtUsd } from '@/lib/format';
+import { fmtPct, fmtUsd } from '@/lib/format';
 import { sourceLabel } from '@/components/common/SourceBadge';
 
 /**
@@ -63,7 +63,10 @@ export default function RecentCloses({ mode = 'paper', limit = 6, quote = 'USD' 
                 </span>
               </span>
               <span className={`num ${Number(t.pnl_usd) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                {fmtUsd(t.pnl_usd)} ({t.pnl_pct ?? 0}%)
+                {fmtUsd(t.pnl_usd)}
+                {/* the result as a percent, formatted as a percent: the raw
+                    value printed as many decimals as it happened to carry */}
+                {t.pnl_pct == null ? '' : ` (${fmtPct(t.pnl_pct)})`}
               </span>
             </div>
           );

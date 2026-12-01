@@ -90,4 +90,41 @@ assert(/const price = quote === "BTC" \? priceUsd \/ \(btcUsd > 0 \? btcUsd : fx
 assert(!/priceUsd \/ fx/.test(guard), "and never at the rate the trade was sized at");
 assert(/const pnl = toUsd\(pnlInQuote, quote, fx\);/.test(guard), "the trade's P&L keeps the rate it was sized at");
 
+// ---- a percentage is not a price. The price formatter keeps a *price* at the
+// scale it needs, and half a percent is a tiny price: a −0.55% loser printed
+// through it as −0.55000% on the live dollar desk. A percent has its own
+// formatter, and no component may print a percent through the price one.
+const formatSrc = Deno.readTextFileSync(new URL("../src/lib/format.js", import.meta.url));
+assert(/export function fmtPct\(v, digits = 2\)/.test(formatSrc), "a percent has its own formatter");
+assert(
+  /\$\{n > 0 \? '\+' : ''\}\$\{n\.toFixed\(digits\)\}%/.test(formatSrc),
+  "rounded to the digits it is given, and signed",
+);
+const movers = Deno.readTextFileSync(new URL("../src/components/desk/DayMovers.jsx", import.meta.url));
+assert(/import \{ fmtPct, fmtUsd \} from '@\/lib\/format'/.test(movers), "the day movers format a percent as a percent");
+assert(!/fmtPrice/.test(movers), "and never through the price formatter");
+assert(/pnl_pct == null[\s\S]{0,80}fmtPct\(trade\.pnl_pct\)/.test(movers), "a close with no percent shows none");
+const closesSrc = Deno.readTextFileSync(new URL("../src/components/desk/RecentCloses.jsx", import.meta.url));
+assert(/fmtPct\(t\.pnl_pct\)/.test(closesSrc), "the recent closes format theirs the same way");
+assert(!/\{t\.pnl_pct \?\? 0\}%/.test(closesSrc), "never the raw number, at however many decimals it carries");
+
+// every component, not just these two: a percent handed to the price formatter
+// is the bug, wherever it is written
+const SRC = new URL("../src/", import.meta.url);
+async function sourceFiles(dir: URL, out: URL[] = []): Promise<URL[]> {
+  for await (const entry of Deno.readDir(dir)) {
+    const child = new URL(`${entry.name}${entry.isDirectory ? "/" : ""}`, dir);
+    if (entry.isDirectory) await sourceFiles(child, out);
+    else if (/\.(jsx?|tsx?)$/.test(entry.name)) out.push(child);
+  }
+  return out;
+}
+const offenders: string[] = [];
+for (const file of await sourceFiles(SRC)) {
+  if (/fmtPrice\([^)\n]*pct/i.test(await Deno.readTextFile(file))) {
+    offenders.push(file.pathname.split("/").pop() || file.pathname);
+  }
+}
+assert(offenders.length === 0, `no component prints a percentage as a price (found: ${offenders.join(", ") || "none"})`);
+
 console.log("priceprecision selftest passed");
