@@ -16,6 +16,11 @@ import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
 import { capPositionSize, losingStreak, riskState, profitLock, trailingStop } from "../../shared/risk.ts";
+// every live order goes out under an intent: one identity per order, so a retry
+// after a timeout is the same order to the venue and never a duplicate position
+import { sendWithIntent } from "../../shared/intents.ts";
+// the correlation cap: eight positions that move together are one wager
+import { correlationCap } from "../../shared/correlation.ts";
 import { pickTopPicks } from "../../shared/topPicks.ts";
 import { mergeCandidates, openSymbolsFor } from "../../shared/sources.ts";
 import { toUsd, toQuote } from "../../shared/quotes.ts";
@@ -498,15 +503,40 @@ export default async function (req) {
         }
         // a margin short closes by buying the base quantity back, not selling —
         // through the venue's margin route so the debt is repaid with it
-        sell = await placeMarketOrder(managed.conn, {
-          symbol: t.symbol,
-          side: side === "short" ? "buy" : "sell",
-          quantity: Number(t.quantity) || 0,
-          // a BTC-quoted position lives on its own market: the close must sell
-          // the pair it was bought on, never the dollar one of the same coin
-          ...(t.quote_asset === "BTC" ? { quote: "BTC" } : {}),
-          ...(side === "short" ? { margin: true, leverage: liveEngine.leverage } : {}),
-        });
+        sell = await sendWithIntent(
+          base44,
+          {
+            desk: "live",
+            book: t.quote_asset === "BTC" ? "BTC" : "USD",
+            symbol: t.symbol,
+            side: side === "short" ? "buy" : "sell",
+            purpose: "close",
+            identity: `close:${t.id}`,
+            amount: Number(t.quantity) || 0,
+            trade_id: t.id,
+            exchange: managed.conn.exchange,
+            created_by_id: t.created_by_id,
+          },
+          (clientId) =>
+            placeMarketOrder(managed.conn, {
+              symbol: t.symbol,
+              side: side === "short" ? "buy" : "sell",
+              quantity: Number(t.quantity) || 0,
+              clientId,
+              // a BTC-quoted position lives on its own market: the close must sell
+              // the pair it was bought on, never the dollar one of the same coin
+              ...(t.quote_asset === "BTC" ? { quote: "BTC" } : {}),
+              ...(side === "short" ? { margin: true, leverage: liveEngine.leverage } : {}),
+            }),
+        );
+        // a close another pass already sent is not a failure: this cycle leaves
+        // the row to that close instead of sending a second sell
+        if (sell.blocked) {
+          console.log(`close of ${t.symbol} was already sent: ${sell.message}`);
+          if (Object.keys(extraUpdates).length)
+            await base44.entities.Trade.update(t.id, extraUpdates);
+          return false;
+        }
         // dust: the exchange can never sell this little — book the close on
         // the desk without an order instead of stranding the position
         if (!sell.ok && !sell.dust) {
@@ -1090,16 +1120,35 @@ export default async function (req) {
               const funded =
                 addQuote === "BTC" || (quoteLeft >= addSize * 1.01 && liveBudget >= addSize);
               if (live.conn != null && liveVerified && !isBackedOff(connRow) && funded) {
-                const add = await placeMarketOrder(live.conn, {
-                  symbol: t.symbol,
-                  side: side === "short" ? "sell" : "buy",
-                  // a Bitcoin market is bought with bitcoin: the venue is given
-                  // the leg in BTC, while the desk keeps counting in dollars
-                  ...(addQuote === "BTC"
-                    ? { usd: addSpend, quantity: round(addSpend / price, 8), price, quote: "BTC" }
-                    : { usd: addSize, price }),
-                  ...(side === "short" ? { margin: true, leverage: deskEng.leverage } : {}),
-                });
+                // the leg is its own intent: the trade, which add leg it is and
+                // the size it spends, so a retried add is never a second leg
+                const add = await sendWithIntent(
+                  base44,
+                  {
+                    desk: "live",
+                    book: addQuote === "BTC" ? "BTC" : "USD",
+                    symbol: t.symbol,
+                    side: side === "short" ? "sell" : "buy",
+                    purpose: "add",
+                    identity: `add:${t.id}:${addsSoFar + 1}`,
+                    amount: addSize,
+                    trade_id: t.id,
+                    exchange: live.conn.exchange,
+                    created_by_id: t.created_by_id,
+                  },
+                  (clientId) =>
+                    placeMarketOrder(live.conn, {
+                      symbol: t.symbol,
+                      side: side === "short" ? "sell" : "buy",
+                      clientId,
+                      // a Bitcoin market is bought with bitcoin: the venue is given
+                      // the leg in BTC, while the desk keeps counting in dollars
+                      ...(addQuote === "BTC"
+                        ? { usd: addSpend, quantity: round(addSpend / price, 8), price, quote: "BTC" }
+                        : { usd: addSize, price }),
+                      ...(side === "short" ? { margin: true, leverage: deskEng.leverage } : {}),
+                    }),
+                );
                 if (add.ok) {
                   fill = add.avg_price || price;
                   if (addQuote !== "BTC") {
@@ -1733,6 +1782,60 @@ export default async function (req) {
         : liveBtcBoard && liveBtcBoard !== btcBoard
           ? applyEdges(liveBtcBoard.rows, "BTC")
           : btcTradable;
+
+      // ---- correlation cap: eight positions that move together are one bet
+      // A book of SOL, ADA and DOT is largely one wager on bitcoin's beta,
+      // however many slots it fills. An entry joins the cluster of open positions
+      // whose daily chart moves with its own, and is refused when that cluster —
+      // the entry's own size included — would take more than its share of the
+      // desk's money. The closes come from the scan's own cache, and a chart this
+      // cycle cannot read never blocks an entry: a missing price is not evidence.
+      const corrCloses = new Map();
+      const dailyCloses = async (symbol) => {
+        const key = String(symbol || "").toUpperCase();
+        if (corrCloses.has(key)) return corrCloses.get(key);
+        let closes = null;
+        try {
+          const candles = await fetchCandles(key, "1d", 60);
+          const values = (candles || []).map((c) => Number(c.c) || 0);
+          closes = values.filter((c) => c > 0).length >= 25 ? values : null;
+        } catch (err) {
+          closes = null;
+        }
+        corrCloses.set(key, closes);
+        return closes;
+      };
+      // the reason an entry is refused, or null to let it through. It never
+      // closes, resizes or touches an open position: the stops own that.
+      const correlationBlock = async (row, desk, sizeUsd) => {
+        const view = desk === "live" ? liveView : paperView;
+        const limitPct = Math.max(0, Number(view.correlation_cap_pct ?? 40) || 0);
+        if (!(limitPct > 0)) return null;
+        const threshold = Math.min(0.95, Math.max(0.2, Number(view.correlation_threshold ?? 0.7) || 0.7));
+        const candidate = await dailyCloses(row.symbol);
+        if (!candidate) return null;
+        const series = new Map([[String(row.symbol || "").toUpperCase(), candidate]]);
+        const open = stillOpen
+          .filter((t) => (t.mode || "paper") === desk && quoteOf(t.quote_asset) === "USD")
+          .map((t) => ({ symbol: t.symbol, size_usd: Number(t.size_usd) || 0 }));
+        for (const pos of open) {
+          const key = String(pos.symbol || "").toUpperCase();
+          if (series.has(key)) continue;
+          series.set(key, await dailyCloses(pos.symbol));
+        }
+        const funds =
+          desk === "live" ? (liveBudgetCap > 0 ? liveBudgetCap : 0) : Number(config.starting_balance) || 10000;
+        const verdict = correlationCap({
+          symbol: row.symbol,
+          sizeUsd,
+          open,
+          series,
+          equity: funds,
+          limitPct,
+          threshold,
+        });
+        return verdict.ok ? null : verdict.reason;
+      };
 
       // engine targets: 6R from entry with the combo stack on (the pooled
       // flat-tape winner), 3R under the margin engine, 2.5R under the old
@@ -2399,6 +2502,14 @@ export default async function (req) {
           sizeUsd = riskCapped;
           qty = sizeUsd / r.entry;
         }
+        // the correlation cap is checked against the size this entry actually
+        // asks for, so a large entry counts for more than a small one. It only
+        // refuses the entry: nothing already open is touched by it.
+        const corrReason = await correlationBlock(r, desk, sizeUsd);
+        if (corrReason) {
+          console.log(`correlation cap skipped ${r.symbol}: ${corrReason}`);
+          continue;
+        }
 
         // live leg: a market buy on the exchange, sized by the live risk
         // rules — risk per trade % of the spendable exchange balance, risked
@@ -2414,15 +2525,34 @@ export default async function (req) {
         if (plan && live.conn && liveBudget >= 10 && spendableQuote >= 10) {
           realSizeUsd = plan.size;
           const isShort = r.side === "short";
-          real = await placeMarketOrder(live.conn, {
-            symbol: r.symbol,
-            side: isShort ? "sell" : "buy",
-            usd: realSizeUsd,
-            price: rl.entry,
-            // a live short is a Kraken margin order: the account sells an
-            // asset it holds none of, backed by the margin account
-            ...(isShort ? { margin: true, leverage: liveEngine.leverage } : {}),
-          });
+          // the entry is its own intent — this setup, this side, this size — so
+          // a retried send is the same order to the exchange and never a second
+          // position
+          real = await sendWithIntent(
+            base44,
+            {
+              desk: "live",
+              book: "USD",
+              symbol: r.symbol,
+              side: isShort ? "sell" : "buy",
+              purpose: "entry",
+              identity: `entry:${r.symbol}:${r.side}:${r.entry}`,
+              amount: realSizeUsd,
+              exchange: live.conn.exchange,
+              created_by_id: user.id,
+            },
+            (clientId) =>
+              placeMarketOrder(live.conn, {
+                symbol: r.symbol,
+                side: isShort ? "sell" : "buy",
+                usd: realSizeUsd,
+                price: rl.entry,
+                clientId,
+                // a live short is a Kraken margin order: the account sells an
+                // asset it holds none of, backed by the margin account
+                ...(isShort ? { margin: true, leverage: liveEngine.leverage } : {}),
+              }),
+          );
           if (!real.ok) {
             await base44.entities.Alert.create({
               symbol: r.symbol,
@@ -2934,16 +3064,34 @@ export default async function (req) {
             }
             // the price and the pair travel with the order: Kraken names a
             // Bitcoin market SOLXBT, and sizing a buy needs the pair's price
-            const order = await placeMarketOrder(live.conn, {
-              symbol: btcLiveRow.symbol,
-              side: "buy",
-              // the order spends this market's own quote, which is bitcoin:
-              // passing the dollar value here would buy btcUsd times too much
-              usd: round(sizeBtc, 8),
-              quantity: baseQty,
-              price: btcLiveRow.entry,
-              quote: "BTC",
-            });
+            // the entry is its own intent: this pair, this setup and this size,
+            // so a retried send is never a second Bitcoin position
+            const order = await sendWithIntent(
+              base44,
+              {
+                desk: "live",
+                book: "BTC",
+                symbol: btcLiveRow.symbol,
+                side: "buy",
+                purpose: "entry",
+                identity: `entry:${btcLiveRow.symbol}:long:${btcLiveRow.entry}`,
+                amount: sizeBtcUsd,
+                exchange: live.conn.exchange,
+                created_by_id: user.id,
+              },
+              (clientId) =>
+                placeMarketOrder(live.conn, {
+                  symbol: btcLiveRow.symbol,
+                  side: "buy",
+                  // the order spends this market's own quote, which is bitcoin:
+                  // passing the dollar value here would buy btcUsd times too much
+                  usd: round(sizeBtc, 8),
+                  quantity: baseQty,
+                  price: btcLiveRow.entry,
+                  quote: "BTC",
+                  clientId,
+                }),
+            );
             if (!order.ok) {
               await base44.entities.Alert.create({
                 symbol: btcLiveRow.symbol,

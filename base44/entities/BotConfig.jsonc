@@ -153,6 +153,16 @@
       "default": 20,
       "description": "Per-trade max loss guard: a trade down this percent of its own deployed size is force-closed at market on the next cycle, even if its stop has not fired. 0 = off"
     },
+    "correlation_cap_pct": {
+      "type": "number",
+      "default": 40,
+      "description": "Correlation cap: the cluster of open positions whose daily chart moves with a new entry may take at most this share of the book. Eight positions that move together are one wager, however many slots they fill. It only ever refuses a new entry — no open position is closed, resized or touched by it — and a chart the desk cannot read never blocks a trade. 0 = off"
+    },
+    "correlation_threshold": {
+      "type": "number",
+      "default": 0.7,
+      "description": "How closely two daily charts must move together, as a correlation of their returns over the last 60 days, before the desk counts them as one bet for the correlation cap. 0.7 means they move as one"
+    },
     "profit_lock": {
       "type": "boolean",
       "default": true,

@@ -7,6 +7,7 @@ import { excursionOf, outcomeFields, recordLesson, riskPctAt, rulesSnapshot } fr
 import { liveRule, liveRulesView } from "../../shared/deskRules.ts";
 import { btcBookView, btcSpendLimit } from "../../shared/bookRules.ts";
 import { toUsd } from "../../shared/quotes.ts";
+import { sendWithIntent } from "../../shared/intents.ts";
 import { isDollarBtcTrade } from "../../shared/sources.ts";
 
 /**
@@ -329,16 +330,33 @@ export default async function (req) {
         realSize = sizeUsd;
         real =
           sizeUsd >= 10
-            ? await placeMarketOrder(live.conn, {
-                symbol: trade.symbol,
-                side: "buy",
-                // the order spends this market's own quote: bitcoin here, so
-                // the dollar value would buy btcUsd times too much
-                usd: isBtcQuote ? round(sizeQuote, 8) : round(sizeUsd, 2),
-                price: entry,
-                quantity: round(sizeQuote / entry, 8),
-                ...(isBtcQuote ? { quote: "BTC" } : {}),
-              })
+            ? await sendWithIntent(
+                base44,
+                {
+                  desk: "live",
+                  book: isBtcQuote ? "BTC" : "USD",
+                  symbol: trade.symbol,
+                  side: "buy",
+                  purpose: "entry",
+                  identity: `open:${trade.id}`,
+                  amount: sizeUsd,
+                  trade_id: trade.id,
+                  exchange: live.conn.exchange,
+                  created_by_id: trade.created_by_id,
+                },
+                (clientId) =>
+                  placeMarketOrder(live.conn, {
+                    symbol: trade.symbol,
+                    side: "buy",
+                    // the order spends this market's own quote: bitcoin here, so
+                    // the dollar value would buy btcUsd times too much
+                    usd: isBtcQuote ? round(sizeQuote, 8) : round(sizeUsd, 2),
+                    price: entry,
+                    quantity: round(sizeQuote / entry, 8),
+                    clientId,
+                    ...(isBtcQuote ? { quote: "BTC" } : {}),
+                  }),
+              )
             : {
                 ok: false,
                 message:

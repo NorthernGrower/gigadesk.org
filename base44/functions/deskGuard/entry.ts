@@ -6,6 +6,7 @@ import { liveRule, liveRulesView } from '../../shared/deskRules.ts';
 import { btcBookView } from '../../shared/bookRules.ts';
 import { toUsd } from '../../shared/quotes.ts';
 import { safetyExit, profitLock } from '../../shared/risk.ts';
+import { sendWithIntent } from '../../shared/intents.ts';
 import { excursionOf, outcomeFields, recordLesson } from '../../shared/learn.ts';
 
 // The desk's safety net, on a schedule. Until now a live position's stop was
@@ -227,13 +228,33 @@ export default async function (req) {
         // re-read so only the first writer sends a sell, never both
         const current = await base44.asServiceRole.entities.Trade.get(t.id).catch(() => null);
         if (!current || current.status !== "open") continue;
-        const order = await placeMarketOrder(live.conn, {
-          symbol: t.symbol,
-          side: side === "short" ? "buy" : "sell",
-          quantity: Number(t.quantity) || 0,
-          ...(quote === "BTC" ? { quote: "BTC" } : {}),
-          ...(side === "short" ? { margin: true, leverage } : {}),
-        });
+        // the close goes out under the position's own intent, the same key the
+        // cycle uses: whichever of the two reaches the exchange first, the other
+        // is refused by the venue as a duplicate client order id
+        const order = await sendWithIntent(
+          base44,
+          {
+            desk: "live",
+            book: quote === "BTC" ? "BTC" : "USD",
+            symbol: t.symbol,
+            side: side === "short" ? "buy" : "sell",
+            purpose: "close",
+            identity: `close:${t.id}`,
+            amount: Number(t.quantity) || 0,
+            trade_id: t.id,
+            exchange: live.conn.exchange,
+            created_by_id: config.created_by_id,
+          },
+          (clientId) =>
+            placeMarketOrder(live.conn, {
+              symbol: t.symbol,
+              side: side === "short" ? "buy" : "sell",
+              quantity: Number(t.quantity) || 0,
+              clientId,
+              ...(quote === "BTC" ? { quote: "BTC" } : {}),
+              ...(side === "short" ? { margin: true, leverage } : {}),
+            }),
+        );
         if (!order.ok && !order.dust) {
           await base44.asServiceRole.entities.Alert.create({
             symbol: t.symbol,

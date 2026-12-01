@@ -49,6 +49,8 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
       champion_engine: view.champion_engine !== false,
       btc_gate: view.btc_gate !== false,
       max_trade_loss_pct: view.max_trade_loss_pct ?? 20,
+      correlation_cap_pct: view.correlation_cap_pct ?? 40,
+      correlation_threshold: view.correlation_threshold ?? 0.7,
       pyramid: view.pyramid === true,
       harmonic_algo: view.harmonic_algo === true,
       v3_algo: view.v3_algo === true,
@@ -102,6 +104,10 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
     champion_engine: paper.champion_engine,
     btc_gate: paper.btc_gate,
     max_trade_loss_pct: roundTo(paper.max_trade_loss_pct, 1),
+    // the correlation cap: its share as a whole percent, and the correlation
+    // two charts need before they count as one bet, kept inside a sane band
+    correlation_cap_pct: Math.max(0, Math.min(100, roundTo(Number(paper.correlation_cap_pct), 0) || 0)),
+    correlation_threshold: Math.max(0.2, Math.min(0.95, roundTo(Number(paper.correlation_threshold) || 0.7, 2))),
     pyramid: paper.pyramid === true,
     harmonic_algo: paper.harmonic_algo === true,
     v3_algo: paper.v3_algo === true,

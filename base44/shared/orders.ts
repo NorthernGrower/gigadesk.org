@@ -18,9 +18,13 @@ const trunc = (n, d) => {
  * backs the sizing on exchanges that quote in base units. Returns
  * {ok, order_id, filled_qty, avg_price, message} — ok:false on any refusal.
  */
-/** Idempotent order key: a retried or timed-out submission inside the same
- * minute window resolves to the same client order id, so the exchange dedupes
- * it instead of opening a duplicate position. */
+/**
+ * Fallback client order id for a caller that owns no intent: a retried or
+ * timed-out submission inside the same minute resolves to the same id, so the
+ * exchange dedupes it instead of opening a duplicate position. A caller with an
+ * intent supplies its own stable id (see intents.ts), which is the only form
+ * that survives a retry that crosses a minute.
+ */
 function idemKey(symbol) {
   return `gd${Math.floor(Date.now() / 60000).toString(36)}${String(symbol || "").toUpperCase()}`.slice(0, 32);
 }
@@ -123,7 +127,14 @@ export async function placeMarketOrder(cfg, paramsIn) {
     ? (cfg.exchange === "kraken" ? "XBT" : "BTC")
     : "";
   const pair = `${String(params.symbol || "").toUpperCase()}${namedQuote || cfg.quoteAsset || QUOTE_ASSET[cfg.exchange] || "USDT"}`;
-  const idem = idemKey(params.symbol);
+  // a caller that owns the order's intent supplies its own client order id, so a
+  // retry is the same order to the venue however long the retry took. Without
+  // one the minute key keeps the old behaviour.
+  const supplied = String((paramsIn || {}).clientId || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, "")
+    .slice(0, 32);
+  const idem = supplied || idemKey(params.symbol);
   if (cfg.exchange === "kucoin" && params.margin !== true && (namedQuote === "BTC" || namedQuote === "XBT")) {
     // KuCoin's spot symbol is BASE-BTC, not the concatenated pair the general
     // route builds; the rest of its order signing is the same

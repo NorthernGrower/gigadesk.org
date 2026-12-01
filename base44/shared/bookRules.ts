@@ -28,6 +28,10 @@ export const BOOK_RULE_KEYS = [
   "btc_gate",
   "combo_engine",
   "max_trade_loss_pct",
+  // the correlation cap: how much of a book one cluster of positions that move
+  // together may take, and how closely two daily charts must move to be one
+  "correlation_cap_pct",
+  "correlation_threshold",
   "pyramid",
   "v3_algo",
   "v3_exit",

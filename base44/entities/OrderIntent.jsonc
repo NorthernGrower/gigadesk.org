@@ -1,0 +1,104 @@
+{
+  "name": "OrderIntent",
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "description": "The order's own identity, and the client order id sent to the venue: derived from the desk, book, purpose, coin, side and the setup it belongs to, never from the time of the request. A retry after a timeout therefore reaches the venue as the same order"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "placed",
+        "rejected",
+        "unknown"
+      ],
+      "default": "pending",
+      "description": "What happened to the intent: pending while it is being sent, placed when the venue accepted it, rejected when the venue said no, unknown when the answer never arrived. A placed or an in-flight intent blocks a second send; a rejected or an unknown one may be retried with the same key so the venue dedupes it"
+    },
+    "desk": {
+      "type": "string",
+      "enum": [
+        "paper",
+        "live"
+      ],
+      "default": "paper"
+    },
+    "book": {
+      "type": "string",
+      "enum": [
+        "USD",
+        "BTC"
+      ],
+      "default": "USD"
+    },
+    "purpose": {
+      "type": "string",
+      "enum": [
+        "entry",
+        "add",
+        "close"
+      ],
+      "description": "Whether the order opens a position, adds a pyramid leg to it, or closes it"
+    },
+    "symbol": {
+      "type": "string"
+    },
+    "side": {
+      "type": "string",
+      "enum": [
+        "buy",
+        "sell"
+      ]
+    },
+    "identity": {
+      "type": "string",
+      "description": "The setup the order belongs to — a signal id, a trade id or an entry bar — so two genuinely different orders never share a key"
+    },
+    "amount": {
+      "type": "number",
+      "description": "What the order was planned at, rounded: part of the key, so a re-sized order is its own intent"
+    },
+    "trade_id": {
+      "type": "string"
+    },
+    "exchange": {
+      "type": "string"
+    },
+    "order_id": {
+      "type": "string",
+      "description": "The venue's order id, written when it accepted the order"
+    },
+    "message": {
+      "type": "string",
+      "description": "The venue's own answer, kept so an unknown outcome can be reconciled by hand"
+    },
+    "claimed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "resolved_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "key",
+    "state"
+  ],
+  "rls": {
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}
