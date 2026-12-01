@@ -314,3 +314,33 @@ This is the read that means something: an H2 triggers on a single bar.
 
 Not adopted; nothing in the bot changed. A larger test would add more symbols to
 the same fine-grained pass rather than change the bot.
+
+
+## Follow-up: H2 on a larger sample — the sign does not hold
+
+`deno run --allow-read vps/improvement_study.ts 8` — the same candidates and
+gates, every bar, out of sample, on ten Kraken names at 4h (the cached 1h history
+holds five symbols, so this is the larger independent set, on a coarser bar).
+
+| Sample | Variant | n | win | mean/trade | $10k | 130 bps |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1h, 5 symbols | baseline | 300 | 34.0% | −0.75% | −55.9% | −1.37% |
+| 1h, 5 symbols | H2 | 25 | 40.0% | +0.06% | +0.4% | −0.56% |
+| **4h, 10 symbols** | **baseline** | **78** | **47.4%** | **+0.94%** | **+18.2%** | +0.32% |
+| **4h, 10 symbols** | **H2** | 10 | 40.0% | −0.12% | −0.3% | −0.74% |
+
+**Reading: the potential did not hold.** On the larger, independent sample H2 is
+worse than its own baseline on every measure — the win rate falls from 47.4% to
+40.0% and the per-trade result from +0.94% to −0.12%. Two samples now
+disagree (1h +0.06% on 25 trades, 4h −0.12% on 10), so there is no reliable
+edge, and only 10 H2 trades fired on 4h — the filter is so restrictive that the
+sample stays small on every timeframe. A third timeframe would be a third test of
+the same rule, and each one raises the chance of a flattering result by chance.
+
+What the larger run did show, honestly: the scored engine on the ten Kraken 4h
+series reads +0.94%/trade at 68 bps and +0.32% at 130 bps over 78 trades. That
+is the first positive baseline for the scored engine in this study, but it is a
+different timeframe from the desk's 1h, the sample is small, and at realistic
+costs it is within noise. It is not a case for promotion.
+
+H2 is closed. Nothing in the bot changed.
