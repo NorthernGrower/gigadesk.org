@@ -288,6 +288,34 @@ function dailyIndexAt(bars: Bar[], time: number): number {
   }
   return ans;
 }
+// Al Brooks' second entry, read off the bars. In an uptrend the first attempt to
+// resume after a pullback (H1) often fails; the second (H2) is the one he takes.
+// An attempt fires on a bar that closes above the previous bar's high while still
+// under the pullback's own swing high; the attempt has failed once price closes
+// below that bar's low, which arms the next one. An entry bar taking out the
+// swing high is a breakout, not a pullback entry, and is not counted here.
+function h2Entry(bars: Bar[], i: number, requireTrend = true): boolean {
+  if (i < 40) return false;
+  if (!(bars[i].c > bars[i - 1].h)) return false;
+  const closes = bars.map((b) => b.c);
+  const trendUp = smaAt(closes, i, 20) > smaAt(closes, i - 5, 20) && bars[i].c > smaAt(closes, i, 20);
+  if (requireTrend && !trendUp) return false;
+  let swingHigh = 0;
+  for (let k = Math.max(1, i - 20); k < i; k++) swingHigh = Math.max(swingHigh, bars[k].h);
+  if (!(swingHigh > 0) || bars[i].c > swingHigh) return false;
+  let attempts = 0;
+  let armed = true;
+  for (let k = Math.max(2, i - 20); k <= i; k++) {
+    if (armed && bars[k].c > bars[k - 1].h) {
+      attempts++;
+      armed = false;
+      continue;
+    }
+    if (!armed && bars[k].c < bars[k - 1].l) armed = true;
+  }
+  return attempts >= 2;
+}
+
 function scoredVcp(bars: Bar[], sym: string, oosStart: number, filter: string, daily: Bar[], flags: any, blocked: { n: number }): Trade[] {
   const out: Trade[] = [];
   const rules = entryRulesFor({ combo_engine: true, engine_v2: true, champion_engine: true, score_bar: 70 }, "paper", null);
@@ -305,13 +333,23 @@ function scoredVcp(bars: Bar[], sym: string, oosStart: number, filter: string, d
     }
     if (i < oosStart) continue;
     if (filter !== "none") {
-      const d = dailyIndexAt(daily, bars[i].t);
-      if (d < 0) continue;
-      const pass =
-        filter === "range" ? flags.range[d]
-          : filter === "both" ? flags.range[d] && flags.swings[d]
-            : flags.template[d];
-      if (!pass) { blocked.n++; continue; }
+      if (filter === "h2" || filter === "h2trend") {
+        if (!h2Entry(bars, i, filter === "h2trend")) {
+          blocked.n++;
+          continue;
+        }
+      } else {
+        const d = dailyIndexAt(daily, bars[i].t);
+        if (d < 0) continue;
+        const pass =
+          filter === "range" ? flags.range[d]
+            : filter === "both" ? flags.range[d] && flags.swings[d]
+              : flags.template[d];
+        if (!pass) {
+          blocked.n++;
+          continue;
+        }
+      }
     }
     const coin = { symbol: sym.replace("USDT", ""), name: sym, market_cap: 1e10, volume24h: 1e8, change24h: 0, change7d: 0 };
     const r = analyzeCoin(coin, bars.slice(Math.max(0, i - 299), i + 1), { minBars: 80, confluenceV2: true, barsPerDay: 24 });
@@ -532,6 +570,18 @@ if (want("7")) {
   deskRow("ALL baseline", deskRun(allPool), allPool.length);
   deskRow("ALL heat 8%", deskRun(allPool, { heatPct: 8 }), allPool.length);
   deskRow("ALL heat 6%", deskRun(allPool, { heatPct: 6 }), allPool.length);
+}
+
+console.log("\n8) Al Brooks' second entry (H2) in front of the scored engine (1h, 2R exit, pooled OOS)");
+for (const mode of (want("8") ? ["none", "h2", "h2trend"] : [])) {
+  const pool: Trade[] = [];
+  const blocked = { n: 0 };
+  for (const s of SCORED) {
+    const hourly = load(s, "1h");
+    pool.push(...scoredVcp(hourly, s, Math.floor(hourly.length * 0.75), mode, [], {}, blocked));
+  }
+  row(`h2=${mode}`, pool);
+  if (mode !== "none") console.log(`      ${mode} blocked ${blocked.n} entries the engine would have taken`);
 }
 
 console.log(`\nHarness defaults: harmonic target floor ${HARMONIC_ALGO.target_r}R, 1.5 ATR stop, confirmation on.`);
