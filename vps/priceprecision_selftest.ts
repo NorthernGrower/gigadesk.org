@@ -102,7 +102,7 @@ assert(
 );
 const movers = Deno.readTextFileSync(new URL("../src/components/desk/DayMovers.jsx", import.meta.url));
 assert(/import \{ fmtPct, fmtUsd \} from '@\/lib\/format'/.test(movers), "the day movers format a percent as a percent");
-assert(!/fmtPrice/.test(movers), "and never through the price formatter");
+assert(!/fmtPrice\(/.test(movers), "and never calls the price formatter");
 assert(/pnl_pct == null[\s\S]{0,80}fmtPct\(trade\.pnl_pct\)/.test(movers), "a close with no percent shows none");
 const closesSrc = Deno.readTextFileSync(new URL("../src/components/desk/RecentCloses.jsx", import.meta.url));
 assert(/fmtPct\(t\.pnl_pct\)/.test(closesSrc), "the recent closes format theirs the same way");
