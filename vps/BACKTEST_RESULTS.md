@@ -213,3 +213,43 @@ Two side findings worth keeping:
    the training bars instead of beginning cold at the OOS boundary, the same 2R
    engine reads n=83 at −0.34%/trade. Still negative, and still not V3 — but the
    honest figure for the promoted comparison is this one.
+
+
+## Follow-up: an open-risk heat budget and a stale-entry guard
+
+`deno run --allow-read vps/improvement_study.ts 7` — V3 loose on the ten Kraken
+daily series, the desk's own sizing (4% risk, 8 slots, 10% cap, 120 m cooldown),
+68 bps round trip. `heat` refuses an entry when the worst case at the stops of
+everything open plus this one would exceed its share of equity; `stale` refuses an
+entry whose fill gapped more than 2% from the level it was planned at.
+
+Out of sample (49 entries):
+
+| Guards | taken | blocked | end | max DD |
+| --- | ---: | ---: | ---: | ---: |
+| baseline | 49 | — | $12,333 (+23.33%) | 6.83% |
+| heat 8% | 48 | 1 | $12,549 (+25.49%) | 6.83% |
+| heat 12% | 49 | 0 | $12,333 (+23.33%) | 6.83% |
+| stale 2% | 49 | 0 | $12,333 (+23.33%) | 6.83% |
+
+One guard firing once in 49 entries is noise, so the same pass was run over the
+whole history — in sample, read ONLY for how often the budget binds:
+
+| Guards | taken | blocked | end | max DD |
+| --- | ---: | ---: | ---: | ---: |
+| baseline | 231 | — | $119,604 (+1096%) | 17.79% |
+| heat 8% | 214 | 23 | $82,088 (+721%) | 17.79% |
+| heat 6% | 198 | 39 | $70,399 (+604%) | 16.76% |
+
+**Reading: the heat budget removes winners, not risk.** It refuses 10–16% of the
+entries and cuts the return by a third to a half, while the maximum drawdown does
+not improve at all (17.79% either way at 8%; 16.76% at 6%). The desk rarely
+holds more than two or three positions at once, so the moments the budget binds
+are moments it had already found three good entries — and the drawdown comes from
+a sequence of stops, not from concurrent heat, which is the guard the desk
+already has (size halved after three losses, entries paused after six).
+
+**The stale guard never binds:** no V3 daily entry filled more than 2% away from
+its plan, in sample or out. It is inert on this data.
+
+Neither is adopted; nothing in the bot changed.
