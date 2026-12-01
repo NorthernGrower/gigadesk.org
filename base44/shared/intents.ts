@@ -112,7 +112,9 @@ export async function claimOrderIntent(base44, intent) {
     amount: Number(intent.amount) || 0,
     trade_id: intent.trade_id || null,
     exchange: intent.exchange || null,
-    created_by_id: intent.created_by_id || null,
+    // only a real owner is written: a null owner is refused by the entity, and
+    // that refusal must never be read as "this order was already sent"
+    ...(intent.created_by_id ? { created_by_id: intent.created_by_id } : {}),
     claimed_at: new Date().toISOString(),
   };
   try {

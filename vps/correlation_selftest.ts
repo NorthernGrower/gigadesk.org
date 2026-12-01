@@ -105,5 +105,12 @@ const books = Deno.readTextFileSync(new URL("../base44/shared/bookRules.ts", imp
 assert(/"correlation_cap_pct"/.test(books) && /"correlation_threshold"/.test(books), "each book keeps its own cap");
 const live = Deno.readTextFileSync(new URL("../base44/shared/deskRules.ts", import.meta.url));
 assert(/correlation_cap_pct: 40/.test(live), "and the live desk has a default of its own");
+// the panel writes only the keys its own list names: a cap that is not in the
+// list would look saved and be dropped, leaving the book at the default
+const panelKeys = Deno.readTextFileSync(new URL("../src/lib/bookRules.js", import.meta.url));
+assert(
+  /'correlation_cap_pct'/.test(panelKeys) && /'correlation_threshold'/.test(panelKeys),
+  "and both values are saved by the rules panel",
+);
 
 console.log(`\ncorrelation selftest passed: ${checks} checks`);
