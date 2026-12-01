@@ -8,6 +8,9 @@
 // 4. Desk exits on V3 entries: trailing 1.5ATR / profit lock / loss cap
 // 5. V3 on more symbols: the Kraken USD daily series on disk (AVAX has only a
 //    USDT series, so it is read under that name).
+// 6. Minervini's VCP: does requiring the base to contract before a breakout —
+//    and the trend to stack — beat the scored engine it filters? Daily entries,
+//    same OOS window, the indicators warmed on the training bars.
 //
 // Signals come from the CURRENT production modules. Read-only, no keys/orders.
 
@@ -162,6 +165,97 @@ function harmonic(bars: Bar[]): Trade[] {
   return out;
 }
 
+// ---- 6. Minervini's VCP, read off the daily bars
+//
+// Two independent tests, exactly as the method states them, and the trend stack it
+// insists on before any pattern talk:
+//   range   the last 20 bars' average range is under 85% of the 60 before them
+//   swings  the last swing lows each gave up less than the one before
+//   both    range AND swings
+//   template price > SMA50 > SMA150 > SMA200, the 200 rising over a month,
+//            outside the bottom 30% of the year and within 25% of its high
+function smaAt(closes: number[], end: number, n: number): number {
+  if (end + 1 < n) return 0;
+  let sum = 0;
+  for (let k = end - n + 1; k <= end; k++) sum += closes[k];
+  return sum / n;
+}
+function meanRange(bars: Bar[], from: number, to: number): number {
+  let sum = 0, n = 0;
+  for (let k = Math.max(0, from); k <= to; k++) {
+    if (!(bars[k].c > 0)) continue;
+    sum += (bars[k].h - bars[k].l) / bars[k].c;
+    n++;
+  }
+  return n ? sum / n : 0;
+}
+function rangeContracted(bars: Bar[], i: number): boolean {
+  if (i < 80) return false;
+  const recent = meanRange(bars, i - 19, i);
+  const prior = meanRange(bars, i - 79, i - 20);
+  return prior > 0 && recent > 0 && recent < prior * 0.85;
+}
+function pullbacksShrinking(bars: Bar[], i: number): boolean {
+  const from = Math.max(1, i - 119);
+  const depths: number[] = [];
+  let high = 0;
+  for (let k = from; k <= i; k++) {
+    if (bars[k].c > high) { high = bars[k].c; continue; }
+    if (k + 1 <= i && bars[k].c <= bars[k - 1].c && bars[k].c <= bars[k + 1].c && high > 0) {
+      depths.push((high - bars[k].c) / high);
+    }
+  }
+  if (depths.length < 2) return false;
+  const last = depths.slice(-3);
+  for (let k = 1; k < last.length; k++) if (!(last[k] <= last[k - 1] * 0.9)) return false;
+  return true;
+}
+function trendTemplate(bars: Bar[], i: number): boolean {
+  if (i < 260) return false;
+  const closes = bars.map((b) => b.c);
+  const price = closes[i];
+  const ma50 = smaAt(closes, i, 50), ma150 = smaAt(closes, i, 150), ma200 = smaAt(closes, i, 200);
+  const ma200Prior = smaAt(closes, i - 21, 200);
+  if (!(ma50 > 0 && ma150 > 0 && ma200 > 0 && ma200Prior > 0)) return false;
+  if (!(price > ma50 && ma50 > ma150 && ma150 > ma200)) return false;
+  if (!(ma200 > ma200Prior)) return false;
+  const year = closes.slice(Math.max(0, i - 364), i + 1);
+  const hi52 = Math.max(...year), lo52 = Math.min(...year);
+  return price >= 1.3 * lo52 && price >= 0.75 * hi52;
+}
+
+// The scored engine's own gates and its 2R target, run on daily bars with one
+// VCP filter in front of the entry. Entries are taken only inside the OOS window;
+// the bars before it warm the indicators so the first signal is a real one.
+function scoredDaily(bars: Bar[], sym: string, filter: string, oosStart: number, blocked: { n: number }) {
+  const out: Trade[] = [];
+  const rules = entryRulesFor({ combo_engine: true, engine_v2: true, champion_engine: true, score_bar: 70 }, "paper", null);
+  let openIdx = -1, entry = 0, stop = 0, target = 0, side: "long" | "short" = "long";
+  for (let i = 260; i < bars.length - 1; i++) {
+    if (openIdx >= 0) {
+      const up = side === "long";
+      const hitS = up ? bars[i].c <= stop : bars[i].c >= stop;
+      const hitT = up ? bars[i].c >= target : bars[i].c <= target;
+      if (hitS || hitT || i - openIdx >= 30) {
+        out.push({ entry, exit: hitS ? stop : hitT ? target : bars[i].c, side });
+        openIdx = -1;
+      }
+      continue;
+    }
+    if (i < oosStart) continue;
+    if (filter === "range" && !rangeContracted(bars, i)) { blocked.n++; continue; }
+    if (filter === "both" && !(rangeContracted(bars, i) && pullbacksShrinking(bars, i))) { blocked.n++; continue; }
+    if (filter === "template" && !trendTemplate(bars, i)) { blocked.n++; continue; }
+    const coin = { symbol: sym.replace("USDT", ""), name: sym, market_cap: 1e10, volume24h: 1e8, change24h: 0, change7d: 0 };
+    const r = analyzeCoin(coin, bars.slice(Math.max(0, i - 299), i + 1), { minBars: 80, confluenceV2: true, barsPerDay: 1 });
+    if (!r || gateReason(r, "paper", rules)) continue;
+    entry = bars[i + 1].o; stop = r.stop; target = r.target;
+    side = r.side === "short" ? "short" : "long";
+    openIdx = i + 1;
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- run
 console.log("IMPROVEMENT STUDY — production signals, saved klines, OOS only\n");
 
@@ -254,6 +348,18 @@ console.log("\n5) V3 loose on ten Kraken daily series (full history, OOS)");
   for (const o of open) equity += o.pnl;
   console.log(`  DESK $10k: risk ${RISK}%, max ${MAX_POS_PCT}% per position, ${SLOTS} slots, ${COOLDOWN_MS / 60000}m cooldown`);
   console.log(`  signals=${pool.length} taken=${taken} skipped(no slot/afford)=${noSlot} skipped(cooldown)=${cooling} end=$${equity.toFixed(0)} (${(((equity / START) - 1) * 100).toFixed(2)}%) maxDD=${maxDD.toFixed(2)}%`);
+}
+
+console.log("\n6) VCP contraction in front of the scored engine (daily entries, pooled OOS)");
+for (const filter of ["none", "range", "both", "template"]) {
+  const pool: Trade[] = [];
+  const blocked = { n: 0 };
+  for (const s of SCORED) {
+    const full = load(s);
+    pool.push(...scoredDaily(full, s, filter, Math.floor(full.length * 0.75), blocked));
+  }
+  row(`vcp=${filter}`, pool);
+  if (filter !== "none") console.log(`      ${filter} blocked ${blocked.n} entries the engine would have taken`);
 }
 
 console.log(`\nHarness defaults: harmonic target floor ${HARMONIC_ALGO.target_r}R, 1.5 ATR stop, confirmation on.`);
