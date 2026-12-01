@@ -299,10 +299,10 @@ export function runBot(light = false) {
   return lastLightRun.promise;
 }
 
-/** `tradeId` is optional: the `close_all` action works without one. */
-export async function tradeAction(action, tradeId = '') {
+/** `tradeId` is optional — `close_all` needs none — and `extra` carries a sale's amount. */
+export async function tradeAction(action, tradeId = '', extra = {}) {
   try {
-    return unwrap(await base44.functions.invoke('tradeAction', { action, trade_id: tradeId }));
+    return unwrap(await base44.functions.invoke('tradeAction', { action, trade_id: tradeId, ...(extra || {}) }));
   } catch (err) {
     // a refused close answers 502 with the reason — which coin could not be
     // priced — and the SDK's bare "status code 502" would hide it

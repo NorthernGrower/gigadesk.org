@@ -241,5 +241,20 @@ assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell", quote: "USD", book: "
 assert(refusesDollarBtcSell(null) === false && refusesDollarBtcSell({}) === false, "nothing is never a refusal");
 const ordersSrc = Deno.readTextFileSync(new URL("../base44/shared/orders.ts", import.meta.url));
 assert(/if \(refusesDollarBtcSell\(paramsIn\)\)/.test(ordersSrc), "the order path asks that rule before every order");
+assert(
+  /const pairBase = cfg\.exchange === "kraken" && baseSymbol === "BTC" \? "XBT" : baseSymbol/.test(ordersSrc),
+  "and spells a Kraken bitcoin pair XBT, as Kraken names it",
+);
+// the Bitcoin desk's own sale is the one action that may name book BTC
+const actionSrc = Deno.readTextFileSync(new URL("../base44/functions/tradeAction/entry.ts", import.meta.url));
+assert(/if \(action === "sell_btc"\)/.test(actionSrc), "the trade action can sell the Bitcoin desk's bitcoin");
+assert(/book: "BTC",/.test(actionSrc), "and it names the Bitcoin book, which is what allows it");
+assert(
+  /const amountBtc = Math\.min\(asked, held \* 0\.995\)/.test(actionSrc),
+  "never more than the account holds, minus the fee buffer",
+);
+const panelSrc = Deno.readTextFileSync(new URL("../src/components/desk/LiveDesk.jsx", import.meta.url));
+assert(/tradeAction\('sell_btc'/.test(panelSrc), "the Bitcoin desk's panel offers that sale");
+assert(/disabled=\{!\(btcBalance > 0\) \|\| selling\}/.test(panelSrc), "and offers nothing to sell when the account holds none");
 
 console.log("all BTC-market self-tests passed");

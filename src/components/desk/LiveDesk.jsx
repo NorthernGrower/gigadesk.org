@@ -4,12 +4,15 @@ import {
   CheckCircle2,
   Landmark,
   Layers,
+  Loader2,
   PauseCircle,
   PlayCircle,
   Wallet,
   XCircle,
 } from 'lucide-react';
 import StatCard from '@/components/common/StatCard';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import MarketPulse from '@/components/dashboard/MarketPulse';
 import PositionsPanel from '@/components/dashboard/PositionsPanel';
 import EquityPanel from '@/components/dashboard/EquityPanel';
@@ -66,6 +69,30 @@ export default function LiveDesk({
   const navigate = useNavigate();
   const { toast } = useToast();
   const [toggling, setToggling] = useState(false);
+  // the Bitcoin desk's own sale: the account's bitcoin converted into the
+  // account's dollars. Only this book can do it — the order path refuses the
+  // same sale from the dollar book, so the button lives here and nowhere else.
+  const [sellOpen, setSellOpen] = useState(false);
+  const [sellAmount, setSellAmount] = useState('');
+  const [selling, setSelling] = useState(false);
+
+  const sellBtc = async () => {
+    setSelling(true);
+    try {
+      const wanted = Number(sellAmount) || 0;
+      const result = await tradeAction('sell_btc', '', wanted > 0 ? { btc: wanted } : {});
+      toast({
+        title: `Sold ${result.sold_btc} BTC`,
+        description: `${fmtUsd(result.sold_usd)} into the account's cash at ${fmtUsd(result.price)}. The desk picks the new balances up on its next cycle.`,
+      });
+      setSellOpen(false);
+      setSellAmount('');
+    } catch (err) {
+      toast({ title: 'Could not sell the bitcoin', description: err.message, variant: 'destructive' });
+    } finally {
+      setSelling(false);
+    }
+  };
 
   const live = bot?.live || {};
   const connection = live.connection;
@@ -382,6 +409,58 @@ export default function LiveDesk({
                   <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Positions</p>
                   <p className="num mt-1 text-base font-semibold">{view.openCount}</p>
                 </div>
+              </div>
+              {/* Selling is this book's own action: the account's bitcoin is
+                  what it is funded from, and the dollar desk is refused the
+                  same sale by the order path itself. */}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
+                <p className="min-w-0 flex-1 text-[11px] leading-snug text-muted-foreground">
+                  Sell bitcoin for dollars at market. The dollars land in the account's cash; this desk is the only one
+                  allowed to do it.
+                </p>
+                <AlertDialog open={sellOpen} onOpenChange={setSellOpen}>
+                  <AlertDialogTrigger asChild>
+                    <Button size="sm" variant="outline" className="h-7 gap-1.5 text-[11px]" disabled={!(btcBalance > 0) || selling}>
+                      {selling ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                      Sell BTC
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Sell bitcoin for dollars?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        A market sale of {sellAmount || 'all of it'} BTC on {connection?.label || 'your exchange'}. The bitcoin
+                        leaves the account and the dollars arrive as its cash. A real order — it cannot be undone.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Bitcoin to sell</Label>
+                      <Input
+                        className="num"
+                        inputMode="decimal"
+                        value={sellAmount}
+                        onChange={(e) => setSellAmount(e.target.value)}
+                        placeholder={String(btcBalance)}
+                      />
+                      <p className="text-[11px] leading-snug text-muted-foreground">
+                        You hold {btcBalance} BTC{btcRate > 0 ? ` (${fmtUsd(btcBalanceUsd)})` : ''}. Leave it blank to sell
+                        all of it.
+                      </p>
+                    </div>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel disabled={selling}>Cancel</AlertDialogCancel>
+                      <AlertDialogAction
+                        disabled={selling}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          sellBtc();
+                        }}
+                      >
+                        {selling ? 'Selling…' : 'Sell'}
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
               </div>
             </div>
             {/* the same equity chart the dollar desk has, drawn from this

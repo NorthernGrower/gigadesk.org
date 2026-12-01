@@ -83,6 +83,66 @@ export default async function (req) {
     )[0];
     const cash = Number(config?.cash_balance) || 0;
 
+    // ---- selling bitcoin for dollars, on the Bitcoin desk's own instruction.
+    // The coin is what that book is funded from, so only its own button sends it
+    // — and the order path refuses the same sale from the dollar book even if it
+    // asked. `book: "BTC"` is what tells the two apart.
+    if (action === "sell_btc") {
+      const live = await resolveLiveConnection(base44, config, { manage: true });
+      if (!live.conn) return Response.json({ error: live.reason || "No exchange connection" }, { status: 409 });
+      const acct = await readAccount({
+        exchange: live.conn.exchange,
+        testnet: Boolean(live.conn.testnet),
+        api_key: live.conn.api_key,
+        api_secret: live.conn.api_secret,
+        passphrase: live.conn.passphrase || "",
+      });
+      if (!acct.ok) return Response.json({ error: `Could not read the account: ${acct.message}` }, { status: 502 });
+      const held = pickBtcBalance(acct.balances);
+      const funding = pickFundingQuote(acct.balances, live.conn.exchange);
+      const quoteAsset = funding ? funding.asset : "USD";
+      const price = Number((await fetchLivePrices(["BTC"]).catch(() => new Map())).get("BTC")) || 0;
+      if (!(price > 0))
+        return Response.json({ error: "No bitcoin price right now — try again in a moment" }, { status: 502 });
+      const wantedBtc = Number(body.btc) || 0;
+      const wantedUsd = Number(body.usd) || 0;
+      const asked = wantedBtc > 0 ? wantedBtc : wantedUsd > 0 ? wantedUsd / price : 0;
+      if (!(asked > 0))
+        return Response.json({ error: "Give the amount to sell, in BTC or dollars" }, { status: 400 });
+      // never more than the account holds, minus the fee buffer every close uses
+      const amountBtc = Math.min(asked, held * 0.995);
+      if (!(amountBtc > 0))
+        return Response.json({ error: `The account holds ${round(held, 8)} BTC — nothing to sell` }, { status: 400 });
+      const order = await placeMarketOrder(live.conn, {
+        symbol: "BTC",
+        side: "sell",
+        quantity: round(amountBtc, 8),
+        price,
+        // the Bitcoin desk's own sale: the order path refuses this one from the
+        // dollar book, and this is what says which book is asking
+        book: "BTC",
+      });
+      if (!order.ok)
+        return Response.json({ error: `The exchange refused the sale: ${order.message}` }, { status: 502 });
+      const soldBtc = round(Number(order.filled_qty) || amountBtc, 8);
+      const soldUsd = round(soldBtc * price);
+      await base44.entities.Alert.create({
+        symbol: "BTC",
+        title: `Sold ${soldBtc} BTC for ${quoteAsset}`,
+        message: `The Bitcoin desk converted ${soldBtc} BTC at ${round(price, 2)} ${quoteAsset} — about ${soldUsd} USD. The dollars stay in the account's ${quoteAsset} cash; the dollar desk never places this sale.`,
+        mode: "live",
+        kind: "bot_close",
+        severity: "info",
+      });
+      return Response.json({
+        ok: true,
+        sold_btc: soldBtc,
+        price: round(price, 2),
+        sold_usd: soldUsd,
+        order_id: order.order_id || null,
+      });
+    }
+
     if (action === "close_all") {
       // close-everything closes THIS user's open positions only — a shared
       // read here once closed another user's paper desk with it

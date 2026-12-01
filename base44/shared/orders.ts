@@ -139,7 +139,11 @@ export async function placeMarketOrder(cfg, paramsIn) {
   const namedQuote = String(params.quote || "").toUpperCase() === "BTC"
     ? (cfg.exchange === "kraken" ? "XBT" : "BTC")
     : "";
-  const pair = `${String(params.symbol || "").toUpperCase()}${namedQuote || cfg.quoteAsset || QUOTE_ASSET[cfg.exchange] || "USDT"}`;
+  // Kraken names bitcoin's asset XBT and its pairs follow: a bitcoin sale there
+  // is XBTUSD, never BTCUSD. Every other venue and every other coin is unchanged.
+  const baseSymbol = String(params.symbol || "").toUpperCase();
+  const pairBase = cfg.exchange === "kraken" && baseSymbol === "BTC" ? "XBT" : baseSymbol;
+  const pair = `${pairBase}${namedQuote || cfg.quoteAsset || QUOTE_ASSET[cfg.exchange] || "USDT"}`;
   // a caller that owns the order's intent supplies its own client order id, so a
   // retry is the same order to the venue however long the retry took. Without
   // one the minute key keeps the old behaviour.
