@@ -253,3 +253,28 @@ already has (size halved after three losses, entries paused after six).
 its plan, in sample or out. It is inert on this data.
 
 Neither is adopted; nothing in the bot changed.
+
+
+## Follow-up: Al Brooks' second entry (H2)
+
+`deno run --allow-read vps/improvement_study.ts 8` — the scored engine's own
+gates and 2R exit on 1h bars, pooled OOS, entries sampled every 6h. An attempt
+fires on a bar closing above the previous bar's high while still under the
+pullback's swing high; it fails on a close below its low, which arms the next.
+
+| Variant | n | win | mean/trade | $10k | 130 bps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| baseline, 2R | 83 | 39.8% | −0.34% | −7.1% | −0.96% |
+| H2 only | 9 | 33.3% | −0.43% | −1.0% | −1.05% |
+| H2 inside an uptrend | 6 | 16.7% | −1.39% | −2.1% | −2.01% |
+
+**Reading: no, it does not add anything — and the sample cannot settle it.**
+Every measure is worse: fewer trades, a lower win rate, a worse mean per trade
+and a worse result at realistic costs, and the trend requirement halves the
+sample and worsens it further (the same thing every trend filter in this study
+has done: it removes the winners). But 9 trades and 6 trades are not evidence
+either way; the entries are sampled every sixth 1h bar, so most H2 triggers are
+never evaluated. A conclusive read needs a finer sample (about five times the
+runtime of this run).
+
+Not adopted; nothing in the bot changed.
