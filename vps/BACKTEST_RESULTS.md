@@ -209,10 +209,13 @@ Two side findings worth keeping:
    refused every one of 575 bars in one symbol's OOS window — 417 under the 62
    score floor, 105 more than 5% stretched, 68 no trend, 13 thin volume. It is a
    1h breakout strategy, not a swing one.
-2. **The earlier −0.78% was partly a cold start.** With the indicators warmed on
-   the training bars instead of beginning cold at the OOS boundary, the same 2R
-   engine reads n=83 at −0.34%/trade. Still negative, and still not V3 — but the
-   honest figure for the promoted comparison is this one.
+2. **The −0.34% was a sampling artefact, not a warm start.** That run checked one
+   entry every sixth 1h bar; at every bar the same engine reads n=300 at
+   −0.75%/trade — the coarse pass misses the churn between its samples. Warming
+   the indicators barely moved anything: the original −0.78% was measured every bar
+   too. So **−0.75% per trade is the honest figure** for the scored engine, and
+   every filter measured against a six-bar-sampled baseline was measured against a
+   flattering one. The H2 follow-up below re-ran its baseline at both steps.
 
 
 ## Follow-up: an open-risk heat budget and a stale-entry guard
@@ -278,3 +281,36 @@ never evaluated. A conclusive read needs a finer sample (about five times the
 runtime of this run).
 
 Not adopted; nothing in the bot changed.
+
+
+## Follow-up: H2 at full resolution (every 1h bar)
+
+`deno run --allow-read vps/improvement_study.ts 8` — the same candidates, the
+same gates and 2R exit, but one entry check every bar instead of every sixth.
+This is the read that means something: an H2 triggers on a single bar.
+
+| Sample | Variant | n | win | mean/trade | $10k | 130 bps |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| every 6 bars | baseline | 83 | 39.8% | −0.34% | −7.1% | −0.96% |
+| every 6 bars | H2 | 9 | 33.3% | −0.43% | −1.0% | −1.05% |
+| every bar | baseline | 300 | 34.0% | −0.75% | −55.9% | −1.37% |
+| **every bar** | **H2** | **25** | **40.0%** | **+0.06%** | **+0.4%** | −0.56% |
+| every bar | H2 inside an uptrend | 16 | 25.0% | −0.69% | −2.8% | −1.31% |
+
+**Reading: the first filter in this study with the right sign — and not enough.**
+
+- H2 lifts the win rate from 34.0% to 40.0% and the per-trade result from
+  −0.75% to +0.06%: a +0.81 point swing, the only filter here that moved the
+  scored engine upward.
+- It is still not positive at realistic costs (−0.56%), and 25 trades is a small
+  sample. It is not promotable, but it is the only idea in this batch worth a
+  larger test.
+- The trend requirement wrecks it again (40% → 25% wins, +0.06% → −0.69%) — the
+  same result every trend filter in this study has had: it removes the winners.
+- The coarse sample flattered the baseline by more than three quarters of a point
+  per trade, which is why every filter above it looked closer to break-even than it
+  is. Their baselines stand; this table's "every bar" rows are the honest ones for
+  the comparisons of the scored engine.
+
+Not adopted; nothing in the bot changed. A larger test would add more symbols to
+the same fine-grained pass rather than change the bot.
