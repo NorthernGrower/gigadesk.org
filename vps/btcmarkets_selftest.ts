@@ -181,4 +181,33 @@ assert(
   "the desk shows spendable spot Bitcoin, not margin collateral counted as holdings",
 );
 
+// ---- 8. the desk's headline figures are its own book's. The position rows
+// carry both books, and a Bitcoin position's size is in dollars, so summing
+// them all put the Bitcoin book's money on the dollar desk: it read $30k
+// deployed against $10k of cash. The cycle must total each book separately.
+const cycleSrc = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts", import.meta.url));
+assert(
+  /const exposure = stillOpen[\s\S]{0,200}quoteOf\(t\.quote_asset\) === "USD"/.test(cycleSrc),
+  "the dollar desk's deployed figure never counts a Bitcoin-book position",
+);
+assert(
+  /const unrealized = positions[\s\S]{0,120}quoteOf\(p\.quote_asset\) === "USD"/.test(cycleSrc),
+  "nor its open P&L",
+);
+assert(!/const exposure = positions\.reduce/.test(cycleSrc), "the two books are never summed together");
+assert(
+  /open_count: stillOpen\.filter[\s\S]{0,120}quoteOf\(t\.quote_asset\) === "USD"/.test(cycleSrc),
+  "the paper desk's open count is its own book's",
+);
+assert(
+  /open_count: livePositions\.filter[\s\S]{0,100}quoteOf\(p\.quote_asset\) === "USD"/.test(cycleSrc),
+  "and the live desk's open count is its own",
+);
+// the cash anchor already nets each book separately, which is what makes the
+// stored cash the right figure while the display was wrong
+assert(
+  /const deployedTotal = \(deployedAgg\?\.rows\?\.\[0\]\?\.sum_size_usd \?\? 0\) - \(btcDeployedAgg/.test(cycleSrc),
+  "cash is anchored from each book's own deployed size",
+);
+
 console.log("all BTC-market self-tests passed");

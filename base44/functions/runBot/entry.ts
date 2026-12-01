@@ -3327,8 +3327,19 @@ export default async function (req) {
       }))
       .sort((a, b) => b.pnl_usd - a.pnl_usd);
 
-    const exposure = positions.reduce((a, p) => a + p.size_usd, 0);
-    const unrealized = positions.reduce((a, p) => a + p.pnl_usd, 0);
+    // The dollar book's own deployed size and open P&L. The position rows carry
+    // both books and a Bitcoin position's size is in dollars too, so summing
+    // every row put the Bitcoin book's money on the dollar desk: it reported $30k
+    // deployed against $10k of cash while holding a few thousand of its own. The
+    // deployed figure is read from the trades, so a light pass that priced
+    // nothing still reports what the book holds; the open P&L can only come from
+    // the rows that were priced. The Bitcoin book reports its own below.
+    const exposure = stillOpen
+      .filter((t) => (t.mode || "paper") === "paper" && quoteOf(t.quote_asset) === "USD")
+      .reduce((a, t) => a + (Number(t.size_usd) || 0), 0);
+    const unrealized = positions
+      .filter((p) => quoteOf(p.quote_asset) === "USD")
+      .reduce((a, p) => a + (Number(p.pnl_usd) || 0), 0);
     // the Bitcoin the account holds, read from the freshest balance list this
     // cycle has: the account read just above when it succeeded, else the list
     // the Bitcoin legs already sized from — never a stored figure that predates
@@ -3709,7 +3720,8 @@ export default async function (req) {
         balance_as_of: balanceAsOf,
         balance_stale: balanceStale,
         balance_error: balanceError,
-        open_count: livePositions.length,
+        // the live dollar book's own open positions, never the Bitcoin book's
+        open_count: livePositions.filter((p) => quoteOf(p.quote_asset) === "USD").length,
         cap_usd: liveBudgetCap,
         budget_left: liveBudgetCap > 0 ? round(Math.max(0, liveBudgetCap - liveExposure)) : null,
         exposure: round(liveExposure),
@@ -3729,7 +3741,9 @@ export default async function (req) {
       wallet_sync: walletSync
         ? { imported: walletSync.imported.length, closed: walletSync.closed.length, adjusted: walletSync.adjusted.length, reason: walletSync.reason }
         : null,
-      open_count: positions.length,
+      // the paper dollar book's own open positions: a Bitcoin-book position
+      // takes a slot on its own desk, never one here
+      open_count: stillOpen.filter((t) => (t.mode || "paper") === "paper" && quoteOf(t.quote_asset) === "USD").length,
       config,
       updated_at: new Date().toISOString(),
     });
