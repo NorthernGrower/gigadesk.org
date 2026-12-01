@@ -224,4 +224,19 @@ assert(/if \(cfgId && deskAdopted\.current !== cfgId\)/.test(dash), "and so is t
 assert(/bookAdopted\.current = bot\.config\.id/.test(dash), "a book switch is never undone by a late read");
 assert(/deskAdopted\.current = bot\.config\.id/.test(dash), "nor a desk switch");
 
+// ---- 10. the dollar desk never sells bitcoin. The per-desk skips were one `if`
+// each and a new path could miss them; the refusal now sits in the one function
+// every real order passes through, so no cycle, guard, button or sync can sell
+// BTC for anything but bitcoin.
+const ordersSrc = Deno.readTextFileSync(new URL("../base44/shared/orders.ts", import.meta.url));
+assert(/const sellingBtc =/.test(ordersSrc), "the order path refuses a dollar sell of bitcoin");
+assert(
+  /\/\^\(BTC\|XBT\|XXBT\)\$\/\.test\(String\(paramsIn\.symbol/.test(ordersSrc),
+  "and names bitcoin in every spelling a venue uses",
+);
+assert(
+  /String\(paramsIn\.quote \|\| ""\)\.toUpperCase\(\) !== "BTC"/.test(ordersSrc),
+  "while a bitcoin-quoted sell (the Bitcoin book's own pair) still goes through",
+);
+
 console.log("all BTC-market self-tests passed");

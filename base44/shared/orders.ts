@@ -71,6 +71,25 @@ async function guardConstraints(cfg, { usd, quantity, price, side, pair }) {
 }
 
 export async function placeMarketOrder(cfg, paramsIn) {
+  // The dollar desk never sells bitcoin, whatever calls it. A sell of BTC — in
+  // any spelling a venue uses — that settles in anything but bitcoin is refused
+  // here, at the one place every real order passes through: the bot cycle, the
+  // scheduled desk guard, the close buttons, the wallet sync and any path added
+  // later. There is no exception and no flag: bitcoin belongs to the Bitcoin
+  // book, whose own exits are BTC-quoted pairs it bought (a SOL/XBT sell), never
+  // the coin itself. A holding bought elsewhere is closed on the exchange.
+  const sellingBtc =
+    paramsIn != null &&
+    paramsIn.side === "sell" &&
+    /^(BTC|XBT|XXBT)$/.test(String(paramsIn.symbol || "").toUpperCase()) &&
+    String(paramsIn.quote || "").toUpperCase() !== "BTC";
+  if (sellingBtc) {
+    return {
+      ok: false,
+      message:
+        "The dollar desk does not sell bitcoin — bitcoin belongs to the Bitcoin book. Sell it on the exchange itself if you need to.",
+    };
+  }
   let params = paramsIn;
   const side = params.side === "sell" ? "sell" : "buy";
   // A close can never sell more than the account actually holds: exchanges
