@@ -183,3 +183,33 @@ on this data. Do not promote the scored engine or the standalone harmonic
 tool on these results; if the desk wants to trial the scored entries, use a
 trailing stop and no fixed target, and keep it out of the live book until it
 clears 130 bps on more than one window.
+
+
+## Follow-up: Minervini's VCP in front of the scored engine
+
+`deno run --allow-read vps/improvement_study.ts 6` — the base read on daily
+bars, the entries on the 1h bars, pooled OOS, 68 bps round trip, 25% notional.
+
+| Variant | n | win | mean/trade | $10k | 130 bps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| baseline, 2R | 83 | 39.8% | −0.34% | −7.1% | −0.96% |
+| VCP range contraction | 21 | 38.1% | −0.32% | −1.7% | −0.94% |
+| contraction + shrinking pullbacks | 1 | 0.0% | −2.11% | −0.5% | −2.73% |
+| trend template only | 6 | 16.7% | −2.10% | −3.2% | −2.72% |
+
+**Reading: a brake, not an edge.** The contraction filter refuses three entries
+in four (83 → 21) and leaves the per-trade result where it was (−0.34% →
+−0.32%). The $10k line improves only because it trades less. Requiring both
+reads leaves a single trade, and the trend template on its own is worse (−2.10%,
+on six trades — noise). Not adopted; nothing in the bot changed.
+
+Two side findings worth keeping:
+
+1. **The scored engine takes no daily entry at all.** On daily bars its own gates
+   refused every one of 575 bars in one symbol's OOS window — 417 under the 62
+   score floor, 105 more than 5% stretched, 68 no trend, 13 thin volume. It is a
+   1h breakout strategy, not a swing one.
+2. **The earlier −0.78% was partly a cold start.** With the indicators warmed on
+   the training bars instead of beginning cold at the OOS boundary, the same 2R
+   engine reads n=83 at −0.34%/trade. Still negative, and still not V3 — but the
+   honest figure for the promoted comparison is this one.
