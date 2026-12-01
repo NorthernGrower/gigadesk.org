@@ -24,6 +24,10 @@ import { capPositionSize, trailingStop, profitLock, safetyExit } from "../base44
 const CG = new URL("./output/cache/", import.meta.url);
 const KR = "/root/candlestick-research/data/raw/kraken/";
 const COST = 0.0068, HIGH = 0.0130, NOTIONAL = 0.25;
+// run one section only: `deno run --allow-read vps/improvement_study.ts 6` —
+// the exit variants take minutes each, and a single section should not.
+const ONLY = (Deno.args[0] || "").trim();
+const want = (n: string) => !ONLY || ONLY === n;
 type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
 // the desk-sizing pass needs the entry's stop and both dates; the other
 // sections only read entry/exit/side and ignore these
@@ -261,7 +265,7 @@ console.log("IMPROVEMENT STUDY — production signals, saved klines, OOS only\n"
 
 const SCORED = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "XRPUSDT", "SOLUSDT"];
 console.log("1) Scored engine — exit variants (1h, 6h sample, pooled OOS)");
-for (const mode of ["2R", "1R", "1.2R", "trail", "time"]) {
+for (const mode of (want("1") ? ["2R", "1R", "1.2R", "trail", "time"] : [])) {
   const pool: Trade[] = [];
   for (const s of SCORED) {
     const oos = splits(load(s, "1h")).oos;
@@ -273,28 +277,28 @@ for (const mode of ["2R", "1R", "1.2R", "trail", "time"]) {
 
 const btcAll = load("BTCUSDT");
 console.log("\n2) V3 profiles — daily OOS, five symbols");
-for (const p of ["strict", "loose", "aggressive"]) {
+for (const p of (want("2") ? ["strict", "loose", "aggressive"] : [])) {
   const pool: Trade[] = [];
   for (const s of SCORED) pool.push(...v3(splits(load(s)).oos, btcAll, p, "horizon"));
   row(`profile=${p}`, pool);
 }
 
 console.log("\n3) Harmonic standalone vs V3+weight (weight already in V3 score)");
-{
+if (want("3")) {
   const pool: Trade[] = [];
   for (const s of SCORED) pool.push(...harmonic(splits(load(s)).oos));
   row("harmonic standalone", pool);
 }
 
 console.log("\n4) Desk exits on V3 entries (loose profile, pooled OOS)");
-for (const mode of ["horizon", "trail", "lock", "trail+lock"]) {
+for (const mode of (want("4") ? ["horizon", "trail", "lock", "trail+lock"] : [])) {
   const pool: Trade[] = [];
   for (const s of SCORED) pool.push(...v3(splits(load(s)).oos, btcAll, "loose", mode));
   row(`v3 exit=${mode}`, pool);
 }
 
 console.log("\n5) V3 loose on ten Kraken daily series (full history, OOS)");
-{
+if (want("5")) {
   // AVAX has no USD series on disk; its USDT series is the same daily tape for
   // this read, and the crash on a missing file cost the other nine rows their
   // pooled total.
@@ -351,7 +355,7 @@ console.log("\n5) V3 loose on ten Kraken daily series (full history, OOS)");
 }
 
 console.log("\n6) VCP contraction in front of the scored engine (daily entries, pooled OOS)");
-for (const filter of ["none", "range", "both", "template"]) {
+for (const filter of (want("6") ? ["none", "range", "both", "template"] : [])) {
   const pool: Trade[] = [];
   const blocked = { n: 0 };
   for (const s of SCORED) {
