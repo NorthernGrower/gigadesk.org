@@ -51,6 +51,16 @@ function loadKraken(name: string): Bar[] {
     return { t: t * 1000, o, h, l, c, v };
   }).filter((b) => b.c > 0 && b.o > 0 && b.h >= b.l);
 }
+// the 4h Kraken series, same columns as the daily ones: the same coin on a
+// coarser bar, which is the fine-grained sample the five cached 1h series cannot
+// give, and ten independent names rather than the same five again
+function loadKraken4h(name: string): Bar[] {
+  const text = Deno.readTextFileSync(`${KR}${name}_240.csv`);
+  return text.trim().split("\n").slice(1).map((line) => {
+    const [t, o, h, l, c, v] = line.split(",").map(Number);
+    return { t: t * 1000, o, h, l, c, v };
+  }).filter((b) => b.c > 0 && b.o > 0 && b.h >= b.l);
+}
 function splits<T>(a: T[]) { const p = Math.floor(a.length * .5), q = Math.floor(a.length * .75); return { train: a.slice(0, p), val: a.slice(p, q), oos: a.slice(q) }; }
 function stats(ts: Trade[], cost: number) {
   if (!ts.length) return { n: 0, win: 0, mean: 0, pnl: 0 };
@@ -316,7 +326,7 @@ function h2Entry(bars: Bar[], i: number, requireTrend = true): boolean {
   return attempts >= 2;
 }
 
-function scoredVcp(bars: Bar[], sym: string, oosStart: number, filter: string, daily: Bar[], flags: any, blocked: { n: number }, step = 6): Trade[] {
+function scoredVcp(bars: Bar[], sym: string, oosStart: number, filter: string, daily: Bar[], flags: any, blocked: { n: number }, step = 6, barsPerDay = 24): Trade[] {
   const out: Trade[] = [];
   const rules = entryRulesFor({ combo_engine: true, engine_v2: true, champion_engine: true, score_bar: 70 }, "paper", null);
   let openIdx = -1, entry = 0, stop = 0, target = 0, side: "long" | "short" = "long";
@@ -352,7 +362,7 @@ function scoredVcp(bars: Bar[], sym: string, oosStart: number, filter: string, d
       }
     }
     const coin = { symbol: sym.replace("USDT", ""), name: sym, market_cap: 1e10, volume24h: 1e8, change24h: 0, change7d: 0 };
-    const r = analyzeCoin(coin, bars.slice(Math.max(0, i - 299), i + 1), { minBars: 80, confluenceV2: true, barsPerDay: 24 });
+    const r = analyzeCoin(coin, bars.slice(Math.max(0, i - 299), i + 1), { minBars: 80, confluenceV2: true, barsPerDay });
     if (!r || gateReason(r, "paper", rules)) continue;
     entry = bars[i + 1].o; stop = r.stop; target = r.target; side = r.side === "short" ? "short" : "long";
     openIdx = i + 1;
@@ -588,6 +598,27 @@ for (const step of (want("8") ? [6, 1] : [])) {
     row(`h2=${mode}`, pool);
     if (mode !== "none") console.log(`      ${mode} blocked ${blocked.n} candidate bars`);
   }
+}
+
+// ten more names on their own 4h bars: a genuinely larger out-of-sample set,
+// not the same five symbols again. The 4h bar is coarser than the 1h the cache
+// holds, so this reads the same rule on a third timeframe — a robustness check
+// rather than a second measurement of the same thing.
+const K4H = ["ADAUSD", "DOTUSD", "LINKUSD", "LTCUSD", "BCHUSD", "ALGOUSD", "ATOMUSD", "AVAXUSDT", "XTZUSD", "XBTUSD"];
+console.log("   ten Kraken symbols on 4h bars, every bar (independent names, OOS)");
+for (const mode of (want("8") ? ["none", "h2"] : [])) {
+  const pool: Trade[] = [];
+  const blocked = { n: 0 };
+  for (const name of K4H) {
+    const bars = loadKraken4h(name);
+    if (bars.length < 400) {
+      console.log(`      ${name} skipped (${bars.length} bars)`);
+      continue;
+    }
+    pool.push(...scoredVcp(bars, name, Math.floor(bars.length * 0.75), mode, [], {}, blocked, 1, 6));
+  }
+  row(`4h h2=${mode}`, pool);
+  if (mode !== "none") console.log(`      ${mode} blocked ${blocked.n} candidate bars`);
 }
 
 console.log(`\nHarness defaults: harmonic target floor ${HARMONIC_ALGO.target_r}R, 1.5 ATR stop, confirmation on.`);
