@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowDownRight, ArrowUpRight, Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import CoinAvatar from '@/components/common/CoinAvatar';
+import SourceBadge from '@/components/common/SourceBadge';
 import CloseAllButton from '@/components/dashboard/CloseAllButton';
 import { EmptyState } from '@/components/common/States';
 import { fmtPct, fmtPrice, fmtUsd } from '@/lib/format';
@@ -80,11 +81,11 @@ export default function PositionsPanel({
                           <Icon className="h-3 w-3" />
                           {p.side}
                         </span>
-                        {p.v3 ? (
-                          <span className="rounded-full bg-amber-400/15 px-1.5 py-0.5 text-[10px] uppercase text-amber-400" title="V3 algorithm: 2×ATR stop, no target, 30 daily bars">
-                            V3
-                          </span>
-                        ) : null}
+                        {/* what opened it, on every row: the rule is read off
+                            the trade itself, so V3, a top pick, the harmonic
+                            tool, the gates, a manual buy and an imported
+                            holding are all named rather than left to guess */}
+                        <SourceBadge trade={p} />
                         {p.quote_asset === 'BTC' ? (
                           <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground" title="Priced on its Bitcoin market; entry, stop and target are in BTC">
                             BTC pair

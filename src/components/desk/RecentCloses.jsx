@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { base44 } from '@/api/base44Client';
 import { fmtUsd } from '@/lib/format';
+import { sourceLabel } from '@/components/common/SourceBadge';
 
 /**
  * The desk's most recent closes, so both desks end with the same list. `mode`
@@ -58,7 +59,7 @@ export default function RecentCloses({ mode = 'paper', limit = 6, quote = 'USD' 
               <span className="flex items-center gap-2">
                 <span className="font-semibold">{t.symbol}</span>
                 <span className="num text-[11px] text-muted-foreground">
-                  {[t.exchange, origin, close || 'closed'].filter(Boolean).join(' · ')}
+                  {[sourceLabel(t), t.exchange, origin, close || 'closed'].filter(Boolean).join(' · ')}
                 </span>
               </span>
               <span className={`num ${Number(t.pnl_usd) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>

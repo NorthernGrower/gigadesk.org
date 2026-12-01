@@ -112,10 +112,11 @@
       "enum": [
         "gated",
         "v3",
-        "top_pick"
+        "top_pick",
+        "harmonic"
       ],
       "default": "gated",
-      "description": "Which rule opened the trade: the scored entry gates, the V3 algorithm, or the always-take top-picks option. Kept so the journal can measure each source separately"
+      "description": "Which rule opened the trade: the scored entry gates, the V3 algorithm, the always-take top-picks option or the harmonic pattern tool. Kept so the journal can measure each source separately and the desk can name the rule beside the trade"
     },
     "rules_snapshot": {
       "type": "object",

@@ -889,6 +889,9 @@ export default async function (req) {
             ? round(Math.max(0, Math.min(100, (v3Travelled / v3Unit) * 100)))
             : 0,
           v3: true,
+          // the rule the row was opened under, so the desk names it beside the
+          // position instead of leaving the reader to infer it from the plan
+          entry_source: t.entry_source || "v3",
           v3_days_held: due.days_held,
           v3_horizon_bars: Number(t.v3_horizon_bars) || 30,
           quote_asset: posQuote,
@@ -1182,6 +1185,12 @@ export default async function (req) {
           // how many add legs joined the opening position, so the desk shows
           // what pyramiding has done instead of leaving it invisible
           adds: Number(t.adds) || 0,
+          // what opened it, copied on the row the desk reads: the plan's own
+          // flags for an older trade, the recorded source for a new one
+          v3: t.v3_algo === true,
+          entry_source: t.entry_source || null,
+          manual: t.manual === true,
+          imported: t.imported === true,
         });
       }
     }
@@ -3157,6 +3166,13 @@ export default async function (req) {
         pnl_usd: round(unreal),
         pnl_pct: size ? round((unreal / size) * 100) : 0,
         progress_pct: goal ? round(Math.max(0, Math.min(100, (travelled / goal) * 100))) : 0,
+        // the rule that opened the live position, named on its row as the
+        // paper desk names it: a manual buy and an imported holding first,
+        // then the source the entry was recorded under
+        v3: t.v3_algo === true,
+        entry_source: t.entry_source || null,
+        manual: t.manual === true,
+        imported: t.imported === true,
       };
     });
     // the live cap is the dollar book's, so only dollar positions count against

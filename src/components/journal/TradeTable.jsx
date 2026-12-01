@@ -5,6 +5,7 @@ import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import CoinAvatar from '@/components/common/CoinAvatar';
+import SourceBadge from '@/components/common/SourceBadge';
 import { EmptyState } from '@/components/common/States';
 import { useToast } from '@/components/ui/use-toast';
 import { roundTo } from '@/lib/market';
@@ -105,6 +106,7 @@ export default function TradeTable({ trades = [], onChanged, showMode = true }) 
                     >
                       {trade.side}
                     </span>
+                    <SourceBadge trade={trade} />
                     {showMode ? (
                       <span className="rounded-full border border-border/70 px-1.5 py-0.5 text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
                         {trade.mode === 'real' ? 'real money' : 'paper'}

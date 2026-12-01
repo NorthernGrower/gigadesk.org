@@ -70,4 +70,31 @@ assert(!isDollarBtcTrade({ symbol: "SOL", quote_asset: "BTC" }), "a BTC-quoted a
 assert(!isDollarBtcTrade({ symbol: "ETH", quote_asset: "USD" }), "and an ordinary dollar coin is the dollar desk's");
 assert(!isDollarBtcTrade(null), "no trade is no exception");
 
+// ---- the rule that opened a trade is named on the desk, not left to guess.
+// The cycle copies the source onto every position row it lists, and both lists
+// print it: the desk's own positions and the journal's trades.
+const cycleSrc = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts", import.meta.url));
+assert(/entry_source: t\.entry_source \|\| "v3"/.test(cycleSrc), "a V3 position carries the rule it was opened under");
+assert(/entry_source: t\.entry_source \|\| null/.test(cycleSrc), "so does an ordinary position, on both desks");
+const badge = Deno.readTextFileSync(new URL("../src/components/common/SourceBadge.jsx", import.meta.url));
+const badgeLabels: [string, string][] = [
+  ["v3", "V3"],
+  ["top_pick", "Top pick"],
+  ["harmonic", "Harmonic"],
+  ["gated", "Gated"],
+  ["manual", "Manual"],
+  ["imported", "Imported"],
+];
+for (const [key, label] of badgeLabels)
+  assert(new RegExp(`${key}: \\{[\\s\\S]*?label: "${label}"`).test(badge), `the desk names a ${label} trade`);
+assert(/manual === true\) return 'manual'/.test(badge), "a manual buy is its own source");
+assert(/imported === true\) return 'imported'/.test(badge), "and an imported holding is too");
+assert(/v3_algo === true\) return 'v3'/.test(badge), "an older row still names V3 from its own flag");
+const panel = Deno.readTextFileSync(new URL("../src/components/dashboard/PositionsPanel.jsx", import.meta.url));
+assert(/<SourceBadge trade=\{p\} \/>/.test(panel), "every desk position shows its source");
+const journal = Deno.readTextFileSync(new URL("../src/components/journal/TradeTable.jsx", import.meta.url));
+assert(/<SourceBadge trade=\{trade\} \/>/.test(journal), "every journal row shows its source");
+const closes = Deno.readTextFileSync(new URL("../src/components/desk/RecentCloses.jsx", import.meta.url));
+assert(/sourceLabel\(t\)/.test(closes), "the recent closes name the rule too");
+
 console.log(`\nsources selftest passed: ${checks} checks`);
