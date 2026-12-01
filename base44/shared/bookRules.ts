@@ -76,6 +76,11 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   btc_gate: true,
   combo_engine: true,
   max_trade_loss_pct: 20,
+  // the correlation cap: a cluster of positions that move together may take at
+  // most this share of the book, and two daily charts count as one bet at this
+  // correlation. 0 turns the cap off
+  correlation_cap_pct: 40,
+  correlation_threshold: 0.7,
   pyramid: false,
   // the add trigger is baked in at 1.5%; no per-book value any more
   v3_algo: false,
