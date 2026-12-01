@@ -518,6 +518,20 @@ if (want("7")) {
   deskRow("heat 12%", deskRun(pool, { heatPct: 12 }), pool.length);
   deskRow("stale 2%", deskRun(pool, { gapPct: 2 }), pool.length);
   deskRow("heat 8 + stale 2", deskRun(pool, { heatPct: 8, gapPct: 2 }), pool.length);
+  // The budget fires once in 49 out-of-sample entries, which says nothing either
+  // way. The same run over the whole history — in sample, so it is read ONLY for
+  // how often the budget binds and what it costs — gives the count something to
+  // stand on. It is not a promotion measurement.
+  const allPool: Trade[] = [];
+  for (const name of extra) {
+    const bars = loadKraken(name);
+    if (bars.length < 400) continue;
+    allPool.push(...v3(bars, krBtc, "loose", "horizon", name));
+  }
+  console.log("   all history (in sample — how often the guard binds, not a backtest):");
+  deskRow("ALL baseline", deskRun(allPool), allPool.length);
+  deskRow("ALL heat 8%", deskRun(allPool, { heatPct: 8 }), allPool.length);
+  deskRow("ALL heat 6%", deskRun(allPool, { heatPct: 6 }), allPool.length);
 }
 
 console.log(`\nHarness defaults: harmonic target floor ${HARMONIC_ALGO.target_r}R, 1.5 ATR stop, confirmation on.`);
