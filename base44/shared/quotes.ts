@@ -59,6 +59,29 @@ export function orderQuote(quote: any, exchange: any): string {
   return String(exchange || "") === "kraken" ? "XBT" : "BTC";
 }
 
+/**
+ * Whether this order would sell bitcoin out of the *dollar* book — the one thing
+ * that desk must never do, because that bitcoin is what the Bitcoin book is
+ * funded from. Pure and dependency-free, so a self-test can prove every case:
+ *
+ *   - a sell of any other coin, in any quote, is allowed;
+ *   - a BUY is never touched here, bitcoin's included (the entry paths refuse a
+ *     dollar bitcoin buy themselves; this rule is only about selling);
+ *   - a sell quoted in bitcoin (the Bitcoin book's own pair, e.g. SOL/XBT) is
+ *     allowed;
+ *   - a sale made FOR the Bitcoin book is allowed — `book: "BTC"`, which only a
+ *     Bitcoin-book position or the Bitcoin desk's own cash path can pass.
+ *
+ * Anything else — a BTC, XBT or XXBT sell that settles in dollars or a stablecoin
+ * on the dollar book — is refused before an order is ever sent.
+ */
+export function refusesDollarBtcSell(params: any): boolean {
+  if (!params || params.side !== "sell") return false;
+  if (!/^(BTC|XBT|XXBT)$/.test(String(params.symbol || "").toUpperCase())) return false;
+  if (String(params.quote || "").toUpperCase() === "BTC") return false;
+  return String(params.book || "USD").toUpperCase() !== "BTC";
+}
+
 /** The pair an order or a candle read uses, e.g. SOLXBT on Kraken. */
 export function pairFor(symbol: any, quote: any, exchange: any): string {
   return `${String(symbol || "").toUpperCase()}${orderQuote(quote, exchange)}`;

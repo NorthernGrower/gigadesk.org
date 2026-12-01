@@ -8,7 +8,7 @@
 
 import { entryMinimum, liveEntrySize } from "../base44/shared/entryRules.ts";
 import { keepBalances, pickBtcBalance } from "../base44/shared/exchanges.ts";
-import { usdInQuote } from "../base44/shared/quotes.ts";
+import { usdInQuote, refusesDollarBtcSell } from "../base44/shared/quotes.ts";
 import { btcVenueCandidates } from "../base44/shared/scan.ts";
 
 function assert(ok: boolean, label: string) {
@@ -224,19 +224,22 @@ assert(/if \(cfgId && deskAdopted\.current !== cfgId\)/.test(dash), "and so is t
 assert(/bookAdopted\.current = bot\.config\.id/.test(dash), "a book switch is never undone by a late read");
 assert(/deskAdopted\.current = bot\.config\.id/.test(dash), "nor a desk switch");
 
-// ---- 10. the dollar desk never sells bitcoin. The per-desk skips were one `if`
-// each and a new path could miss them; the refusal now sits in the one function
-// every real order passes through, so no cycle, guard, button or sync can sell
-// BTC for anything but bitcoin.
+// ---- 10. the dollar desk never sells bitcoin, and the rule refuses nothing
+// else. It sits in the one function every real order passes through, and this is
+// the whole truth table: an alt sell, a BTC buy, a BTC-quoted sell and a sale
+// made for the Bitcoin book all go through untouched.
+assert(refusesDollarBtcSell({ symbol: "ETH", side: "sell", quote: "USD" }) === false, "an ordinary alt sell is allowed");
+assert(refusesDollarBtcSell({ symbol: "SOL", side: "sell", quote: "BTC" }) === false, "a BTC-quoted sell is allowed");
+assert(refusesDollarBtcSell({ symbol: "ETH", side: "buy", quote: "USD" }) === false, "an ordinary buy is allowed");
+assert(refusesDollarBtcSell({ symbol: "BTC", side: "buy", quote: "USD" }) === false, "a BTC buy is not this rule's business");
+assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell", quote: "USD" }) === true, "a dollar sell of BTC is refused");
+assert(refusesDollarBtcSell({ symbol: "XBT", side: "sell", quote: "USD" }) === true, "and Kraken's spelling of it");
+assert(refusesDollarBtcSell({ symbol: "XXBT", side: "sell", quote: "USDT" }) === true, "and the XXBT spelling in a stablecoin");
+assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell" }) === true, "an unquoted BTC sell is refused too");
+assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell", quote: "BTC" }) === false, "a bitcoin-quoted BTC sell settles in bitcoin");
+assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell", quote: "USD", book: "BTC" }) === false, "the Bitcoin desk may still sell its bitcoin for dollars");
+assert(refusesDollarBtcSell(null) === false && refusesDollarBtcSell({}) === false, "nothing is never a refusal");
 const ordersSrc = Deno.readTextFileSync(new URL("../base44/shared/orders.ts", import.meta.url));
-assert(/const sellingBtc =/.test(ordersSrc), "the order path refuses a dollar sell of bitcoin");
-assert(
-  /\/\^\(BTC\|XBT\|XXBT\)\$\/\.test\(String\(paramsIn\.symbol/.test(ordersSrc),
-  "and names bitcoin in every spelling a venue uses",
-);
-assert(
-  /String\(paramsIn\.quote \|\| ""\)\.toUpperCase\(\) !== "BTC"/.test(ordersSrc),
-  "while a bitcoin-quoted sell (the Bitcoin book's own pair) still goes through",
-);
+assert(/if \(refusesDollarBtcSell\(paramsIn\)\)/.test(ordersSrc), "the order path asks that rule before every order");
 
 console.log("all BTC-market self-tests passed");
