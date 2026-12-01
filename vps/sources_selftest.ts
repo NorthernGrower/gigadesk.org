@@ -86,7 +86,7 @@ const badgeLabels: [string, string][] = [
   ["imported", "Imported"],
 ];
 for (const [key, label] of badgeLabels)
-  assert(new RegExp(`${key}: \\{[\\s\\S]*?label: "${label}"`).test(badge), `the desk names a ${label} trade`);
+  assert(new RegExp(`${key}: \\{[\\s\\S]*?label: '${label}'`).test(badge), `the desk names a ${label} trade`);
 assert(/manual === true\) return 'manual'/.test(badge), "a manual buy is its own source");
 assert(/imported === true\) return 'imported'/.test(badge), "and an imported holding is too");
 assert(/v3_algo === true\) return 'v3'/.test(badge), "an older row still names V3 from its own flag");
