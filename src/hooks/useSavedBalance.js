@@ -26,8 +26,16 @@ export default function useSavedBalance(connectionId, status) {
         if (conn?.backoff_until) backoffRef.current = Date.parse(conn.backoff_until);
         if (alive && conn) {
           const btcRow = (conn.balances || []).find((b) => String(b.asset || '').toUpperCase() === 'BTC');
+          // this book's own cash, in the currency its orders settle in: the
+          // account total beside it also prices the Bitcoin book's bitcoin
+          const cashRow = (conn.balances || []).find((b) =>
+            ['USD', 'USDT', 'USDC'].includes(String(b.asset || '').toUpperCase()),
+          );
           setSavedBalance((prev) => ({
             usd: conn.balance_usd ?? prev?.usd ?? null,
+            cashUsd: cashRow
+              ? Number(cashRow.spot > 0 ? cashRow.spot : cashRow.total) || 0
+              : prev?.cashUsd ?? null,
             // the exchange's Bitcoin holding stays on screen even when a bot
             // cycle skips its own read: without it the live BTC desk fell to 0.
             // KuCoin reports margin collateral in `total` but only `spot` can

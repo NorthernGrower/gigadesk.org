@@ -3,7 +3,7 @@ import { fetchMarkets, fetchBtcMarkets, fetchCandles, fetchLivePrices, chunk, as
 import { analyzeCoin } from "../../shared/strategy.ts";
 import { scanBoard, resolveDeskVenue, resolveBtcVenue, resolveBtcSymbols } from "../../shared/scan.ts";
 import { QUOTE_ASSET, placeMarketOrder, resolveLiveConnection } from "../../shared/orders.ts";
-import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, keepBalances, isBackedOff, backoffUntil, balanceJustRead, SHORT_VENUES } from "../../shared/exchanges.ts";
+import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, btcUsdRate, keepBalances, isBackedOff, backoffUntil, balanceJustRead, SHORT_VENUES } from "../../shared/exchanges.ts";
 import { entryContext, excursionOf, loadLessons, outcomeFields, recordLesson, riskPctAt, rulesSnapshot } from "../../shared/learn.ts";
 import { collectGateLocks, raiseGateLockAlerts } from "../../shared/rulelock.ts";
 import { entryMinimum, entryRulesFor, gateReason as gateReasonShared, liveEntrySize } from "../../shared/entryRules.ts";
@@ -312,7 +312,16 @@ export default async function (req) {
     // carry the BTC rate recorded when they opened, so every dollar figure is
     // the pair's own move translated once.
     const btcMarketsOn = () => true;
+    // the rate the account's own venue quotes bitcoin at comes first: every
+    // dollar figure derived from the holding is checked against the exchange
+    // app, and a price from another exchange's dollar market left it a few
+    // tenths off — a gap that read as money having moved. The scanned board's
+    // copy is the fallback for a cycle that cannot reach the venue.
+    const venueBtcUsd = await btcUsdRate(
+      managed.conn ? managed.conn.exchange : connRow ? connRow.exchange : "",
+    ).catch(() => 0);
     const btcUsdNow =
+      Number(venueBtcUsd) ||
       Number((priceMap.get("BTC") || {}).price) ||
       Number((coins.find((c) => c.symbol === "BTC") || {}).price) ||
       // a light cycle scans no board, so it carries no BTC row: read the rate
@@ -3437,6 +3446,21 @@ export default async function (req) {
       }
     }
 
+    // ---- the dollar book's own cash, in the currency its orders settle in.
+    // The account total further down prices every holding, the bitcoin
+    // included, so reading that total as this book's dollars showed the Bitcoin
+    // book's bitcoin as money the dollar desk could spend — it looked as though
+    // the dollar desk had sold that bitcoin for cash it never received. The two
+    // figures are written separately and the desk shows them separately.
+    const liveCashRows = freshBalances && freshBalances.length
+      ? freshBalances
+      : connRow && Array.isArray(connRow.balances) ? connRow.balances : [];
+    const liveCashFunding = pickFundingQuote(
+      liveCashRows,
+      managed.conn ? managed.conn.exchange : connRow ? connRow.exchange : "",
+    );
+    const liveCashUsd = liveCashFunding ? liveCashFunding.amount : 0;
+
     // ---- live desk extras: the day's goal (the live target pct of the
     // exchange balance, saved balance when the live read failed) plus the
     // best and worst closed real trades of the day, so the desk can render
@@ -3869,7 +3893,13 @@ export default async function (req) {
             }
           : null,
         eligible_markets: eligibleCount,
+        // the account's total, every holding priced: the figure that matches a
+        // total balance on the exchange's own page
         balance_usd: exchangeBalance,
+        // this book's own cash, and the total that also counts the bitcoin the
+        // Bitcoin book holds — two figures, so neither is read as the other
+        cash_usd: round(liveCashUsd, 2),
+        account_usd: exchangeBalance != null ? round(exchangeBalance, 2) : null,
         // the account's Bitcoin holding and what it is worth: the funding the
         // BTC markets spend, surfaced so it can be watched as it is bought
         btc_balance: round(btcHeld, 8),

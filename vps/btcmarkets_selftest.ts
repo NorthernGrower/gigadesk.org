@@ -278,4 +278,38 @@ assert(
   "a close with no percent keeps none, so a card never invents a flat one",
 );
 
+// ---- 12. the account's bitcoin is valued at the venue it sits on, and the
+// dollar book's cash is its own. The holding was priced off another exchange's
+// dollar market, so its dollar value sat a few tenths off the figure in the
+// exchange app; and the account total — which prices the bitcoin — was read as
+// the dollar book's spendable cash, so it looked as though the dollar desk had
+// sold that bitcoin for cash it never received.
+const venueSrc = Deno.readTextFileSync(new URL("../base44/shared/exchanges.ts", import.meta.url));
+assert(/export async function btcUsdRate\(exchange\)/.test(venueSrc), "the bitcoin rate has its own reader");
+assert(
+  /api\.kraken\.com\/0\/public\/Ticker\?pair=XBTUSD/.test(venueSrc),
+  "kraken's own XBTUSD book prices the account's bitcoin",
+);
+assert(/const venueBtcUsd = await btcUsdRate\(/.test(cycleSrc), "the cycle asks the venue for the rate");
+assert(
+  /const btcUsdNow =\s*Number\(venueBtcUsd\) \|\|/.test(cycleSrc),
+  "and uses it ahead of the scanned board's copy",
+);
+assert(/const liveCashFunding = pickFundingQuote\(/.test(cycleSrc), "the dollar book's cash is its own quote balance");
+assert(/cash_usd: round\(liveCashUsd, 2\)/.test(cycleSrc), "written as its own figure");
+assert(
+  /account_usd: exchangeBalance != null \? round\(exchangeBalance, 2\) : null/.test(cycleSrc),
+  "beside the account total that prices the bitcoin",
+);
+const sellSrc = Deno.readTextFileSync(new URL("../base44/functions/tradeAction/entry.ts", import.meta.url));
+assert(
+  /const price = await btcUsdRate\(live\.conn\.exchange\)/.test(sellSrc),
+  "a bitcoin sale is priced at its own venue, so the report matches the fill",
+);
+const livePanel = Deno.readTextFileSync(new URL("../src/components/desk/LiveDesk.jsx", import.meta.url));
+assert(/live\.cash_usd/.test(livePanel), "the dollar desk shows its own cash");
+assert(/live\.account_usd/.test(livePanel), "and the account total apart from it");
+const savedHook = Deno.readTextFileSync(new URL("../src/hooks/useSavedBalance.js", import.meta.url));
+assert(/cashUsd:/.test(savedHook), "a skipped cycle still shows the cash, not the total");
+
 console.log("all BTC-market self-tests passed");

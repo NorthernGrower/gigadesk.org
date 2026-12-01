@@ -1,7 +1,7 @@
 // Signed account reads for the supported exchanges. Server-side only: this
 // module must never be imported from the frontend. Every outbound request is
 // bounded by a 10s timeout and errors are returned, never thrown.
-import { cacheGet, cacheSet, fetchLivePrices, round } from "./market.ts";
+import { cacheGet, cacheSet, fetchJson, fetchLivePrices, round } from "./market.ts";
 
 // Venues whose margin API this desk can actually place a short through: a
 // short is a margin order, so a spot-only account (Binance US, Bybit spot)
@@ -717,6 +717,35 @@ export function pickBtcBalance(balances = []) {
     (b) => String(b.asset || "").toUpperCase() === "BTC" && spendable(b) > 0,
   );
   return row ? Math.round(spendable(row) * 100000000) / 100000000 : 0;
+}
+
+/**
+ * The dollar price of bitcoin, as the account's own venue quotes it. Every
+ * dollar figure this desk derives from the account's holding was priced off
+ * another exchange's dollar market, so the value shown for the bitcoin sat a few
+ * tenths off the figure the user sees in the exchange app itself — and a
+ * difference in the opposite direction read as money that had moved. The venue
+ * that holds the bitcoin prices it: Kraken names the pair XBTUSD and answers
+ * under XXBTZUSD. Another venue, or a refused read, falls back to the dollar
+ * market's last price. Keyless, read-only, cached for a minute.
+ */
+export async function btcUsdRate(exchange) {
+  const key = `btc_usd_rate:${String(exchange || "any")}`;
+  const cached = cacheGet(key);
+  if (cached) return cached;
+  if (String(exchange || "") === "kraken") {
+    try {
+      const res = await fetchJson("https://api.kraken.com/0/public/Ticker?pair=XBTUSD", 8000);
+      const rows = (res && res.result) || {};
+      const first = Object.values(rows)[0] as any;
+      const px = Number(first && first.c && first.c[0]) || 0;
+      if (px > 0) return cacheSet(key, px, 60000);
+    } catch (err) {
+      console.log(`kraken bitcoin price failed: ${err && err.message}`);
+    }
+  }
+  const px = Number((await fetchLivePrices(["BTC"], "USDT").catch(() => new Map())).get("BTC")) || 0;
+  return px > 0 ? cacheSet(key, px, 60000) : 0;
 }
 
 /**

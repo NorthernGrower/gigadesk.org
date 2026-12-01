@@ -1,7 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
 import { fetchMarkets, fetchLivePrices, asArray, round } from "../../shared/market.ts";
 import { placeMarketOrder, resolveLiveConnection } from "../../shared/orders.ts";
-import { readAccount, pickFundingQuote, pickBtcBalance, fetchMarketConstraints, fetchListedSymbols } from "../../shared/exchanges.ts";
+import { readAccount, pickFundingQuote, pickBtcBalance, btcUsdRate, fetchMarketConstraints, fetchListedSymbols } from "../../shared/exchanges.ts";
 import { entryMinimum, liveEntrySize } from "../../shared/entryRules.ts";
 import { excursionOf, outcomeFields, recordLesson, riskPctAt, rulesSnapshot } from "../../shared/learn.ts";
 import { liveRule, liveRulesView } from "../../shared/deskRules.ts";
@@ -101,7 +101,9 @@ export default async function (req) {
       const held = pickBtcBalance(acct.balances);
       const funding = pickFundingQuote(acct.balances, live.conn.exchange);
       const quoteAsset = funding ? funding.asset : "USD";
-      const price = Number((await fetchLivePrices(["BTC"]).catch(() => new Map())).get("BTC")) || 0;
+      // the price the sale is priced and reported at is the venue's own: the
+      // confirmation has to match the fill the exchange app shows
+      const price = await btcUsdRate(live.conn.exchange);
       if (!(price > 0))
         return Response.json({ error: "No bitcoin price right now — try again in a moment" }, { status: 502 });
       const wantedBtc = Number(body.btc) || 0;

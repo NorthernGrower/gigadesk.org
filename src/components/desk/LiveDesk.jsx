@@ -137,6 +137,21 @@ export default function LiveDesk({
       ? Number(btcBook.balance_usd)
       : btcBalance * btcRate || Number(live.btc_balance_usd) || 0;
   const btcDailyGoal = btcBalanceUsd > 0 ? (btcBalanceUsd * btcDayPct) / 100 : 0;
+  // the account total prices every holding, so this book's own dollars are
+  // named beside it. The bitcoin stays the Bitcoin book's — reading the total as
+  // cash here made it look as though the dollar desk had sold that bitcoin.
+  const accountUsd =
+    live.account_usd != null
+      ? Number(live.account_usd)
+      : balanceUsd != null
+        ? Number(balanceUsd)
+        : null;
+  const cashUsd =
+    live.cash_usd != null
+      ? Number(live.cash_usd)
+      : savedBalance?.cashUsd != null
+        ? Number(savedBalance.cashUsd)
+        : null;
   const usdEquity = balanceUsd != null ? (balanceUsd || 0) + (live.unrealized || 0) : null;
 
   const view = btcMode
@@ -171,10 +186,19 @@ export default function LiveDesk({
       }
     : {
         balanceLabel: 'Exchange balance',
-        balanceValue: balanceUsd != null ? fmtUsd(balanceUsd) : '—',
+        balanceValue: accountUsd != null ? fmtUsd(accountUsd) : '—',
         balanceSub:
-          balanceUsd != null
-            ? `exchange-reported · saved ${ago(balanceAsOf)}`
+          accountUsd != null
+            ? [
+                cashUsd != null ? `${fmtUsd(cashUsd)} cash` : null,
+                // the bitcoin the total also prices, so the two add up to what
+                // the exchange page shows and neither looks like the other
+                btcBalance > 0 && btcRate > 0 ? `${btcBalance} BTC ≈ ${fmtUsd(btcBalanceUsd)}` : null,
+                'exchange-reported',
+                `saved ${ago(balanceAsOf)}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')
             : 'unavailable — verify the connection',
         equity: usdEquity,
         realizedToday: Number(live.realized_today) || 0,
@@ -183,7 +207,7 @@ export default function LiveDesk({
         exposure: Number(live.exposure) || 0,
         dailyGoal: live.daily_goal ?? 0,
         goalHit: live.goal_hit === true,
-        startingBalance: balanceUsd || 0,
+        startingBalance: accountUsd || 0,
         top: bot?.top || [],
         summary: pulse?.summary ?? bot?.summary,
         medianChange24h: pulse ? pulse.median_change_24h : bot?.median_change_24h,
