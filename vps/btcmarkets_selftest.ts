@@ -210,4 +210,18 @@ assert(
   "cash is anchored from each book's own deployed size",
 );
 
+// ---- 9. the desk page keeps the book it is showing. Re-applying the saved
+// book on every poll flipped the page's currency mid-scroll whenever a save
+// and a read crossed: adopt it once per config, and let a switch record its
+// own choice so a late read cannot undo it.
+const dash = Deno.readTextFileSync(new URL("../src/pages/Dashboard.jsx", import.meta.url));
+assert(!/if \(full\) setBookMode\(/.test(dash), "the saved book is never re-applied on every poll");
+assert(
+  /if \(full && cfgId && bookAdopted\.current !== cfgId\)/.test(dash),
+  "the saved book is adopted once per config",
+);
+assert(/if \(cfgId && deskAdopted\.current !== cfgId\)/.test(dash), "and so is the saved desk");
+assert(/bookAdopted\.current = bot\.config\.id/.test(dash), "a book switch is never undone by a late read");
+assert(/deskAdopted\.current = bot\.config\.id/.test(dash), "nor a desk switch");
+
 console.log("all BTC-market self-tests passed");

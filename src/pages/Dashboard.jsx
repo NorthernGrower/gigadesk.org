@@ -41,6 +41,14 @@ export default function Dashboard() {
   const [closingId, setClosingId] = useState(null);
   const [closingAll, setClosingAll] = useState(false);
   const botRef = useRef(null);
+  // The saved desk and book are adopted once per config, never on every poll.
+  // A cycle that read the config a moment before a switch landed handed the
+  // page the old book, and the next cycle handed the new one — which is what
+  // changed the currency under the reader mid-scroll. After that first
+  // adoption the page keeps the view it is showing, and each switch records
+  // its own choice so a late read can never undo it.
+  const deskAdopted = useRef('');
+  const bookAdopted = useRef('');
   const [deskMode, setDeskMode] = useState('paper');
   // which book the page shows: the dollar market or the Bitcoin market. The two
   // are separate books, so this is not a filter — every figure follows it.
@@ -85,12 +93,21 @@ export default function Dashboard() {
                 btc_markets: withPreviousBoard(data.btc_markets, prev?.btc_markets),
               },
         );
+        const cfgId = data?.config?.id || '';
         const desk = data?.config?.active_desk;
-        if (desk === 'live' || desk === 'paper') setDeskMode(desk);
-        // the saved book follows a full cycle only: a fast pass can return the
-        // config a click just wrote, and flipping the page back under the
-        // reader would be worse than waiting one cycle for it
-        if (full) setBookMode(data?.config?.active_book === 'BTC' ? 'BTC' : 'USD');
+        // the saved desk and book are taken once, when this page first sees the
+        // config — never again while it is open. Re-applying them on every poll
+        // is what changed the currency under the reader: a cycle that read the
+        // config a moment before a switch landed put the old book back, and the
+        // next one put the new, so the desk flipped mid-scroll.
+        if (cfgId && deskAdopted.current !== cfgId) {
+          deskAdopted.current = cfgId;
+          if (desk === 'live' || desk === 'paper') setDeskMode(desk);
+        }
+        if (full && cfgId && bookAdopted.current !== cfgId) {
+          bookAdopted.current = cfgId;
+          setBookMode(data?.config?.active_book === 'BTC' ? 'BTC' : 'USD');
+        }
       };
 
       runBot(true)
@@ -221,6 +238,9 @@ export default function Dashboard() {
 
   const persistDesk = (desk) => {
     setDeskMode(desk);
+    // this session's choice outranks any poll that read the config before the
+    // save landed
+    if (bot?.config?.id) deskAdopted.current = bot.config.id;
     window.dispatchEvent(new CustomEvent('desk:changed', { detail: desk }));
     if (bot?.config?.id) {
       base44.entities.BotConfig.update(bot.config.id, { active_desk: desk }).catch(() => {});
@@ -233,8 +253,8 @@ export default function Dashboard() {
   useEffect(() => {
     const desk = new URLSearchParams(location.search).get('desk');
     if (desk !== 'live' && desk !== 'paper') return;
-    // wait for the bot rules to land before switching: switching earlier gets
-    // overridden when the load() below re-applies the saved desk
+    // wait for the bot rules to land before switching: the choice is saved
+    // against the config it belongs to, and the page keeps it from there
     if (!bot?.config?.id) return;
     navigate('/dashboard', { replace: true });
     if (deskMode !== desk) persistDesk(desk);
@@ -254,6 +274,9 @@ export default function Dashboard() {
   const persistBook = (book) => {
     const next = book === 'BTC' ? 'BTC' : 'USD';
     setBookMode(next);
+    // as on the desk: the choice is this session's, so a poll that read the
+    // config before this save landed can never put the other book back
+    if (bot?.config?.id) bookAdopted.current = bot.config.id;
     if (bot?.config?.id) {
       const patch = { active_book: next };
       base44.entities.BotConfig.update(bot.config.id, patch).catch(() => {});
