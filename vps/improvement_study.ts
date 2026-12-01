@@ -39,6 +39,8 @@ type Trade = {
   tEntry?: number;
   tExit?: number;
   symbol?: string;
+  // the price the setup was planned at, so a fill that gapped away can be told
+  planned?: number;
 };
 
 const load = (sym: string, tf = "1d"): Bar[] => JSON.parse(Deno.readTextFileSync(new URL(`${sym}_${tf}.json`, CG)));
@@ -135,6 +137,9 @@ function v3(bars: Bar[], btcAll: Bar[], profile: string, exitMode: string, symbo
           tEntry: bars[openIdx - 1]?.t ?? bars[i].t,
           tExit: bars[i].t,
           symbol,
+          // the signal bar's close: what the setup was planned at, against the
+          // open it actually filled at
+          planned: bars[openIdx - 1]?.c ?? entry,
         });
         openIdx = -1;
       }
@@ -317,6 +322,67 @@ function scoredVcp(bars: Bar[], sym: string, oosStart: number, filter: string, d
   return out;
 }
 
+// ---- 7. the desk's own two guards, on the entries V3 actually takes
+//
+// The desk risks 4% against each trade's own stop, caps a position at 10% of
+// equity, holds at most 8 and blocks a symbol for 120 minutes after a close.
+// Two candidates on top of that:
+//   heat   the worst case at the stops of everything open, plus this entry, may
+//          not exceed a share of equity — eight positions each risking 4% are a
+//          32% wager if every stop fires at once
+//   stale  an entry whose fill gapped away from the level it was planned at is
+//          skipped instead of chased
+const DESK = { START: 10_000, RISK: 4, SLOTS: 8, MAX_POS_PCT: 10, COOLDOWN_MS: 120 * 60000 };
+
+function deskRun(trades: Trade[], opts: { heatPct?: number; gapPct?: number } = {}) {
+  const { START, RISK, SLOTS, MAX_POS_PCT, COOLDOWN_MS } = DESK;
+  let equity = START, peak = START, maxDD = 0;
+  let taken = 0, noSlot = 0, cooling = 0, heatBlocked = 0, gapBlocked = 0;
+  const open: { freeAt: number; size: number; pnl: number; risk: number; symbol: string }[] = [];
+  const lastClose = new Map<string, number>();
+  for (const t of [...trades].sort((a, b) => (a.tEntry || 0) - (b.tEntry || 0))) {
+    const now = t.tEntry || 0, symbol = t.symbol || "";
+    for (let k = open.length - 1; k >= 0; k--) {
+      if (open[k].freeAt > now) continue;
+      equity += open[k].pnl;
+      open.splice(k, 1);
+      peak = Math.max(peak, equity);
+      maxDD = Math.max(maxDD, ((peak - equity) / peak) * 100);
+    }
+    if (open.length >= SLOTS) { noSlot++; continue; }
+    if (now - (lastClose.get(symbol) ?? -Infinity) < COOLDOWN_MS) { cooling++; continue; }
+    const stopDist = Math.abs(t.entry - (t.stop || 0));
+    if (!(stopDist > 0)) continue;
+    if (opts.gapPct != null && t.planned && t.planned > 0) {
+      const gap = (Math.abs(t.entry - t.planned) / t.planned) * 100;
+      if (gap > opts.gapPct) { gapBlocked++; continue; }
+    }
+    let size = ((equity * RISK) / 100 / stopDist) * t.entry;
+    size = Math.min(capPositionSize(size, equity), (equity * MAX_POS_PCT) / 100);
+    const occupied = open.reduce((sum, o) => sum + o.size, 0);
+    size = Math.min(size, Math.max(0, equity - occupied) / Math.max(1, SLOTS - open.length));
+    if (!(size >= 10)) { noSlot++; continue; }
+    const riskUsd = size * (stopDist / t.entry);
+    if (opts.heatPct != null) {
+      const heat = open.reduce((sum, o) => sum + o.risk, 0) + riskUsd;
+      if (heat > (equity * opts.heatPct) / 100) { heatBlocked++; continue; }
+    }
+    const sign = t.side === "long" ? 1 : -1;
+    const ret = ((t.exit - t.entry) / t.entry) * sign - COST;
+    open.push({ freeAt: t.tExit || now, size, pnl: size * ret, risk: riskUsd, symbol });
+    lastClose.set(symbol, t.tExit || now);
+    taken++;
+  }
+  for (const o of open) equity += o.pnl;
+  return { equity, taken, noSlot, cooling, heatBlocked, gapBlocked, maxDD };
+}
+function deskRow(label: string, r: ReturnType<typeof deskRun>, signals: number) {
+  const pct = (r.equity / DESK.START - 1) * 100;
+  console.log(
+    `  ${label.padEnd(18)} taken=${String(r.taken).padStart(3)}/${String(signals).padStart(4)} heat=${String(r.heatBlocked).padStart(3)} gap=${String(r.gapBlocked).padStart(3)} cool=${String(r.cooling).padStart(2)} end=$${r.equity.toFixed(0)} (${pct.toFixed(2)}%) maxDD=${r.maxDD.toFixed(2)}%`,
+  );
+}
+
 // ---------------------------------------------------------------- run
 console.log("IMPROVEMENT STUDY — production signals, saved klines, OOS only\n");
 
@@ -435,6 +501,23 @@ for (const filter of (want("6") ? ["none", "range", "both", "template"] : [])) {
   }
   row(`1h vcp=${filter}`, pool);
   if (filter !== "none") console.log(`      ${filter} blocked ${blocked.n} 1h entries the engine would have taken`);
+}
+
+console.log("\n7) Desk guards on V3 loose entries (ten Kraken daily series, 4% risk, 8 slots, 10% cap)");
+if (want("7")) {
+  const extra = ["ADAUSD", "DOTUSD", "LINKUSD", "LTCUSD", "BCHUSD", "ALGOUSD", "ATOMUSD", "AVAXUSDT", "XTZUSD", "XBTUSD"];
+  const krBtc = loadKraken("XBTUSD");
+  const pool: Trade[] = [];
+  for (const name of extra) {
+    const bars = loadKraken(name);
+    if (bars.length < 400) continue;
+    pool.push(...v3(splits(bars).oos, krBtc, "loose", "horizon", name));
+  }
+  deskRow("baseline", deskRun(pool), pool.length);
+  deskRow("heat 8%", deskRun(pool, { heatPct: 8 }), pool.length);
+  deskRow("heat 12%", deskRun(pool, { heatPct: 12 }), pool.length);
+  deskRow("stale 2%", deskRun(pool, { gapPct: 2 }), pool.length);
+  deskRow("heat 8 + stale 2", deskRun(pool, { heatPct: 8, gapPct: 2 }), pool.length);
 }
 
 console.log(`\nHarness defaults: harmonic target floor ${HARMONIC_ALGO.target_r}R, 1.5 ATR stop, confirmation on.`);
