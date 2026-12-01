@@ -316,11 +316,11 @@ function h2Entry(bars: Bar[], i: number, requireTrend = true): boolean {
   return attempts >= 2;
 }
 
-function scoredVcp(bars: Bar[], sym: string, oosStart: number, filter: string, daily: Bar[], flags: any, blocked: { n: number }): Trade[] {
+function scoredVcp(bars: Bar[], sym: string, oosStart: number, filter: string, daily: Bar[], flags: any, blocked: { n: number }, step = 6): Trade[] {
   const out: Trade[] = [];
   const rules = entryRulesFor({ combo_engine: true, engine_v2: true, champion_engine: true, score_bar: 70 }, "paper", null);
   let openIdx = -1, entry = 0, stop = 0, target = 0, side: "long" | "short" = "long";
-  for (let i = 80; i < bars.length - 6; i += 6) {
+  for (let i = 80; i < bars.length - 6; i += step) {
     if (openIdx >= 0) {
       const up = side === "long";
       const hitS = up ? bars[i].c <= stop : bars[i].c >= stop;
@@ -573,15 +573,21 @@ if (want("7")) {
 }
 
 console.log("\n8) Al Brooks' second entry (H2) in front of the scored engine (1h, 2R exit, pooled OOS)");
-for (const mode of (want("8") ? ["none", "h2", "h2trend"] : [])) {
-  const pool: Trade[] = [];
-  const blocked = { n: 0 };
-  for (const s of SCORED) {
-    const hourly = load(s, "1h");
-    pool.push(...scoredVcp(hourly, s, Math.floor(hourly.length * 0.75), mode, [], {}, blocked));
+// every sixth 1h bar, then every bar: the coarse pass keeps the other sections
+// comparable, the fine one is the H2 read — an H2 triggers on a single bar, so a
+// six-bar sample never sees most of them and its count cannot settle anything
+for (const step of (want("8") ? [6, 1] : [])) {
+  console.log(`   entries sampled every ${step} bar${step > 1 ? "s" : ""}`);
+  for (const mode of ["none", "h2", "h2trend"]) {
+    const pool: Trade[] = [];
+    const blocked = { n: 0 };
+    for (const s of SCORED) {
+      const hourly = load(s, "1h");
+      pool.push(...scoredVcp(hourly, s, Math.floor(hourly.length * 0.75), mode, [], {}, blocked, step));
+    }
+    row(`h2=${mode}`, pool);
+    if (mode !== "none") console.log(`      ${mode} blocked ${blocked.n} candidate bars`);
   }
-  row(`h2=${mode}`, pool);
-  if (mode !== "none") console.log(`      ${mode} blocked ${blocked.n} entries the engine would have taken`);
 }
 
 console.log(`\nHarness defaults: harmonic target floor ${HARMONIC_ALGO.target_r}R, 1.5 ATR stop, confirmation on.`);
