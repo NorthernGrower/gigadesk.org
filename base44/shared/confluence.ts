@@ -103,15 +103,16 @@ export function elliottRead(pivotList, dir) {
     const ok = beyond(w3.price, start.price) && beyond(w2.price, start.price) && beyond(w4.price, w1.price);
     return { up, ok };
   };
-  // waves 1-4 done: the next leg is wave 5, in the impulse's own direction
+  // waves 1-4 done: the next leg is wave 5, in the impulse's own direction.
+  // With five swings on the tape the count is judged on all five — an invalid
+  // five is not quietly re-read as a fresh 1-2 from its last three swings.
   if (seq.length >= 5) {
     const w = seq.slice(-5);
     const { up, ok } = impulse(w);
     if (ok && up === dir > 0) return { scenario: "impulse", waves: 4, wave: 5, rules: true };
     if (ok && up !== dir > 0) return { scenario: "corrective", waves: 4, wave: 5, rules: true };
-  }
-  // waves 1-2 done: the next leg is wave 3. Only wave 2's rule can be read yet
-  if (seq.length >= 3) {
+  } else if (seq.length >= 3) {
+    // waves 1-2 done: the next leg is wave 3. Only wave 2's rule can be read yet
     const w = seq.slice(-3);
     const up = w[0].kind === "low";
     const ok = up ? w[2].price > w[0].price : w[2].price < w[0].price;
