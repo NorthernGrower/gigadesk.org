@@ -1,0 +1,174 @@
+// Does the V3 exit give profits back? Run with
+//   deno run --allow-read vps/v3exit_study.ts
+//
+// V3 exits on a 2xATR stop and a 30-bar horizon and nothing else, so a trade
+// that runs to +3R by day ten and round-trips by day thirty is booked at
+// whatever the close happens to be. This measures how much of the peak the exit
+// hands back, and prices every give-back guard against the same entries.
+//
+// One trade set, many exits: the entries are the ones the live rule takes (the
+// 2xATR stop ending them), so every policy below is the same trades with a
+// different way out. Stops are filled intrabar (the bar's low against the
+// running stop), the peak is the bar's high, and the stop is checked before the
+// peak on the same bar — the conservative order, so a guard is never credited
+// with a high that the same bar did not survive.
+import { evaluateV3, v3Plan, V3 } from "../base44/shared/v3algo.ts";
+
+type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
+type Entry = { i: number; entry: number; stop: number; rUnit: number };
+type Policy = { name: string; armR?: number; giveR?: number; targetR?: number; horizon?: number };
+
+const DIR = "/root/candlestick-research/data/raw/kraken";
+const ROUND_TRIP_PCT = 0.68; // 34 bps a side, the cost model every V3 study uses
+const SYMBOLS = ["ADAUSD", "ALGOUSD", "ATOMUSD", "BCHUSD", "DOTUSD", "ETHUSD", "LINKUSD", "LTCUSD", "SOLUSD", "XRPUSD", "XTZUSD"];
+
+const POLICIES: Policy[] = [
+  { name: "horizon 30 (current)", horizon: 30 },
+  { name: "give 2R / 0.5R", armR: 2, giveR: 0.5 },
+  { name: "give 2R / 1R", armR: 2, giveR: 1 },
+  { name: "give 2.5R / 1R", armR: 2.5, giveR: 1 },
+  { name: "give 3R / 1R", armR: 3, giveR: 1 },
+  { name: "give 3R / 1.5R", armR: 3, giveR: 1.5 },
+  { name: "target 2R", targetR: 2 },
+  { name: "target 3R", targetR: 3 },
+  { name: "horizon 20", horizon: 20 },
+  { name: "horizon 40", horizon: 40 },
+];
+
+function load(symbol: string): Bar[] {
+  const text = Deno.readTextFileSync(`${DIR}/${symbol}_1440.csv`);
+  return text
+    .trim()
+    .split("\n")
+    .map((line) => line.split(","))
+    .map((p) => ({ t: Number(p[0]) * 1000, o: Number(p[1]), h: Number(p[2]), l: Number(p[3]), c: Number(p[4]), v: Number(p[5]) || 0 }))
+    .filter((b) => b.c > 0 && b.h >= b.l && b.t > 0)
+    .sort((a, b) => a.t - b.t);
+}
+
+/** The entries the live rule takes: the 2xATR stop and the 30-bar horizon. */
+function entriesIn(bars: Bar[]): Entry[] {
+  const out: Entry[] = [];
+  for (let i = V3.min_bars; i < bars.length - 1; i++) {
+    const ev = evaluateV3({ candles: bars.slice(0, i + 1), btcAboveSma200: true, profile: "loose", atrBand: [0, 100] });
+    if (ev.state !== "entry") continue;
+    const plan = v3Plan({ entryPx: bars[i].c, atr: ev.atr });
+    if (!plan) continue;
+    const entry = bars[i + 1].o;
+    const rUnit = Math.abs(bars[i].c - plan.stop);
+    if (!(entry > 0) || !(rUnit > 0)) continue;
+    // one position at a time, exactly as the cycle runs: the baseline's exit
+    // ends the trade and the next entry is only looked for after it
+    const taken = out[out.length - 1];
+    if (taken) {
+      const lastExit = exitIndex(bars, taken, POLICIES[0]);
+      if (lastExit >= i) continue;
+    }
+    out.push({ i: i + 1, entry, stop: entry - rUnit, rUnit });
+  }
+  return out;
+}
+
+function exitIndex(bars: Bar[], e: Entry, p: Policy): number {
+  let stop = e.stop;
+  let peak = e.entry;
+  const horizon = p.horizon ?? V3.horizon_bars;
+  for (let k = e.i; k < bars.length; k++) {
+    if (bars[k].l <= stop) return k;
+    peak = Math.max(peak, bars[k].h);
+    if (p.targetR && bars[k].h >= e.entry + p.targetR * e.rUnit) return k;
+    if (p.armR && peak >= e.entry + p.armR * e.rUnit) stop = Math.max(stop, peak - (p.giveR || 0) * e.rUnit);
+    if (k - e.i + 1 >= horizon) return k;
+  }
+  return bars.length - 1;
+}
+
+type Row = { net: number; r: number; mfeR: number; bars: number };
+
+function run(bars: Bar[], e: Entry, p: Policy): Row | null {
+  const k = exitIndex(bars, e, p);
+  if (k < e.i) return null;
+  // the price the exit fills at: the running stop is not known here, so the
+  // exit price is read back off the rule that fired
+  let stop = e.stop;
+  let peak = e.entry;
+  let px = bars[k].c;
+  const horizon = p.horizon ?? V3.horizon_bars;
+  for (let j = e.i; j <= k; j++) {
+    if (bars[j].l <= stop) { px = stop; break; }
+    peak = Math.max(peak, bars[j].h);
+    if (p.targetR && bars[j].h >= e.entry + p.targetR * e.rUnit) { px = e.entry + p.targetR * e.rUnit; break; }
+    if (p.armR && peak >= e.entry + p.armR * e.rUnit) stop = Math.max(stop, peak - (p.giveR || 0) * e.rUnit);
+    if (j - e.i + 1 >= horizon) { px = bars[j].c; break; }
+  }
+  const net = ((px - e.entry) / e.entry) * 100 - ROUND_TRIP_PCT;
+  return { net, r: (px - e.entry) / e.rUnit, mfeR: (peak - e.entry) / e.rUnit, bars: k - e.i + 1 };
+}
+
+const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+const median = (xs: number[]) => {
+  if (!xs.length) return 0;
+  const s = xs.slice().sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+const tstat = (xs: number[]) => {
+  if (xs.length < 2) return 0;
+  const m = mean(xs);
+  const v = xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1);
+  return m / Math.sqrt(v / xs.length);
+};
+
+const series: { symbol: string; bars: Bar[]; entries: Entry[] }[] = [];
+for (const symbol of SYMBOLS) {
+  try {
+    const bars = load(symbol);
+    if (bars.length < V3.min_bars + 40) continue;
+    series.push({ symbol, bars, entries: entriesIn(bars) });
+  } catch (err) {
+    console.log(`${symbol}: skipped (${err && err.message})`);
+  }
+}
+
+const totalEntries = series.reduce((a, s) => a + s.entries.length, 0);
+console.log(`symbols ${series.length}, entries ${totalEntries}, costs ${ROUND_TRIP_PCT}% round trip\n`);
+console.log("policy                  n    win%   mean%   med%      t   bars  give-back R  MFE>=2R ended <+1R");
+for (const p of POLICIES) {
+  const rows: Row[] = [];
+  for (const s of series) for (const e of s.entries) {
+    const r = run(s.bars, e, p);
+    if (r) rows.push(r);
+  }
+  const nets = rows.map((r) => r.net);
+  const wins = rows.filter((r) => r.net > 0).length;
+  const give = rows.filter((r) => r.mfeR >= 2);
+  const clipped = give.filter((r) => r.r < 1).length;
+  console.log(
+    p.name.padEnd(23),
+    String(rows.length).padStart(3),
+    (100 * wins / Math.max(1, rows.length)).toFixed(1).padStart(6),
+    mean(nets).toFixed(2).padStart(7),
+    median(nets).toFixed(2).padStart(7),
+    tstat(nets).toFixed(2).padStart(6),
+    mean(rows.map((r) => r.bars)).toFixed(0).padStart(5),
+    mean(rows.map((r) => r.mfeR - r.r)).toFixed(2).padStart(12),
+    `${give.length ? (100 * clipped / give.length).toFixed(0) : "—"}%`.padStart(20),
+  );
+}
+
+// what the current exit does to the trades that had the most to give
+const base = series.flatMap((s) => s.entries.map((e) => ({ e, r: run(s.bars, e, POLICIES[0]) }))).filter((x) => x.r && x.r.mfeR >= 2);
+const buckets = [
+  ["MFE 2-3R", (m: number) => m >= 2 && m < 3],
+  ["MFE 3-5R", (m: number) => m >= 3 && m < 5],
+  ["MFE 5R+", (m: number) => m >= 5],
+] as const;
+console.log("\nthe current exit, by how far the trade ran (MFE in R):");
+for (const [label, inBucket] of buckets) {
+  const rows = base.filter((x) => inBucket(x.r!.mfeR)).map((x) => x.r!);
+  if (!rows.length) continue;
+  console.log(
+    `  ${label.padEnd(10)} n=${String(rows.length).padStart(2)}  mean exit ${mean(rows.map((r) => r.r)).toFixed(2)}R` +
+      `  mean net ${mean(rows.map((r) => r.net)).toFixed(2)}%  handed back ${mean(rows.map((r) => r.mfeR - r.r)).toFixed(2)}R`,
+  );
+}
