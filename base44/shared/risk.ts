@@ -392,10 +392,9 @@ export function singleExit(input: {
         const keepPct = Math.min(100, Math.max(0, Number(input && input.lockKeepPct) ?? 100));
         const locked_gain = peakPct * (keepPct / 100);
         const level = up ? e * (1 + locked_gain / 100) : e * (1 - locked_gain / 100);
-        // only ever raises the stop, and never below the level it locked
-        const raised = up ? Math.max(px, level) : Math.min(px, level);
-        if (up ? px <= raised : px >= raised) {
-          return { exit: true, reason: "trailing", price: raised, bars_held: barsHeld, locked: true };
+        // the stop sits at the level the lock keeps, and only ever raises
+        if (up ? px <= level : px >= level) {
+          return { exit: true, reason: "trailing", price: level, bars_held: barsHeld, locked: true };
         }
       }
     } else if (peakR >= EXIT_ARM_R) {
