@@ -58,8 +58,6 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       margin_engine: isBtc ? false : lr.margin_engine === true,
       margin_leverage: lr.margin_leverage ?? 2,
       max_trade_loss_pct: lr.max_trade_loss_pct ?? 20,
-      correlation_cap_pct: lr.correlation_cap_pct ?? 40,
-      correlation_threshold: lr.correlation_threshold ?? 0.7,
       pyramid: lr.pyramid === true,
       harmonic_algo: lr.harmonic_algo === true,
       v3_algo: lr.v3_algo === true,
