@@ -187,21 +187,29 @@ assert(
 // deployed against $10k of cash. The cycle must total each book separately.
 const cycleSrc = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts", import.meta.url));
 assert(
-  /const exposure = stillOpen[\s\S]{0,200}quoteOf\(t\.quote_asset\) === "USD"/.test(cycleSrc),
+  /const exposure =\s*stillOpen[\s\S]{0,200}quoteOf\(t\.quote_asset\) === "USD"/.test(cycleSrc),
   "the dollar desk's deployed figure never counts a Bitcoin-book position",
 );
 assert(
-  /const unrealized = positions[\s\S]{0,120}quoteOf\(p\.quote_asset\) === "USD"/.test(cycleSrc),
+  /const unrealized = positions[\s\S]{0,140}quoteOf\(p\.quote_asset\) === "USD"/.test(cycleSrc),
   "nor its open P&L",
 );
 assert(!/const exposure = positions\.reduce/.test(cycleSrc), "the two books are never summed together");
+// each book's figure is counted off the rows that book lists, so the number on
+// the desk and the positions under it are the same set — and the rows carry the
+// ones this cycle just opened, which the manage pass above ran too early to know
+assert(/const paperRows = \[/.test(cycleSrc) && /const liveRows = \[livePositions/.test(cycleSrc), "each desk's rows are its own desk's");
 assert(
-  /open_count: stillOpen\.filter[\s\S]{0,120}quoteOf\(t\.quote_asset\) === "USD"/.test(cycleSrc),
-  "the paper desk's open count is its own book's",
+  /open_count: paperOpenUsd,/.test(cycleSrc) && /open_count: liveOpenUsd,/.test(cycleSrc),
+  "each desk's open count is the length of the rows it lists",
 );
 assert(
-  /open_count: livePositions\.filter[\s\S]{0,100}quoteOf\(p\.quote_asset\) === "USD"/.test(cycleSrc),
-  "and the live desk's open count is its own",
+  /open_paper: paperOpenBtc,/.test(cycleSrc) && /open_live: liveOpenBtc,/.test(cycleSrc),
+  "and each Bitcoin book counts its own rows",
+);
+assert(
+  /positions: paperRows,/.test(cycleSrc) && /positions: liveRows,/.test(cycleSrc),
+  "the paper desk is never handed the live book's positions",
 );
 // the cash anchor already nets each book separately, which is what makes the
 // stored cash the right figure while the display was wrong
