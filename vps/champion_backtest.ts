@@ -31,9 +31,15 @@ const arg = (name: string, fb: string) => {
   const i = Deno.args.indexOf(name);
   return i >= 0 && Deno.args[i + 1] ? Deno.args[i + 1] : fb;
 };
-// daily bars kept per symbol: 1100 is three years, which is what the desk's own
-// rules were tuned on. A longer window is --days.
-const DAYS = Math.max(300, Math.min(3000, Number(arg("--days", "1100")) || 1100));
+// The timeframe the champion is replayed on. Its gates were measured on 1h
+// candles, which is also what the desk trades; daily is here because a daily
+// bar is the same setup read once a day, and it is worth seeing how little of
+// it survives that. 8000 1h bars is about eleven months.
+const TF = arg("--tf", "1h");
+const BARS = Math.max(200, Math.min(20000, Number(arg("--bars", TF === "1d" ? "1100" : "8000")) || 8000));
+// Signals are read every STEP bars: a 6-bar step on 1h data is one look every
+// six hours, which is what the earlier scored replay used to stay tractable.
+const STEP = Math.max(1, Math.min(24, Number(arg("--step", TF === "1d" ? "1" : "6")) || 1));
 const LOCK = Deno.args.includes("--lock");
 const COST = 0.0068;          // 68 bps round trip, the cost model every study uses
 const START = 10_000;         // the portfolio the owner asked for
@@ -42,8 +48,11 @@ const MAX_OPEN = 8;           // slots, the desk's default
 const MAX_POSITION_PCT = 10;  // no one position over this share of equity
 const MAX_LOSS_PCT = 20;      // the per-trade loss cap
 const HORIZON = 15;           // bars of the trade's own timeframe
-const BAR_MS = barMsFor("1d");
-const TF = "1d";
+const BAR_MS = barMsFor(TF);
+// the bar count that makes one day on this timeframe — the row's own 24h change
+const BARS_PER_DAY = TF === "1d" ? 1 : TF === "4h" ? 6 : 1;
+// the champion gate reads bitcoin's 24h move, which is TAPE_BARS bars here
+const TAPE_BARS = TF === "1d" ? 1 : TF === "4h" ? 6 : 24;
 
 type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
 type Pos = {
@@ -75,7 +84,8 @@ type Trade = {
 async function fetchKlines(symbol: string): Promise<Bar[]> {
   const out: Bar[] = [];
   let endTime: number | null = null;
-  for (let page = 0; page < 8; page += 1) {
+  // page back until the window asked for is covered (1000 bars a request)
+  for (let page = 0; page < 25 && out.length < BARS; page += 1) {
     const url =
       `https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${TF}&limit=1000` +
       (endTime ? `&endTime=${endTime}` : "");
@@ -87,12 +97,12 @@ async function fetchKlines(symbol: string): Promise<Bar[]> {
     if (rows.length < 1000) break;
     endTime = Number(rows[0][0]) - 1;
   }
-  // ascending, one bar per day, newest DAYS kept
+  // ascending, one bar per timestamp, the newest BARS kept
   const seen = new Set<number>();
   const bars = out
     .filter((b) => (seen.has(b.t) ? false : (seen.add(b.t), true)))
     .sort((a, b) => a.t - b.t);
-  return bars.slice(-DAYS);
+  return bars.slice(-BARS);
 }
 
 async function loadBars(symbol: string): Promise<Bar[]> {
@@ -100,7 +110,7 @@ async function loadBars(symbol: string): Promise<Bar[]> {
   try {
     const cached = JSON.parse(Deno.readTextFileSync(file)) as Bar[];
     // a cached file is reused when it is long enough for this run
-    if (cached.length >= Math.min(DAYS, 300)) return cached.slice(-DAYS);
+    if (cached.length >= Math.min(BARS, 200)) return cached.slice(-BARS);
   } catch {
     // no cache yet: fetch it below
   }
@@ -237,11 +247,13 @@ function simulate(barsBySymbol: Map<string, Bar[]>, run: Run) {
     peakEquity = Math.max(peakEquity, equity);
     maxDd = Math.max(maxDd, peakEquity > 0 ? ((peakEquity - equity) / peakEquity) * 100 : 0);
 
-    // ---- signals on today's close, filled at tomorrow's open
+    // ---- signals on this bar's close, filled at the next bar's open. The gates
+    // are read once every STEP bars, and only while there is a slot to fill.
     if (open.length + pending.length >= MAX_OPEN) continue;
+    if (d % STEP !== 0) continue;
     const bi = indexOf.get("BTCUSDT")?.get(t);
-    if (bi != null && bi > 0) {
-      const prev = btc[bi - 1]?.c || 0;
+    if (bi != null && bi >= TAPE_BARS) {
+      const prev = btc[bi - TAPE_BARS]?.c || 0;
       if (prev > 0) btcChange = ((btc[bi].c - prev) / prev) * 100;
     }
     rules.btc_change24h = btcChange;
@@ -260,7 +272,7 @@ function simulate(barsBySymbol: Map<string, Bar[]>, run: Run) {
         change24h: 0,
         change7d: 0,
       };
-      const row = analyzeCoin(coin, candles, { minBars: 80, confluenceV2: true, barsPerDay: 1 });
+      const row = analyzeCoin(coin, candles, { minBars: 80, confluenceV2: true, barsPerDay: BARS_PER_DAY });
       if (!row) continue;
       if (gateReason(row, "paper", rules)) continue;
       const side = row.side === "short" ? "short" : "long";
@@ -318,9 +330,9 @@ function simulate(barsBySymbol: Map<string, Bar[]>, run: Run) {
 
 // ---------------------------------------------------------------- run
 
-console.log(`CHAMPION BACKTEST — daily klines, $${START.toLocaleString("en-US")} portfolio`);
+console.log(`CHAMPION BACKTEST — ${TF} klines, $${START.toLocaleString("en-US")} portfolio`);
 console.log(`risk ${RISK_PCT}%/trade · ${MAX_OPEN} slots · ${MAX_POSITION_PCT}% position cap · ${COST * 100} bps round trip · ${HORIZON}-bar horizon`);
-console.log(`profit lock: ${LOCK ? "ON (arm 2%, keep 80%)" : "off"} · next-open fill · exits on the daily close\n`);
+console.log(`signals every ${STEP} bar(s) · profit lock: ${LOCK ? "ON (arm 2%, keep 80%)" : "off"} · next-open fill · exits on the close\n`);
 
 const barsBySymbol = new Map<string, Bar[]>();
 for (const sym of SYMBOLS) {
