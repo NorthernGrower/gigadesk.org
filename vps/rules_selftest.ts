@@ -543,4 +543,30 @@ for (const [name, file] of [["live", "LiveRules.jsx"], ["paper", "PaperRules.jsx
   assert(/lock_arm_pct: Math\.max\(1\.5,/.test(panel), `and clamps an arm under the fees on the ${name} panel`);
 }
 
+// a desk's open-positions figure and the rows beneath it are one set. The cycle
+// counts each book off the rows it lists — the ones it just opened included —
+// and the paper desk never lists the live book's positions, so a list can no
+// longer run long under a number that sat short of it.
+const runBotSource = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts", import.meta.url));
+assert(/positions: paperRows,/.test(runBotSource), "the paper desk lists its own rows, never the live book's");
+assert(/positions: liveRows,/.test(runBotSource), "and the live desk lists its own");
+assert(
+  /open_count: paperOpenUsd,/.test(runBotSource) && /open_count: liveOpenUsd,/.test(runBotSource),
+  "both dollar books count the rows they list",
+);
+assert(
+  /open_paper: paperOpenBtc,/.test(runBotSource) && /open_live: liveOpenBtc,/.test(runBotSource),
+  "as do both Bitcoin books",
+);
+assert(
+  /const paperRows = \[/.test(runBotSource) && /openedRows\.filter/.test(runBotSource),
+  "and a position opened in this cycle is in the number it just appeared under",
+);
+const botPage = Deno.readTextFileSync(new URL("../src/pages/Bot.jsx", import.meta.url));
+const deskPage = Deno.readTextFileSync(new URL("../src/pages/Dashboard.jsx", import.meta.url));
+assert(
+  /\(p\.mode \|\| 'paper'\) === 'paper'/.test(botPage) && /\(p\.mode \|\| 'paper'\) === 'paper'/.test(deskPage),
+  "both pages show the paper desk its paper rows only",
+);
+
 console.log(`\nrules selftest passed: ${checks} checks`);

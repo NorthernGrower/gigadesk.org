@@ -314,9 +314,13 @@ export default function Dashboard() {
   // the Bitcoin book's free cash, in the currency it trades and in dollars
   const btcCashBtc = btcRate > 0 ? (Number(btcBook.cash) || 0) / btcRate : null;
   // one book on the page at a time: the dollar book or the Bitcoin book, never
-  // a mixture. A position belongs to the book its own quote names.
-  const bookPositions = (bot?.positions || []).filter((p) =>
-    btcMode ? p.quote_asset === 'BTC' : (p.quote_asset || 'USD') !== 'BTC',
+  // a mixture, and this desk's own positions only — a live row belongs to the
+  // live desk, and listing it here made the list longer than the count beside
+  // it. A position belongs to the book its own quote names.
+  const bookPositions = (bot?.positions || []).filter(
+    (p) =>
+      (p.mode || 'paper') === 'paper' &&
+      (btcMode ? p.quote_asset === 'BTC' : (p.quote_asset || 'USD') !== 'BTC'),
   );
   const dailyTargetPct = Number(config?.daily_target_pct) || 2;
   // the Bitcoin book has its own daily target, so its goal is measured by its own rule

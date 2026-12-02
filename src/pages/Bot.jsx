@@ -229,7 +229,7 @@ export default function Bot() {
                   : null,
                 exposure: isBtc
                   ? (bot?.positions || [])
-                      .filter((p) => p.quote_asset === 'BTC')
+                      .filter((p) => (p.mode || 'paper') === 'paper' && p.quote_asset === 'BTC')
                       .reduce((a, p) => a + (Number(p.size_usd) || 0), 0)
                   : bot?.exposure,
                 unrealized: isBtc ? bot?.btc_markets?.book?.unrealized : bot?.unrealized,
@@ -282,11 +282,10 @@ export default function Bot() {
           <ProposedTrades trades={proposed} onAction={handleProposal} busyId={busyId} />
           <PositionsPanel
             title={isBtc ? 'Bitcoin book positions' : desk === 'paper' ? 'Paper positions' : 'Live positions'}
-            positions={isBtc
-              ? (desk === 'paper' ? bot?.positions || [] : bot?.live?.positions || [])
-                  .filter((p) => p.quote_asset === 'BTC')
-              : (desk === 'paper' ? bot?.positions || [] : bot?.live?.positions || [])
-                  .filter((p) => p.quote_asset !== 'BTC')}
+            positions={(desk === 'paper'
+              ? (bot?.positions || []).filter((p) => (p.mode || 'paper') === 'paper')
+              : bot?.live?.positions || []
+            ).filter((p) => (isBtc ? p.quote_asset === 'BTC' : p.quote_asset !== 'BTC'))}
             onClose={closePosition}
             onCloseAll={closeAll}
             closingId={closingId}

@@ -3448,11 +3448,20 @@ export default async function (req) {
     // deployed figure is read from the trades, so a light pass that priced
     // nothing still reports what the book holds; the open P&L can only come from
     // the rows that were priced. The Bitcoin book reports its own below.
-    const exposure = stillOpen
-      .filter((t) => (t.mode || "paper") === "paper" && quoteOf(t.quote_asset) === "USD")
-      .reduce((a, t) => a + (Number(t.size_usd) || 0), 0);
+    //
+    // Both figures are the PAPER book's: a live position is the other desk's
+    // money, and counting one here put the live book's P&L in the paper book's
+    // equity. A position opened in this cycle is already deployed, so it counts
+    // too — otherwise the desk reported the previous cycle's total.
+    const openedOf = (desk, quote) =>
+      opened.filter((o) => o.mode === desk && quoteOf(o.quote) === quote);
+    const exposure =
+      stillOpen
+        .filter((t) => (t.mode || "paper") === "paper" && quoteOf(t.quote_asset) === "USD")
+        .reduce((a, t) => a + (Number(t.size_usd) || 0), 0) +
+      openedOf("paper", "USD").reduce((a, o) => a + (Number(o.size_usd) || 0), 0);
     const unrealized = positions
-      .filter((p) => quoteOf(p.quote_asset) === "USD")
+      .filter((p) => (p.mode || "paper") === "paper" && quoteOf(p.quote_asset) === "USD")
       .reduce((a, p) => a + (Number(p.pnl_usd) || 0), 0);
     // the Bitcoin the account holds, read from the freshest balance list this
     // cycle has: the account read just above when it succeeded, else the list
@@ -3496,7 +3505,7 @@ export default async function (req) {
       ? btcStart + (btcRealizedTotal - Math.max(btcRealizedTotal, 0)) - btcDeployedTotal
       : btcStart + btcRealizedTotal - btcDeployedTotal;
     const btcUnrealized = positions
-      .filter((p) => quoteOf(p.quote_asset) === "BTC")
+      .filter((p) => (p.mode || "paper") === "paper" && quoteOf(p.quote_asset) === "BTC")
       .reduce((a, p) => a + (Number(p.pnl_usd) || 0), 0);
     const btcEquity = btcStart + btcRealizedTotal + btcUnrealized;
 
@@ -3679,12 +3688,49 @@ export default async function (req) {
       .slice()
       .sort((a, b) => (Number(b.pnl_usd) || 0) - (Number(a.pnl_usd) || 0));
 
+    // ---- the desk's rows and its numbers, as one set. The manage pass above ran
+    // before this cycle's entries, so without the positions just opened the desk
+    // showed the previous cycle's count under today's rows; and the paper desk
+    // listed every open position, the live book's included, while it counted
+    // only its own — so the list ran long and the number sat short of it. Each
+    // book now lists exactly the positions it holds and reports the length of
+    // that same list.
+    const openedRows = opened.map((o) => ({
+      id: o.id,
+      symbol: o.symbol,
+      name: null,
+      image: null,
+      side: o.side === "short" ? "short" : "long",
+      mode: o.mode === "real" ? "real" : "paper",
+      quote_asset: quoteOf(o.quote),
+      entry_price: round(o.entry, 8),
+      current_price: round(o.entry, 8),
+      stop_price: null,
+      target_price: null,
+      size_usd: round(o.size_usd),
+      pnl_usd: 0,
+      pnl_pct: 0,
+      progress_pct: 0,
+      // opened on this very cycle: marked to market from the next pass
+      opened_this_cycle: true,
+    }));
+    const paperRows = [
+      ...positions.filter((p) => (p.mode || "paper") === "paper"),
+      ...openedRows.filter((r) => r.mode === "paper"),
+    ];
+    const liveRows = [...livePositions, ...openedRows.filter((r) => r.mode === "real")];
+    const rowsOpenIn = (rows, quote) => rows.filter((r) => quoteOf(r.quote_asset) === quote).length;
+    const paperOpenUsd = rowsOpenIn(paperRows, "USD");
+    const paperOpenBtc = rowsOpenIn(paperRows, "BTC");
+    const liveOpenUsd = rowsOpenIn(liveRows, "USD");
+    const liveOpenBtc = rowsOpenIn(liveRows, "BTC");
+
     return Response.json({
       mode: config.mode,
       closed,
       opened,
       proposed,
-      positions,
+      positions: paperRows,
       // the desk's top picks display the target the bot actually trades:
       // 6R from entry with the combo stack on, not the scan's raw level. The
       // list carries the best long and the best short of the board, so the
@@ -3760,12 +3806,16 @@ export default async function (req) {
           unrealized: round(btcUnrealized),
           // the paper book's deployed size comes from the trades themselves, not
           // from the priced position rows: a light pass with no board still has
-          // its positions open, and the desk must not show 0 deployed for them
-          exposure: round(stillOpen
-            .filter((t) => (t.mode || "paper") === "paper" && quoteOf(t.quote_asset) === "BTC")
-            .reduce((a, t) => a + (Number(t.size_usd) || 0), 0)),
-          open_paper: paperBtcOpen,
-          open_live: liveBtcOpen,
+          // its positions open, and the desk must not show 0 deployed for them.
+          // Its own paper positions only, the ones just opened included
+          exposure: round(
+            stillOpen
+              .filter((t) => (t.mode || "paper") === "paper" && quoteOf(t.quote_asset) === "BTC")
+              .reduce((a, t) => a + (Number(t.size_usd) || 0), 0) +
+              openedOf("paper", "BTC").reduce((a, o) => a + (Number(o.size_usd) || 0), 0),
+          ),
+          open_paper: paperOpenBtc,
+          open_live: liveOpenBtc,
           live_exposure: round(liveBtcExposure),
           live_unrealized: round(liveBtcUnrealized),
           live_realized_today: round(liveBtcRealizedToday),
@@ -3845,8 +3895,9 @@ export default async function (req) {
         balance_as_of: balanceAsOf,
         balance_stale: balanceStale,
         balance_error: balanceError,
-        // the live dollar book's own open positions, never the Bitcoin book's
-        open_count: livePositions.filter((p) => quoteOf(p.quote_asset) === "USD").length,
+        // the live dollar book's own open positions, never the Bitcoin book's,
+        // and read off the rows above so the number matches what is listed
+        open_count: liveOpenUsd,
         cap_usd: liveBudgetCap,
         budget_left: liveBudgetCap > 0 ? round(Math.max(0, liveBudgetCap - liveExposure)) : null,
         exposure: round(liveExposure),
@@ -3856,7 +3907,7 @@ export default async function (req) {
         goal_hit: liveGoal != null ? liveRealized >= liveGoal : false,
         day_best: liveDayTrades[0] || null,
         day_worst: liveDayTrades.length > 1 ? liveDayTrades[liveDayTrades.length - 1] : null,
-        positions: livePositions,
+        positions: liveRows,
       },
       sentiment: {
         checked: sentimentReads.size,
@@ -3867,8 +3918,9 @@ export default async function (req) {
         ? { imported: walletSync.imported.length, closed: walletSync.closed.length, adjusted: walletSync.adjusted.length, reason: walletSync.reason }
         : null,
       // the paper dollar book's own open positions: a Bitcoin-book position
-      // takes a slot on its own desk, never one here
-      open_count: stillOpen.filter((t) => (t.mode || "paper") === "paper" && quoteOf(t.quote_asset) === "USD").length,
+      // takes a slot on its own desk, never one here. Counted off the rows the
+      // desk lists, so the figure and the list can never disagree
+      open_count: paperOpenUsd,
       config,
       updated_at: new Date().toISOString(),
     });
