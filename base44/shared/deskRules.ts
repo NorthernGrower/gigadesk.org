@@ -63,11 +63,15 @@ export const LIVE_DEFAULTS = {
   // charts count as one bet at this correlation. 0 turns the cap off
   correlation_cap_pct: 40,
   correlation_threshold: 0.7,
+  // the profit lock: off unless switched on, and when armed it overrides every
+  // other exit, the horizon included
+  profit_lock: false,
+  lock_arm_pct: 6,
+  lock_keep_pct: 100,
   // the live profit lock: armed at +2%, keeping half of the best profit. It
   // runs on the five-minute desk guard, so it holds with the app closed, and
   // it only ever raises a stop
-  profit_lock: true,
-  lock_arm_pct: 2,
+  lock_arm_r: 1.5,
   giveback_pct: 50,
   // the harmonic pattern tool, a strategy of its own: a pattern at its reversal
   // zone is an entry. Its 2R target, 1.5 ATR stop and confirmation are baked in.

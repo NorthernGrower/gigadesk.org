@@ -235,7 +235,7 @@ export function entryFields(form, setNum, setV) {
 // the same entries and each made less money, because the profit is the few runs
 // that go far and an early exit turns them into ordinary ones — so the choice
 // is gone rather than left for the user to guess at.
-export function exitFields(form, setNum) {
+export function exitFields(form, setNum, setV) {
   return (
     <>
       <p className="rounded-xl border border-border/60 bg-secondary/20 p-3 text-[11px] leading-snug text-muted-foreground">
@@ -250,6 +250,25 @@ export function exitFields(form, setNum) {
       >
         <Input className="num" inputMode="decimal" value={form.max_trade_loss_pct} onChange={setNum('max_trade_loss_pct')} />
       </Field>
+      <Toggle
+        label="Profit lock"
+        hint="Off by default. When on, a trade that runs is chased up: once it is up by the arm below, the stop moves up to keep that share of the best gain, and it overrides every other exit — the 15-bar horizon included. Measured on pretend trades over eleven Kraken daily pairs: armed at 6% and keeping all of the peak, +3.04% a trade at 0.70% a day against +2.71% at 0.31% with it off."
+        checked={form.profit_lock === true}
+        onChange={setV('profit_lock')}
+      />
+      {form.profit_lock === true ? (
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Arm at gain %" hint="How far in profit the trade must be before the lock takes over its stop.">
+            <Input className="num" inputMode="decimal" value={form.lock_arm_pct} onChange={setNum('lock_arm_pct')} />
+          </Field>
+          <Field
+            label="Keep % of the peak"
+            hint="How much of the best gain the stop keeps. 100 puts the stop at the peak — any pullback books it; 50 keeps half, so a run can breathe."
+          >
+            <Input className="num" inputMode="decimal" value={form.lock_keep_pct} onChange={setNum('lock_keep_pct')} />
+          </Field>
+        </div>
+      ) : null}
     </>
   );
 }

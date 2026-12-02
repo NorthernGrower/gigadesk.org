@@ -340,6 +340,10 @@ export function singleExit(input: {
   nowMs?: number;
   peak?: any;
   maxLossPct?: any;
+  /** the profit lock, which overrides the cut and the horizon when it arms */
+  lockOn?: boolean;
+  lockArmPct?: any;
+  lockKeepPct?: any;
   horizonBars?: any;
   barMs?: any;
 }) {
@@ -355,33 +359,55 @@ export function singleExit(input: {
   const barsHeld = openedMs ? Math.floor((nowMs - openedMs) / barMs) : 0;
   const gainPct = e > 0 && px > 0 ? ((up ? px - e : e - px) / e) * 100 : 0;
   const cap = Number(input && input.maxLossPct) || 0;
+  // set when the profit lock has armed: the horizon never cuts a locked run
+  let locked = false;
   if (s > 0 && px > 0 && (up ? px <= s : px >= s)) {
     return { exit: true, reason: "stop", price: s, bars_held: barsHeld };
   }
   if (cap > 0 && gainPct <= -cap) {
     return { exit: true, reason: "max_loss", price: px, bars_held: barsHeld };
   }
-  // booking a run: once the trade has been up ARM_R times its risk, a fall of
-  // GIVE_R from the best price closes it. This is what keeps a run that gives
-  // everything back from doing it — with no cut at all, every trade ends at its
-  // stop (measured: 0% wins, -14.5% a trade). Armed at +2R and keeping 1R, the
-  // same letters read +3.10% a trade and 159% over the window. It lets the run
-  // go as far as it can and books most of it, never a fraction of the risk.
+  // booking a run: two ways, and the desk's switch picks between them.
+  //
+  // The profit lock is the one the owner asked for: once the trade is up by its
+  // arm in percent, the stop moves up to keep a share of the best gain — "lock
+  // 6% rather than hold 30 bars and keep 3". It overrides the cut below and the
+  // horizon: a locked trade is chased, not timed out. Measured on pretend trades
+  // over eleven Kraken daily pairs (vps/profitlock_study.ts), arm 6% keeping all
+  // of the peak returned +3.04% a trade at 0.70% a day against +2.71% at 0.31%
+  // for the rule without a lock, and arm 3% keeping all of it +3.90% at 1.24%.
+  //
+  // With the lock off, the desk's own cut stands: armed at +2R, booking a 1R
+  // pullback (see below).
   const peakPx = Number(input && input.peak) || 0;
   const unit = e > 0 && s > 0 ? Math.abs(e - s) : 0;
   if (unit > 0 && peakPx > 0) {
     const peakR = (up ? peakPx - e : e - peakPx) / unit;
-    if (peakR >= EXIT_ARM_R) {
+    const peakPct = e > 0 ? (up ? ((peakPx - e) / e) * 100 : ((e - peakPx) / e) * 100) : 0;
+    const lockOn = !!(input && input.lockOn);
+    if (lockOn) {
+      const armPct = Math.max(0, Number(input && input.lockArmPct) || 0);
+      if (armPct > 0 && peakPct >= armPct) {
+        locked = true;
+        const keepPct = Math.min(100, Math.max(0, Number(input && input.lockKeepPct) ?? 100));
+        const locked_gain = peakPct * (keepPct / 100);
+        const level = up ? e * (1 + locked_gain / 100) : e * (1 - locked_gain / 100);
+        // only ever raises the stop, and never below the level it locked
+        const raised = up ? Math.max(px, level) : Math.min(px, level);
+        if (up ? px <= raised : px >= raised) {
+          return { exit: true, reason: "trailing", price: raised, bars_held: barsHeld, locked: true };
+        }
+      }
+    } else if (peakR >= EXIT_ARM_R) {
       const booked = up ? peakPx - EXIT_GIVE_R * unit : peakPx + EXIT_GIVE_R * unit;
       if (up ? px <= booked : px >= booked) {
-        // "trailing" is the record's own name for a stop raised behind a run
         return { exit: true, reason: "trailing", price: booked, bars_held: barsHeld };
       }
     }
   }
-  // a trade that has gone nowhere frees its slot after the horizon; one that
-  // has armed is let alone by the clock, so a winner runs as hard as it can
-  if (openedMs && barsHeld >= horizon) {
+  // a trade that has gone nowhere frees its slot after the horizon; a locked
+  // run is the exception — the lock owns that exit, so the clock never cuts it
+  if (openedMs && barsHeld >= horizon && !locked) {
     return { exit: true, reason: "time", price: px, bars_held: barsHeld };
   }
   return { exit: false, reason: null, price: px, bars_held: barsHeld };

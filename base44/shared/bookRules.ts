@@ -41,6 +41,12 @@ export const BOOK_RULE_KEYS = [
   "v3_algo",
   "v3_exit",
   "v3_profile",
+  // the profit lock: the owner's own switch, off by default. Armed once the
+  // trade is up lock_arm_pct, the stop keeps lock_keep_pct of the best gain —
+  // and it overrides every other exit, V3's horizon included
+  "profit_lock",
+  "lock_arm_pct",
+  "lock_keep_pct",
   // V3 only: a harmonic pattern at the price moves the setup's score by 5
   "harmonics",
   // the harmonic pattern tool, a strategy of its own: a pattern at its reversal
@@ -90,6 +96,10 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   correlation_cap_pct: 40,
   correlation_threshold: 0.7,
   pyramid: false,
+  // the profit lock is off unless the owner turns it on
+  profit_lock: false,
+  lock_arm_pct: 6,
+  lock_keep_pct: 100,
   // the add trigger is baked in at 1.5%; no per-book value any more
   v3_algo: false,
   v3_exit: false,

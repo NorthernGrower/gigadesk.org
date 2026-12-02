@@ -384,8 +384,12 @@ const DESK_LEVEL = new Set(["analyst_on", "btc_markets", "starting_balance", "ma
 for (const book of ["USD", "BTC"]) {
   assert(bookRuleKeys("paper", book).includes("max_trade_loss_pct"), `the paper ${book} book saves the loss cap`);
   assert(
-    !bookRuleKeys("paper", book).some((k) => ["profit_lock", "lock_arm_pct", "giveback_pct", "trailing_stop", "sentiment_watch"].includes(k)),
+    !bookRuleKeys("paper", book).some((k) => ["trailing_stop", "sentiment_watch", "giveback_pct"].includes(k)),
     `and no early exit the panel stopped offering`,
+  );
+  assert(
+    bookRuleKeys("paper", book).includes("profit_lock") && bookRuleKeys("paper", book).includes("lock_keep_pct"),
+    `while the owner's own profit lock is a saved setting on the paper ${book} book`,
   );
   assert(
     bookRuleKeys("paper", book).every((k) => DESK_LEVEL.has(k) || BOOK_RULE_KEYS.includes(k)),

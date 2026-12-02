@@ -2,7 +2,7 @@
 //   deno run vps/risk_selftest.ts
 // Pure functions, synthetic inputs, non-zero exit on the first failed assertion.
 
-import { capPositionSize, drawdownPct, losingStreak, profitLock, riskState, safetyExit, trailingStop, riskUnitPct, pctFromR } from "../base44/shared/risk.ts";
+import { capPositionSize, drawdownPct, losingStreak, profitLock, riskState, safetyExit, trailingStop, riskUnitPct, pctFromR, singleExit } from "../base44/shared/risk.ts";
 import { v3ExitDue } from "../base44/shared/v3algo.ts";
 
 function assert(ok: boolean, label: string) {
@@ -211,5 +211,33 @@ assert(!runBot.includes("trailingStop("), "and no trailing stop");
 assert(!/await scaleOut\(/.test(runBot), "and no scale-out");
 assert(guard.includes("singleExit("), "the five-minute guard runs the same rule");
 assert(!guard.includes("profitLock("), "and no lock of its own");
+
+// ---- the profit lock the owner asked for: off unless switched on, and when it
+// arms it overrides the horizon, because a locked run is chased, not timed out
+const lockBase = {
+  side: "long",
+  entry: 100,
+  stop: 95,
+  openedAt: new Date(Date.now() - 40 * 86400000).toISOString(),
+  barMs: 86400000,
+  horizonBars: 15,
+};
+assert(singleExit({ ...lockBase, price: 100, peak: 100 }).reason === "time", "with the lock off the horizon ends a stale trade");
+const armed = singleExit({ ...lockBase, price: 105, peak: 110, lockOn: true, lockArmPct: 6, lockKeepPct: 100 });
+assert(armed.exit === true && armed.reason === "trailing", "a 10% peak armed at 6% books a pullback from the peak");
+assert(Math.abs(armed.price - 110) < 0.01, "keeping all of the peak puts the stop at the peak");
+const halfPeak = singleExit({ ...lockBase, price: 106, peak: 110, lockOn: true, lockArmPct: 6, lockKeepPct: 50 });
+assert(halfPeak.exit === false, "keeping half lets a pullback to +6% stand");
+const halfBooked = singleExit({ ...lockBase, price: 104, peak: 110, lockOn: true, lockArmPct: 6, lockKeepPct: 50 });
+assert(halfBooked.exit === true && Math.abs(halfBooked.price - 105) < 0.01, "and books at half the peak gain");
+const underArm = singleExit({ ...lockBase, price: 104, peak: 104, lockOn: true, lockArmPct: 6, lockKeepPct: 100 });
+assert(underArm.exit === true && underArm.reason === "time", "a trade that never reached the arm still ends at the horizon");
+const running = singleExit({ ...lockBase, price: 108, peak: 109, lockOn: true, lockArmPct: 6, lockKeepPct: 50 });
+assert(running.exit === false && running.bars_held > 15, "a locked run is never cut by the clock");
+assert(
+  singleExit({ ...lockBase, price: 94, peak: 110, lockOn: true, lockArmPct: 6, lockKeepPct: 100 }).reason === "stop",
+  "the stop still wins, lock or no lock",
+);
+assert(!/profitLock\(/.test(runBot) && /lockArmPct: Number\(deskCfg\.lock_arm_pct/.test(runBot), "the cycle passes the lock's own settings to the one rule");
 
 console.log("risk selftest passed");

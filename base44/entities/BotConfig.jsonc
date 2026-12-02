@@ -165,13 +165,18 @@
     },
     "profit_lock": {
       "type": "boolean",
-      "default": true,
-      "description": "The live desk's profit lock: once a position is up by the arm threshold, its stop is raised to keep the share below of the best price it reached, so a run books most of itself instead of riding back down to the entry stop. Runs every five minutes on the desk guard, so it holds while the app is closed, and it can only ever raise a stop, never lower one — a breached stop still fills at its own level. The exit study measured the trade-off honestly: protecting the peak lifts the win rate and lowers the money per trade, so the default keeps half the peak and arms only at +2%. Off = the stop only ever moves by break-even and trailing in the app's cycle"
+      "default": false,
+      "description": "The owner's profit lock, OFF unless switched on. When on, a trade that runs is chased up: once it is up by lock_arm_pct, its stop moves up to keep lock_keep_pct of the best gain. It overrides every other exit, the 15-bar horizon included, and the five-minute desk guard runs the same rule so it holds while the app is closed. The stop and the per-trade loss cap still apply. Measured on pretend trades over eleven Kraken daily pairs: arm 6% keeping all of the peak, +3.04% a trade at 0.70% a day against +2.71% at 0.31% with it off; arm 3% keeping all of it, +3.90% at 1.24% a day"
     },
     "lock_arm_pct": {
       "type": "number",
-      "default": 2,
-      "description": "How far in profit a live position must be before the profit lock raises its stop, as a percent of the entry. Used only when the trade carries no readable R (an imported or older row) — otherwise lock_arm_r decides, because a percent of price is a different rule on every pair"
+      "default": 6,
+      "description": "How far in profit a trade must be before the profit lock takes over its stop, as a percent of the entry — the 6% in 'lock 6% rather than hold for 3'"
+    },
+    "lock_keep_pct": {
+      "type": "number",
+      "default": 100,
+      "description": "How much of the best gain the lock keeps, as a percent of the peak gain. 100 puts the stop at the peak: any pullback books the run. 50 keeps half, so a run can breathe. 0 leaves the stop where it was"
     },
     "lock_arm_r": {
       "type": "number",
@@ -344,6 +349,10 @@
     "live_trading_start_usd": {
       "type": "number",
       "description": "The live dollar book's own trading balance — its cash plus what its open positions were worth — the first time the desk read it. Written once and never moved, so the desk can say what it started with, not only what it is"
+    },
+    "desk_notes": {
+      "type": "string",
+      "description": "The owner's notes for the agent, saved with the rules: what a setting was meant to do, and what to ask about it. Free text, read on the rules panel."
     },
     "last_run_at": {
       "type": "string",

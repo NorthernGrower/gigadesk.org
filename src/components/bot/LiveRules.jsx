@@ -3,6 +3,7 @@ import { Loader2, RotateCcw, Save } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { roundTo } from '@/lib/market';
@@ -44,9 +45,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       trailing_stop: lr.trailing_stop ?? true,
       trailing_trigger_pct: lr.trailing_trigger_pct ?? 3,
       trailing_distance_pct: lr.trailing_distance_pct ?? 1.5,
-      profit_lock: lr.profit_lock ?? true,
-      lock_arm_pct: lr.lock_arm_pct ?? 2,
-      giveback_pct: lr.giveback_pct ?? 50,
+      profit_lock: lr.profit_lock === true,
+      lock_arm_pct: lr.lock_arm_pct ?? 6,
+      lock_keep_pct: lr.lock_keep_pct ?? 100,
       trading_style: lr.trading_style ?? 'mild',
       timeframe: lr.timeframe ?? '1h',
       market_cap_scope: lr.market_cap_scope ?? 'all',
@@ -68,6 +69,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       v3_exit: lr.v3_exit === true,
       harmonics: lr.harmonics === true,
       dominance: lr.dominance ?? true,
+      // the owner's own notes, saved with the rules so a setting's intent and
+      // the questions about it live beside the settings
+      desk_notes: c?.desk_notes || '',
     };
   };
   const [live, setLive] = useState(() => fromConfig(config));
@@ -116,9 +120,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
         trailing_stop: live.trailing_stop,
         trailing_trigger_pct: roundTo(live.trailing_trigger_pct, 2),
         trailing_distance_pct: roundTo(live.trailing_distance_pct, 2),
-        profit_lock: live.profit_lock !== false,
-        lock_arm_pct: roundTo(Number(live.lock_arm_pct) || 2, 2),
-        giveback_pct: Math.max(0, Math.min(90, roundTo(Number(live.giveback_pct), 0))),
+        profit_lock: live.profit_lock === true,
+        lock_arm_pct: Math.max(1, Math.min(100, roundTo(Number(live.lock_arm_pct) || 6, 1))),
+        lock_keep_pct: Math.max(0, Math.min(100, roundTo(Number(live.lock_keep_pct), 0))),
         trading_style: live.trading_style,
         timeframe: live.timeframe,
         market_cap_scope: live.market_cap_scope,
@@ -163,6 +167,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       await base44.entities.BotConfig.update(config.id, {
         real_orders_enabled: live.real_orders_enabled,
         live_rules: saved,
+        // notes are the desk's, not a book's: one box the owner and the agent
+        // both read
+        desk_notes: String(live.desk_notes || '').slice(0, 2000),
       });
       toast({ title: `${isBtc ? 'Bitcoin' : 'Dollar'} live rules saved`, description: 'The other book’s rules are untouched.' });
       if (onSaved) onSaved();
@@ -314,6 +321,25 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       {exitFields(live, setLiveNum, setLiveV)}
 
       <WarningsBox warnings={deskRuleWarnings(live)} />
+
+      {/* a comments box that saves with the rules: what the agent chose, and
+          the questions it could not answer from the data. Editable — anything
+          written here is read back on the next save. */}
+      <div className="space-y-1.5">
+        <Label htmlFor="desk-notes" className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
+          Notes and questions
+        </Label>
+        <Textarea
+          id="desk-notes"
+          className="min-h-[76px] text-[12px]"
+          value={live.desk_notes || ''}
+          onChange={(e) => setLive((prev) => ({ ...prev, desk_notes: e.target.value }))}
+          placeholder={
+            'Selections this build made: profit lock OFF by default; arm 6%; keep 100% of the peak; exit horizon 15 bars of the desk timeframe; max loss per trade 20%; one exit rule for every strategy.\n' +
+            'Questions: 1) should the lock arm in R from the entry stop instead of a percent? 2) should it apply to the Bitcoin book too, or only the dollar book? 3) on a 1h desk a 6% arm is large — do you want a lower arm there than on daily? Type the answers here and they save with the rules.'
+          }
+        />
+      </div>
 
       <Button className="w-full" onClick={saveLive} disabled={saving === 'live'}>
         {saving === 'live' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}

@@ -6,6 +6,8 @@ const USD_KEYS = [
   'cooldown_minutes', 'allow_shorts', 'trading_style', 'timeframe', 'market_cap_scope',
   'confluence_v2', 'champion_engine', 'btc_gate', 'max_trade_loss_pct',
   'pyramid', 'v3_algo', 'v3_profile', 'harmonics', 'always_take_top',
+  // the profit lock: off unless switched on, and its two settings
+  'profit_lock', 'lock_arm_pct', 'lock_keep_pct',
   'harmonic_algo', 'always_take_count', 'analyst_on', 'dominance',
 ];
 

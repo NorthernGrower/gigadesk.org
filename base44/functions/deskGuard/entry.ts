@@ -100,17 +100,15 @@ export default async function (req) {
         quote === "BTC"
           ? {
               maxLossPct: Number(btcView.max_trade_loss_pct) || 0,
-              lockOn: btcView.profit_lock !== false,
-              lockArmPct: Number(btcView.lock_arm_pct ?? 2) || 0,
-              lockArmR: Number(btcView.lock_arm_r ?? 1.5) || 0,
-              lockGivebackPct: Number(btcView.giveback_pct ?? 50) || 0,
+              lockOn: btcView.profit_lock === true,
+              lockArmPct: Number(btcView.lock_arm_pct ?? 6) || 6,
+              lockKeepPct: Number(btcView.lock_keep_pct ?? 100),
             }
           : {
               maxLossPct: Number(liveRule(LR, "max_trade_loss_pct", 20)) || 0,
-              lockOn: liveRule(LR, "profit_lock", true) !== false,
-              lockArmPct: Number(liveRule(LR, "lock_arm_pct", 2)) || 0,
-              lockArmR: Number(liveRule(LR, "lock_arm_r", 1.5)) || 0,
-              lockGivebackPct: Number(liveRule(LR, "giveback_pct", 50)) || 0,
+              lockOn: liveRule(LR, "profit_lock", false) === true,
+              lockArmPct: Number(liveRule(LR, "lock_arm_pct", 6)) || 6,
+              lockKeepPct: Number(liveRule(LR, "lock_keep_pct", 100)),
             };
       const closed = [];
       // stops this pass raised to lock in profit, for the summary
@@ -190,6 +188,11 @@ export default async function (req) {
           barMs: barMsFor(rules.timeframe),
           horizonBars: EXIT_HORIZON_BARS,
           maxLossPct: rules.maxLossPct,
+          // the profit lock the owner switched on, running here so it holds
+          // while the app is closed
+          lockOn: rules.lockOn === true,
+          lockArmPct: rules.lockArmPct,
+          lockKeepPct: rules.lockKeepPct,
         });
         if (!decision.exit) {
           // nothing closed: persist the excursion this pass priced
