@@ -5,7 +5,7 @@ import { isBackedOff } from '../../shared/exchanges.ts';
 import { liveRule, liveRulesView } from '../../shared/deskRules.ts';
 import { btcBookView } from '../../shared/bookRules.ts';
 import { toUsd } from '../../shared/quotes.ts';
-import { safetyExit, profitLock, riskUnitPct, pctFromR } from '../../shared/risk.ts';
+import { singleExit } from '../../shared/risk.ts';
 import { sendWithIntent } from '../../shared/intents.ts';
 import { excursionOf, outcomeFields, recordLesson } from '../../shared/learn.ts';
 
@@ -174,64 +174,22 @@ export default async function (req) {
           update.mfe_price = round(ride.mfe, 8);
           update.mae_price = round(ride.mae, 8);
         }
+        // the one exit rule (risk.ts): the stop, the per-trade loss cap and the
+        // 30-day horizon — the same call the cycle makes, so the two can never
+        // disagree about whether a trade ends or where it fills. The profit lock
+        // this guard used to run is gone with the other overlays: it was priced
+        // on the same entries and made less money.
         const rules = rulesFor(quote);
-        // a V3 position is never locked: its exit is the 2xATR stop and the
-        // 30-bar horizon, and a percent-based lock caps a winner at a fraction
-        // of the risk it took (2xATR is ~9% on these names, so +2% is 0.2R).
-        // Replayed with intrabar stops on ten Kraken series, the lock turned a
-        // +2.99% per-trade result into -0.53% by closing every winner in two
-        // bars. The stop check below still runs on it in full.
-        if (rules.lockOn && t.v3_algo !== true) {
-          const lock = profitLock({
-            side,
-            entry,
-            stop,
-            peak: t.peak_price,
-            price,
-            // the arm in R, which is the same risk on every pair; the stored
-            // percentage is the fallback for a row with no readable R
-            armPct: pctFromR(
-              riskUnitPct({ entry, target: t.target_price, targetR: t.target_r }),
-              rules.lockArmR,
-              rules.lockArmPct,
-            ),
-            givebackPct: rules.lockGivebackPct,
-          });
-          if (lock) {
-            if (round(lock.peak, 8) !== round(Number(t.peak_price) || 0, 8))
-              update.peak_price = round(lock.peak, 8);
-            if (lock.raised) {
-              const moved = stop > 0 ? Math.abs(lock.stop - stop) / stop : 1;
-              stop = lock.stop;
-              trailed += 1;
-              update.stop_price = round(lock.stop, 8);
-              // a V3 position reads its own stop field, so both move together:
-              // a raised stop can never be ignored by the cycle or the guard
-              if (t.v3_algo === true) update.v3_stop = round(lock.stop, 8);
-              // only a stop that actually moved matters, so the feed is told
-              // once per raise instead of on every pass
-              if (moved > 0.001)
-                await base44.asServiceRole.entities.Alert.create({
-                  symbol: t.symbol,
-                  title: `${t.symbol} stop raised to lock in profit`,
-                  message: `${side === "long" ? "Long" : "Short"} up ${round(((side === "long" ? price - entry : entry - price) / entry) * 100, 2)}% — the stop moved to ${round(lock.stop, 8)}${
-                    quote === "BTC" ? " BTC" : ""
-                  }, keeping ${round(100 - rules.lockGivebackPct)}% of the peak. It can only ever move up, never down.`,
-                  mode: "live",
-                  kind: "bot_open",
-                  severity: "info",
-                  trade_id: t.id,
-                  created_by_id: config.created_by_id,
-                }).catch(() => {});
-            }
-          }
-        }
-        // the same rule the cycle decides from, so the two can never disagree
-        // about whether a stop was hit or where it fills
-        const decision = safetyExit({ side, entry, stop, price, maxLossPct: rules.maxLossPct });
-        if (!decision) {
-          // nothing closed: persist the raised stop and the new peak, or the
-          // next pass would forget it and the lock would never ratchet
+        const decision = singleExit({
+          side,
+          entry,
+          stop,
+          price,
+          openedAt: t.opened_at,
+          maxLossPct: rules.maxLossPct,
+        });
+        if (!decision.exit) {
+          // nothing closed: persist the excursion this pass priced
           if (Object.keys(update).length)
             await base44.asServiceRole.entities.Trade.update(t.id, update).catch(() => {});
           continue;

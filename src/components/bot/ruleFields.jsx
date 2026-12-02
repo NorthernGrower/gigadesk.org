@@ -229,73 +229,26 @@ export function entryFields(form, setNum, setV) {
 
 // Everything that decides how an open trade is managed lives together: its
 // trailing stop, the profit lock that keeps a share of a run, and the hard loss
-// cap. All three apply to both desks; the live desk also has the five-minute
-// guard running the same stop and lock while the app is closed.
-export function exitFields(form, setNum, setV) {
+// The desk has ONE exit rule: its stop, the per-trade loss cap below, and a
+// 30-day horizon. It used to offer a trailing stop, a break-even, a profit
+// lock, a scale-out and a fixed target as well. Each of those was replayed on
+// the same entries and each made less money, because the profit is the few runs
+// that go far and an early exit turns them into ordinary ones — so the choice
+// is gone rather than left for the user to guess at.
+export function exitFields(form, setNum) {
   return (
     <>
-      <Toggle
-        label="Trailing stop"
-        hint={`Locks in profit once a trade is up ${form.trailing_trigger_pct}%.`}
-        checked={form.trailing_stop}
-        onChange={setV('trailing_stop')}
-      />
-      {form.trailing_stop ? (
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Arm trailing stop at" hint="The gain a trade must reach before the trail locks in.">
-            <Select value={String(form.trailing_trigger_pct)} onValueChange={(v) => setV('trailing_trigger_pct')(Number(v))}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {Array.from(new Set([1, 1.5, 2, 3, 5, 7, 10, Number(form.trailing_trigger_pct)]))
-                  .sort((a, b) => a - b)
-                  .map((pct) => (
-                    <SelectItem key={pct} value={String(pct)}>
-                      {pct}% gain
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Trail distance %">
-            <Input className="num" inputMode="decimal" value={form.trailing_distance_pct} onChange={setNum('trailing_distance_pct')} />
-          </Field>
-        </div>
-      ) : null}
+      <p className="rounded-xl border border-border/60 bg-secondary/20 p-3 text-[11px] leading-snug text-muted-foreground">
+        One exit rule: a trade leaves at its stop, at the loss cap below, or 30 days after it opened. Nothing else —
+        every early exit tested (a target, break-even, a trailing stop, a profit lock, a scale-out) made less on the same
+        trades. It only ever closes a trade; a winning run is never cut short.
+      </p>
       <Field
         label="Max loss per trade %"
-        hint="The most one trade can lose, as a percent of what is deployed in it. A trade down this far is closed at market on the next bot cycle, even if its stop has not fired. This also overrides V3's hold. 0 turns the guard off."
+        hint="The most one trade can lose, as a percent of what is deployed in it. A trade down this far is closed at market on the next bot cycle, even if its stop has not fired — the backstop for a stop that sits too wide. 0 turns it off."
       >
         <Input className="num" inputMode="decimal" value={form.max_trade_loss_pct} onChange={setNum('max_trade_loss_pct')} />
       </Field>
-      <Toggle
-        label="Measured exit"
-        hint="Runs the researched exit on this desk's own entries instead of its fixed target: a 2×ATR stop from the entry bar, no target, and a 30-bar horizon. Stops, trailing and the loss cap still close a trade first, on V3 and ordinary entries alike. Leave it off while you compare."
-        checked={form.v3_exit === true}
-        onChange={setV('v3_exit')}
-      />
-      <div className="space-y-3 rounded-xl border border-border/60 bg-secondary/20 p-3">
-        <Toggle
-          label="Profit lock"
-          hint="Once a position is up by 2%, its stop is raised to keep half of the best price it reached — so a run books most of itself instead of riding back down. It only ever raises a stop, it applies to both desks, and on the live desk the five-minute guard runs the same rule while the app is closed."
-          checked={form.profit_lock !== false}
-          onChange={setV('profit_lock')}
-        />
-        {form.profit_lock !== false ? (
-          <div className="grid gap-2.5 sm:grid-cols-2">
-            <Field label="Arm at gain %" hint="How far in profit a position must be before its stop is raised.">
-              <Input className="num" inputMode="decimal" value={form.lock_arm_pct} onChange={setNum('lock_arm_pct')} />
-            </Field>
-            <Field
-              label="Give back %"
-              hint="How much of the best profit the lock allows back. 50 keeps half the move, 40 keeps more but exits sooner, 0 turns it off."
-            >
-              <Input className="num" inputMode="decimal" value={form.giveback_pct} onChange={setNum('giveback_pct')} />
-            </Field>
-          </div>
-        ) : null}
-      </div>
     </>
   );
 }
@@ -350,12 +303,6 @@ export function scanEngineFields(form, setNum, setV, market = null) {
       </div>
       {market ? <DominanceNote market={market} /> : null}
       <div className="grid gap-2.5 sm:grid-cols-2">
-        <Toggle
-          label="Market tone watch"
-          hint="Every full cycle re-reads the chart behind each open trade on this desk and closes ones the market has turned against."
-          checked={form.sentiment_watch}
-          onChange={setV('sentiment_watch')}
-        />
         <Toggle
           label="Structure engine v2"
           hint="Adds Fibonacci pullback zones, Elliott wave counts and multi-touch support/resistance to scoring, with stale-breakout discounts. Turn off to revert to the previous engine."

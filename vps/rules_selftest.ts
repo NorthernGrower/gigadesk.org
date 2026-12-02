@@ -374,17 +374,18 @@ assert(tradeableCandidates(pool, "USD").length === 2, "and keeps every other coi
 assert(tradeableCandidates(pool, "BTC").length === 3, "the bitcoin book keeps its own board whole");
 assert(tradeableCandidates([{ symbol: "BTC" }], "BTC").length === 1, "and still scans bitcoin there as context");
 
-// the paper panel saves the same lock keys the server reads, so a lock set on a
-// paper book reaches the cycle instead of being dropped on save
+// the panels save only the keys their own list names, and the exit list holds
+// the one rule: the stop, the loss cap and the horizon. A lock, a trail or a
+// sentiment toggle the panel no longer offers must not be saved either.
 const { bookRuleKeys } = await import("../src/lib/bookRules.js");
 // keys the panels save outside a book's own rule set: the whole-desk switches
 // (the analyst, the BTC markets toggle) and fields the config holds on its own
 const DESK_LEVEL = new Set(["analyst_on", "btc_markets", "starting_balance", "margin_engine", "margin_leverage"]);
 for (const book of ["USD", "BTC"]) {
-  assert(bookRuleKeys("paper", book).includes("profit_lock"), `the paper ${book} book saves the profit lock`);
+  assert(bookRuleKeys("paper", book).includes("max_trade_loss_pct"), `the paper ${book} book saves the loss cap`);
   assert(
-    bookRuleKeys("paper", book).filter((k) => k.startsWith("lock_") || k === "giveback_pct").length === 2,
-    `and the paper ${book} book keeps its arm and give-back settings`,
+    !bookRuleKeys("paper", book).some((k) => ["profit_lock", "lock_arm_pct", "giveback_pct", "trailing_stop", "sentiment_watch"].includes(k)),
+    `and no early exit the panel stopped offering`,
   );
   assert(
     bookRuleKeys("paper", book).every((k) => DESK_LEVEL.has(k) || BOOK_RULE_KEYS.includes(k)),
@@ -457,12 +458,26 @@ assert(!/harmonic_target_r\s*[:=]\s*Number\(view/.test(cycle), "a saved harmonic
 // is not V3. A V3 position keeps the exit it was measured with (the 2xATR stop
 // and the 30-bar horizon): replayed with intrabar stops on ten Kraken series,
 // the percent lock took +2.99% a trade to -0.53%, so it must not reach one.
-assert(!/isRealPos && deskCfg\.profit_lock/.test(cycle), "the profit lock is never limited to the live desk");
-assert(
-  (cycle.match(/deskCfg\.profit_lock !== false/g) || []).length === 1,
-  "the plain branch runs the profit lock, and only the plain branch",
-);
-assert(!/\(Number\(t\.target_r\) \|\| 0\) >= 3/.test(cycle), "a paper trade's trailing follows its own switch");
+// One exit rule for every trade: the stop, the per-trade loss cap and the
+// 30-day horizon. Every early exit this desk ran — a target, break-even, a
+// scale-out, a trailing stop, a profit lock, a sentiment flip — was replayed on
+// the same entries and made less, so none of them is left in the cycle or the
+// guard, and the panels no longer offer a switch for one.
+assert(/const decision = singleExit\(/.test(cycle), "the cycle decides an exit with the one rule");
+assert(/const v3Rule = singleExit\(/.test(cycle), "V3 decides with the same rule");
+assert(!/profitLock\(/.test(cycle), "the cycle runs no profit lock");
+assert(!/trailingStop\(/.test(cycle), "and no trailing stop");
+assert(!/scaleOut\(/.test(cycle), "and no scale-out");
+assert(!/engineV2 && targetR && target/.test(cycle), "and no break-even stop");
+assert(/singleExit\(/.test(guard), "the five-minute guard runs the same rule");
+assert(!/profitLock\(/.test(guard), "and no lock of its own");
+const exitFields = Deno.readTextFileSync(new URL("../src/components/bot/ruleFields.jsx", import.meta.url));
+assert(!/Trailing stop/.test(exitFields), "the panel no longer offers a trailing stop");
+assert(!/Profit lock/.test(exitFields), "nor a profit lock");
+assert(!/Measured exit/.test(exitFields), "nor a second exit to choose between");
+assert(!/Market tone watch/.test(exitFields), "nor a sentiment exit");
+assert(!/sentiment_watch/.test(exitFields), "and no field for one");
+assert(/Max loss per trade %/.test(exitFields), "it offers the one setting the rule uses");
 // bitcoin itself never reaches the dollar desk's entry path or its tickets
 assert(
   /String\(r\.symbol \|\| ""\)\.toUpperCase\(\) !== "BTC"/.test(cycle),

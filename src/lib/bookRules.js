@@ -3,14 +3,10 @@
 // dollar rules, because the first cycle seeds its set from them.
 const USD_KEYS = [
   'profit_mode', 'score_bar', 'risk_per_trade_pct', 'max_open_positions', 'daily_target_pct',
-  'cooldown_minutes', 'trailing_stop', 'trailing_trigger_pct', 'trailing_distance_pct',
-  'allow_shorts', 'trading_style', 'timeframe', 'market_cap_scope', 'sentiment_watch',
-  'confluence_v2', 'engine_v2', 'champion_engine', 'btc_gate', 'max_trade_loss_pct',
-  'pyramid', 'v3_algo', 'v3_exit', 'v3_profile', 'harmonics', 'always_take_top',
+  'cooldown_minutes', 'allow_shorts', 'trading_style', 'timeframe', 'market_cap_scope',
+  'confluence_v2', 'champion_engine', 'btc_gate', 'max_trade_loss_pct',
+  'pyramid', 'v3_algo', 'v3_profile', 'harmonics', 'always_take_top',
   'harmonic_algo', 'always_take_count', 'analyst_on', 'dominance',
-  // the profit lock belongs to every book: a paper winner is protected by the
-  // same rule a live one is
-  'profit_lock', 'lock_arm_pct', 'giveback_pct',
 ];
 
 const LIVE_KEYS = [

@@ -292,3 +292,60 @@ export function pctFromR(rUnitPct: any, rMultiple: any, fallbackPct: any) {
   if (unit > 0 && mult > 0) return unit * mult;
   return Number(fallbackPct) || 0;
 }
+
+
+
+/** How long the one exit rule holds a trade, in days. */
+export const EXIT_HORIZON_DAYS = 30;
+
+/**
+ * The desk's one exit rule: the stop, the per-trade loss cap, and the 30-day
+ * horizon. Nothing else.
+ *
+ * Every other exit this desk ever ran — a fixed target, a break-even stop, a
+ * scale-out, a trailing stop, a profit lock, a sentiment flip — was replayed on
+ * the same entries and every one made less money. The reason is the same in each
+ * measurement: the profit is the tail, so an exit that books a winner early
+ * turns the few trades that pay for the rest into ordinary ones. With intrabar
+ * stops on 420 live entries a trade, the stop-and-horizon rule reads +7.28%
+ * against +1.01% (target 2R), +3.18% (a give-back guard) and +4.60% (the best
+ * scale-out); the force 21-rule study in the research workspace reads +7.18%
+ * against +1.35% for the old 2R/20-bar bracket. See vps/BACKTEST_RESULTS.md.
+ *
+ * The stop is checked first and fills at its own level, so a gap never books a
+ * better fill than the rule promised; the loss cap is the backstop for a stop
+ * that sits too wide or a tape that moved past it; the horizon ends the trade
+ * at the close a month after it opened.
+ */
+export function singleExit(input: {
+  side?: any;
+  entry?: any;
+  stop?: any;
+  price?: any;
+  openedAt?: any;
+  nowMs?: number;
+  maxLossPct?: any;
+  horizonDays?: any;
+}) {
+  const side = String((input && input.side) || "long") === "short" ? "short" : "long";
+  const up = side === "long";
+  const e = Number(input && input.entry) || 0;
+  const s = Number(input && input.stop) || 0;
+  const px = Number(input && input.price) || 0;
+  const openedMs = input && input.openedAt ? Date.parse(input.openedAt) : 0;
+  const nowMs = Number(input && input.nowMs) || Date.now();
+  const daysHeld = openedMs ? Math.floor((nowMs - openedMs) / 86400000) : 0;
+  const horizon = Math.max(1, Number(input && input.horizonDays) || EXIT_HORIZON_DAYS);
+  const gainPct = e > 0 && px > 0 ? ((up ? px - e : e - px) / e) * 100 : 0;
+  const cap = Number(input && input.maxLossPct) || 0;
+  if (s > 0 && px > 0 && (up ? px <= s : px >= s)) {
+    return { exit: true, reason: "stop", price: s, days_held: daysHeld };
+  }
+  if (cap > 0 && gainPct <= -cap) {
+    return { exit: true, reason: "max_loss", price: px, days_held: daysHeld };
+  }
+  if (openedMs && daysHeld >= horizon) {
+    return { exit: true, reason: "time", price: px, days_held: daysHeld };
+  }
+  return { exit: false, reason: null, price: px, days_held: daysHeld };
+}

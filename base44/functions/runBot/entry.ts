@@ -15,7 +15,7 @@ import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
-import { capPositionSize, losingStreak, riskState, profitLock, trailingStop, riskUnitPct, pctFromR } from "../../shared/risk.ts";
+import { capPositionSize, losingStreak, riskState, singleExit, riskUnitPct, pctFromR } from "../../shared/risk.ts";
 // every live order goes out under an intent: one identity per order, so a retry
 // after a timeout is the same order to the venue and never a duplicate position
 import { sendWithIntent } from "../../shared/intents.ts";
@@ -826,32 +826,26 @@ export default async function (req) {
           v3Marks.stop_price = round(stopNow, 8);
           v3Marks.v3_stop = round(stopNow, 8);
         }
-        const v3GainPct = ((side === "long" ? price - entry : entry - price) / entry) * 100;
-        const v3CapPct = Math.max(0, Number(deskCfg.max_trade_loss_pct) || 0);
-        const stopHit = stopNow > 0 && (side === "long" ? price <= stopNow : price >= stopNow);
-        const capped = !stopHit && v3CapPct > 0 && v3GainPct <= -v3CapPct;
-        if (stopHit || capped) {
-          const exitPrice = stopHit ? stopNow : price;
-          const reason = capped ? "max_loss" : raisedStop ? "trailing" : "stop";
-          const ok = await closeOut(t, side, exitPrice, reason, v3Marks, (pnl) => ({
-            kind: "stop_hit",
-            message: capped
-              ? `Per-trade loss cap (${v3CapPct}%) hit — closed at market at ${round(exitPrice, 8)}. P&L ${round(pnl)} USD.`
-              : `${raisedStop ? "Raised stop" : "V3 stop"} hit at ${round(exitPrice, 8)}. P&L ${round(pnl)} USD.`,
-          }));
-          if (!ok) continue;
-          continue;
-        }
-        // the stop held: only what survives it is V3's own exit, the horizon
-        const due = v3ExitDue({
-          trade: { v3_stop: stopNow, v3_horizon_bars: t.v3_horizon_bars, opened_at: t.opened_at },
+        // the one exit rule: the stop, the loss cap and the 30-day horizon —
+        // the same call the plain branch and the five-minute guard make, so no
+        // trade can be closed two ways
+        const v3Rule = singleExit({
+          side,
+          entry,
+          stop: stopNow,
           price,
-          nowMs: Date.now(),
+          openedAt: t.opened_at,
+          maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
         });
-        if (due.exit) {
-          const ok = await closeOut(t, side, due.price, due.reason, v3Marks, (pnl) => ({
-            kind: "bot_close",
-            message: `V3 horizon reached: held ${due.days_held} daily bars, closed at ${round(due.price, 8)}. P&L ${round(pnl)} USD.`,
+        if (v3Rule.exit) {
+          const ok = await closeOut(t, side, v3Rule.price, v3Rule.reason, v3Marks, (pnl) => ({
+            kind: v3Rule.reason === "time" ? "bot_close" : "stop_hit",
+            message:
+              v3Rule.reason === "time"
+                ? `V3 horizon reached after ${v3Rule.days_held} days, closed at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`
+                : v3Rule.reason === "max_loss"
+                  ? `Per-trade loss cap hit — closed at market at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`
+                  : `V3 stop hit at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`,
           }));
           if (!ok) continue;
           continue;
@@ -926,128 +920,30 @@ export default async function (req) {
         updates.mae_price = round(ride.mae, 8);
       }
 
-      // engine_v2: break-even once the trade is +1.2R in — the optimizer
-      // winner's protective stop move, applied before any trailing
-      const targetR = Number(t.target_r) || 0;
-      // 1R as a percent of price, read off the trade's own plan. Every overlay
-      // below is stated in R multiples and converted here, so "arm the lock at
-      // 1.5R" carries the same risk whether the stop is 2% away or 9%. The old
-      // fixed percentages were four different rules wearing one name: 2% of
-      // price is 1R on a 2% stop and 0.2R on a 9.5% one.
-      const rUnitPct = riskUnitPct({ entry, target, targetR });
-      const atR = (rMultiple: any, fallbackPct: any) =>
-        pctFromR(rUnitPct, rMultiple, fallbackPct);
-      if (deskEng.engineV2 && targetR && target) {
-        const bePct = ((Math.abs(target - entry) / targetR) / entry) * 100 * 1.2;
-        if (gainPct >= bePct) {
-          const be = side === "long" ? entry * 1.0005 : entry * 0.9995;
-          if (side === "long" ? be > stop : be < stop) stop = be;
-        }
-      }
-
-      // trailing follows the desk the position trades on: real positions
-      // trail by the live rules whenever the user left trailing on there —
-      // the combo engine's break-even and 4.5R target exits still run as
-      // tested, and the trailing stop ratchets on top once its trigger hits.
-      // The paper desk keeps the tested stacks' behavior (no trailing on
-      // combo/margin targets)
-      // trailing follows the desk's own switch, on both desks. It used to be
-      // forced off for a paper trade carrying a combo or margin target, which
-      // meant a paper winner could run to +5R and give most of it back with the
-      // switch showing "on" — the tested stack's behaviour is now a choice the
-      // panel makes, not something the cycle decides behind it.
-      const trailingOn = deskCfg.trailing_stop !== false;
-      // the trailing rule itself is a pure function (risk.ts), so the cycle, the
-      // V3 branch and the self-test all run the same arithmetic
-      const trailPlan = trailingStop({
+      // ---- the one exit rule (risk.ts): the stop, the per-trade loss cap and
+      // the 30-day horizon. Break-even, the trailing stop, the profit lock, the
+      // 3R scale-out and the fixed target were each replayed on these same
+      // entries and each made less money: an early exit converts the tail
+      // winners, which are the whole edge, into ordinary ones. The V3 branch
+      // above and the five-minute guard make the same call.
+      const decision = singleExit({
         side,
         entry,
         stop,
-        peak,
         price,
-        triggerPct: atR(deskCfg.trail_trigger_r, deskCfg.trailing_trigger_pct ?? 3),
-        distancePct: atR(deskCfg.trail_distance_r, deskCfg.trailing_distance_pct ?? 1.5),
-        on: trailingOn,
+        openedAt: t.opened_at,
+        maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
       });
-      if (trailPlan) {
-        if (trailPlan.raised) stop = trailPlan.stop;
-        if (trailPlan.peak !== prevPeak) updates.peak_price = round(trailPlan.peak, 8);
-        peak = trailPlan.peak;
-      }
-      // the profit lock, on both desks: once a trade is up by its arm
-      // threshold, its stop keeps a share of the best price it reached, so a run
-      // books most of itself instead of riding back to the entry stop. On the
-      // live desk the scheduled guard runs the same rule while the app is closed
-      // (see risk.ts and deskGuard); both only ever raise a stop, so the two can
-      // never fight, and neither can loosen what the other set.
-      if (deskCfg.profit_lock !== false) {
-        const lock = profitLock({
-          side,
-          entry,
-          stop,
-          peak,
-          price,
-          armPct: atR(deskCfg.lock_arm_r, Number(deskCfg.lock_arm_pct ?? 2) || 0),
-          givebackPct: Number(deskCfg.giveback_pct ?? 50) || 0,
-        });
-        if (lock) {
-          if (lock.peak !== prevPeak) updates.peak_price = round(lock.peak, 8);
-          peak = lock.peak;
-          if (lock.raised) stop = lock.stop;
-        }
-      }
-      if (stop !== Number(t.stop_price)) updates.stop_price = round(stop, 8);
-
-      const hitTarget = target
-        ? side === "long"
-          ? price >= target
-          : price <= target
-        : false;
-      const hitStop = side === "long" ? price <= stop : price >= stop;
-      // per-trade max loss guard: a trade down more than max_trade_loss_pct
-      // of its own deployed size is force-closed at market — the backstop
-      // when a stop sits too wide or the tape moved past the desk's checks
-      const maxLossPct = Number(deskCfg.max_trade_loss_pct) || 0;
-      const hitMaxLoss = maxLossPct > 0 && gainPct <= -maxLossPct;
-      // 3R scale-out: fires once, at +3R, on the stacks tested at scale-out
-      // targets (6R combo). A 3R margin target coincides with its own target
-      // and closes whole; break-even already protects the runner at +1.2R.
-      if (
-        !hitTarget && !hitStop && !hitMaxLoss &&
-        targetR >= 4 && rUnitPct && !t.scaled &&
-        gainPct >= rUnitPct * 3
-      ) {
-        const be = side === "long" ? entry * 1.0005 : entry * 0.9995;
-        const newStop = side === "long" ? Math.max(stop, be) : Math.min(stop, be);
-        if (await scaleOut(t, side, price, newStop)) continue;
-      }
-      const exit = hitTarget || hitStop || hitMaxLoss;
-
-      if (exit) {
-        // the stop always wins: a breached stop fills at its level — the same
-        // fill the backtest assumes — even when the tape gapped past it, and
-        // never at the market price of a later stagnant cut. A bar that touched
-        // both levels fills the stop first, the backtest's own conservative
-        // rule, so a "target" exit can never book a loss.
-        const exitPrice = hitStop ? stop : hitTarget ? target : price;
-        const reason = hitStop
-          ? updates.stop_price
-            ? "trailing"
-            : "stop"
-          : hitMaxLoss
-            ? "max_loss"
-            : "target";
-        const ok = await closeOut(t, side, exitPrice, reason, updates, (pnl, pnlPct) => ({
-          kind: reason === "target" ? "target_hit" : "stop_hit",
-          message: `${
-            reason === "target"
-              ? "Target reached"
-              : reason === "trailing"
-                ? "Trailing stop hit"
-                : reason === "max_loss"
-                  ? "Max loss guard: the trade reached its per-trade loss cap"
-                  : "Stop hit"
-          } at ${round(exitPrice, 8)}. P&L ${round(pnl)} USD.`,
+      if (decision.exit) {
+        const reason = decision.reason;
+        const ok = await closeOut(t, side, decision.price, reason, updates, (pnl) => ({
+          kind: reason === "time" ? "bot_close" : "stop_hit",
+          message:
+            reason === "time"
+              ? `30-day horizon reached after ${decision.days_held} days, closed at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`
+              : reason === "max_loss"
+                ? `Max loss guard: the trade reached its per-trade loss cap — closed at market at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`
+                : `Stop hit at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`,
         }));
         if (!ok) continue;
       } else {
