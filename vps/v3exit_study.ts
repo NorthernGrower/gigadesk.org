@@ -23,19 +23,17 @@ const ROUND_TRIP_PCT = 0.68; // 34 bps a side, the cost model every V3 study use
 const SYMBOLS = ["ADAUSD", "ALGOUSD", "ATOMUSD", "BCHUSD", "DOTUSD", "ETHUSD", "LINKUSD", "LTCUSD", "SOLUSD", "XRPUSD", "XTZUSD"];
 
 const POLICIES: Policy[] = [
-  { name: "horizon 30 (the rule now)", horizon: 30 },
-  { name: "horizon 5", horizon: 5 },
-  { name: "horizon 10", horizon: 10 },
-  { name: "horizon 15", horizon: 15 },
-  { name: "horizon 20", horizon: 20 },
-  // the cut the desk wants: once the trade is up a given multiple, any fall
-  // from the best price closes it. Stated in R, so the same rule on every pair
-  { name: "cut 1R, give 0.5R", armR: 1, giveR: 0.5 },
+  // let it run: only the stop (and the loss cap) ends a trade
+  { name: "no time exit at all", horizon: 1e9 },
+  // the slot is freed from a trade that has gone nowhere; a winner is never
+  // cut by the clock, so it can run as hard as it can
+  { name: "15 bars, 0.5R exempt", horizon: 15, keepRunningR: 0.5 },
+  { name: "15 bars, 1R exempt", horizon: 15, keepRunningR: 1 },
+  { name: "30 bars, 0.5R exempt", horizon: 30, keepRunningR: 0.5 },
+  { name: "15 bars, every trade", horizon: 15 },
+  // booking the profit: a cut at a multiple, a target, and a scale-out
   { name: "cut 1R, give 0.75R", armR: 1, giveR: 0.75 },
-  { name: "cut 1.5R, give 1R", armR: 1.5, giveR: 1 },
-  { name: "cut 2R, give 1R", armR: 2, giveR: 1 },
   { name: "target 1R", targetR: 1 },
-  { name: "target 1.5R", targetR: 1.5 },
   { name: "target 2R", targetR: 2 },
 ];
 
@@ -126,7 +124,13 @@ function run(bars: Bar[], e: Entry, p: Policy): Row | null {
           const sma = smaAt(bars, j, 20);
           if (sma > 0 && bars[j].c < sma) px = bars[j].c;
         }
-        if (px == null && j - e.i + 1 >= horizon) px = bars[j].c;
+        if (px == null && j - e.i + 1 >= horizon) {
+          // a winner is never cut by the clock: the horizon frees the slot from
+          // a trade that has gone nowhere, and one that is up keeps running to
+          // its stop. `keepRunningR` is how far up it must be to be let alone
+          const rNow = (bars[j].c - e.entry) / e.rUnit;
+          if (p.keepRunningR == null || rNow < p.keepRunningR) px = bars[j].c;
+        }
       }
     }
     if (px == null) continue;
