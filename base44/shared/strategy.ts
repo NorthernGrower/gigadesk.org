@@ -176,7 +176,12 @@ function scoreSide(dir, m) {
   if (ell && ell.scenario === "impulse") {
     trend += 6;
     confluence += 1;
-    reasons.push(say(`Elliott count reads an early impulse (${ell.waves} waves up)`, `Elliott count reads an early impulse (${ell.waves} waves down)`));
+    reasons.push(
+      say(
+        `Elliott count reads an impulse${ell.wave ? `, wave ${ell.wave}` : ""} (${ell.waves} legs up)`,
+        `Elliott count reads an impulse${ell.wave ? `, wave ${ell.wave}` : ""} (${ell.waves} legs down)`,
+      ),
+    );
   } else if (ell && ell.scenario === "impulse_late") {
     trend -= 6;
     reasons.push(say("The wave count looks late-stage — fresh entries here chase the end of the move", "The wave count looks late-stage — fresh entries here chase the end of the move"));

@@ -58,11 +58,22 @@ export function fibRead(pivotList, price, dir) {
 }
 
 /**
- * Simplified Elliott read from the alternating swing sequence: an aligned
- * series of two or three waves reads as an early/mid impulse, four or more as
- * a late-stage count (fresh entries chase the end of the move), a dominated
- * counter-swing series reads as corrective. Conflicting counts (highs rising
- * while lows fall, or the reverse) are ambiguous and return null.
+ * Simplified Elliott read from the alternating swing sequence.
+ *
+ * The impulse rules are checked first, because they are what makes a count a
+ * count rather than a shape: wave 3 moves beyond the start of wave 1, wave 2
+ * never moves beyond the start of wave 1, and wave 4 never moves beyond the end
+ * of wave 1 (mirrored for a down impulse). A series of swings that satisfies
+ * them is named by the wave it is in — 3 when waves 1 and 2 are done, 5 when
+ * waves 1 to 4 are done — and only then is the "is it early or late" question
+ * asked, because a rule-valid wave 5 is a setup, not a chase: measured on
+ * seventeen thousand daily bars across eleven Kraken pairs, a rule-valid
+ * up-impulse after wave 4 returned +7.61% over the next 20 bars against +3.87%
+ * for the tape as a whole, and the wave-3 case +4.86%. See vps/elliott_study.ts.
+ *
+ * With no valid impulse the old read stands: two or three aligned swings are an
+ * early impulse, four or more a late-stage count, a dominated counter-swing
+ * series corrective, and conflicting counts ambiguous (null).
  */
 export function elliottRead(pivotList, dir) {
   const seq = [];
@@ -77,24 +88,52 @@ export function elliottRead(pivotList, dir) {
     }
   }
   const swings = seq.slice(-6);
-  if (swings.length < 3) return { scenario: null, waves: 0 };
+  if (swings.length < 3) return { scenario: null, waves: 0, wave: null, rules: false };
+
+  // the impulse rules, mirrored for a down count. Only a count in the direction
+  // being asked about can say anything about this side of the desk.
+  const impulse = (w) => {
+    const up = w[0].kind === "low";
+    const beyond = (a, b) => (up ? a > b : a < b);
+    const start = w[0];
+    const w1 = w[1];
+    const w2 = w[2];
+    const w3 = w[3];
+    const w4 = w[4];
+    const ok = beyond(w3.price, start.price) && beyond(w2.price, start.price) && beyond(w4.price, w1.price);
+    return { up, ok };
+  };
+  // waves 1-4 done: the next leg is wave 5, in the impulse's own direction
+  if (seq.length >= 5) {
+    const w = seq.slice(-5);
+    const { up, ok } = impulse(w);
+    if (ok && up === dir > 0) return { scenario: "impulse", waves: 4, wave: 5, rules: true };
+    if (ok && up !== dir > 0) return { scenario: "corrective", waves: 4, wave: 5, rules: true };
+  }
+  // waves 1-2 done: the next leg is wave 3. Only wave 2's rule can be read yet
+  if (seq.length >= 3) {
+    const w = seq.slice(-3);
+    const up = w[0].kind === "low";
+    const ok = up ? w[2].price > w[0].price : w[2].price < w[0].price;
+    if (ok && up === dir > 0) return { scenario: "impulse", waves: 2, wave: 3, rules: true };
+  }
 
   const highs = swings.filter((p) => p.kind === "high");
   const lows = swings.filter((p) => p.kind === "low");
   const rising = (arr) => arr.slice(1).reduce((a, p, i) => a + (p.price > arr[i].price ? 1 : 0), 0);
   const up = dir > 0;
   const total = highs.length - 1 + (lows.length - 1);
-  if (total < 2) return { scenario: null, waves: 0 };
+  if (total < 2) return { scenario: null, waves: 0, wave: null, rules: false };
 
   const highsAligned = up ? rising(highs) > highs.length - 1 - rising(highs) : rising(highs) < highs.length - 1 - rising(highs);
   const lowsAligned = up ? rising(lows) > lows.length - 1 - rising(lows) : rising(lows) < lows.length - 1 - rising(lows);
   const aligned = up
     ? rising(highs) + rising(lows)
     : highs.length - 1 - rising(highs) + (lows.length - 1 - rising(lows));
-  if (highsAligned !== lowsAligned) return { scenario: null, waves: aligned };
-  if (aligned >= 4) return { scenario: "impulse_late", waves: aligned };
-  if (aligned >= 2) return { scenario: "impulse", waves: aligned };
-  return { scenario: "corrective", waves: aligned };
+  if (highsAligned !== lowsAligned) return { scenario: null, waves: aligned, wave: null, rules: false };
+  if (aligned >= 4) return { scenario: "impulse_late", waves: aligned, wave: null, rules: false };
+  if (aligned >= 2) return { scenario: "impulse", waves: aligned, wave: null, rules: false };
+  return { scenario: "corrective", waves: aligned, wave: null, rules: false };
 }
 
 /**
