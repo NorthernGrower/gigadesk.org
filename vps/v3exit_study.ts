@@ -16,7 +16,7 @@ import { evaluateV3, v3Plan, V3 } from "../base44/shared/v3algo.ts";
 
 type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
 type Entry = { i: number; entry: number; stop: number; rUnit: number };
-type Policy = { name: string; armR?: number; giveR?: number; targetR?: number; horizon?: number };
+type Policy = { name: string; armR?: number; giveR?: number; targetR?: number; horizon?: number; scaleR?: number; scaleFrac?: number };
 
 const DIR = "/root/candlestick-research/data/raw/kraken";
 const ROUND_TRIP_PCT = 0.68; // 34 bps a side, the cost model every V3 study uses
@@ -31,6 +31,13 @@ const POLICIES: Policy[] = [
   { name: "give 3R / 1.5R", armR: 3, giveR: 1.5 },
   { name: "target 2R", targetR: 2 },
   { name: "target 3R", targetR: 3 },
+  // the one rule that takes part of the gain without capping the rest: bank a
+  // share at the multiple, move the stop to the entry, and let the remainder
+  // run to the same horizon — nothing after the bank can lose
+  { name: "scale 2R half + be", scaleR: 2, scaleFrac: 0.5 },
+  { name: "scale 3R half + be", scaleR: 3, scaleFrac: 0.5 },
+  { name: "scale 2R third + be", scaleR: 2, scaleFrac: 0.34 },
+  { name: "scale 2R half, no be", scaleR: 2, scaleFrac: 0.5 },
   { name: "horizon 20", horizon: 20 },
   { name: "horizon 40", horizon: 40 },
 ];
@@ -86,23 +93,44 @@ function exitIndex(bars: Bar[], e: Entry, p: Policy): number {
 type Row = { net: number; r: number; mfeR: number; bars: number };
 
 function run(bars: Bar[], e: Entry, p: Policy): Row | null {
-  const k = exitIndex(bars, e, p);
-  if (k < e.i) return null;
-  // the price the exit fills at: the running stop is not known here, so the
-  // exit price is read back off the rule that fired
+  // the walk returns its own exit, because a scale-out moves the stop and the
+  // trade then ends where the exitIndex of the plain rule would not
   let stop = e.stop;
   let peak = e.entry;
-  let px = bars[k].c;
+  let booked: number | null = null;
   const horizon = p.horizon ?? V3.horizon_bars;
-  for (let j = e.i; j <= k; j++) {
-    if (bars[j].l <= stop) { px = stop; break; }
-    peak = Math.max(peak, bars[j].h);
-    if (p.targetR && bars[j].h >= e.entry + p.targetR * e.rUnit) { px = e.entry + p.targetR * e.rUnit; break; }
-    if (p.armR && peak >= e.entry + p.armR * e.rUnit) stop = Math.max(stop, peak - (p.giveR || 0) * e.rUnit);
-    if (j - e.i + 1 >= horizon) { px = bars[j].c; break; }
+  for (let j = e.i; j < bars.length; j++) {
+    let px: number | null = null;
+    if (bars[j].l <= stop) {
+      px = stop;
+    } else {
+      peak = Math.max(peak, bars[j].h);
+      if (p.targetR && bars[j].h >= e.entry + p.targetR * e.rUnit) {
+        px = e.entry + p.targetR * e.rUnit;
+      } else {
+        // the bank: a share at the multiple, the stop then to the entry, so
+        // the share still open cannot lose. The rest keeps running to the
+        // horizon, which is the part every other rule here throws away
+        if (p.scaleR && booked == null && peak >= e.entry + p.scaleR * e.rUnit) {
+          booked = p.scaleR;
+          if (p.name.includes("+ be")) stop = Math.max(stop, e.entry);
+        }
+        if (p.armR && peak >= e.entry + p.armR * e.rUnit) stop = Math.max(stop, peak - (p.giveR || 0) * e.rUnit);
+        if (j - e.i + 1 >= horizon) px = bars[j].c;
+      }
+    }
+    if (px == null) continue;
+    const finalR = (px - e.entry) / e.rUnit;
+    const frac = p.scaleFrac || 0;
+    const r = booked == null ? finalR : frac * booked + (1 - frac) * finalR;
+    return {
+      net: r * ((e.rUnit / e.entry) * 100) - ROUND_TRIP_PCT,
+      r,
+      mfeR: (peak - e.entry) / e.rUnit,
+      bars: j - e.i + 1,
+    };
   }
-  const net = ((px - e.entry) / e.entry) * 100 - ROUND_TRIP_PCT;
-  return { net, r: (px - e.entry) / e.rUnit, mfeR: (peak - e.entry) / e.rUnit, bars: k - e.i + 1 };
+  return null; // still open at the end of the data is not a closed trade
 }
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
