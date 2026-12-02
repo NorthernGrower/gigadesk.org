@@ -557,6 +557,7 @@ into `vps/output/cache` and replayed from there.
 | champion off (control) | same | 46 | 21.7% | −1.31% | 0.26 | 6.59% | $9,411.55 (−5.88%) |
 | champion on, tape `any` — every 12 bars | same | 15 | 26.7% | −1.36% | 0.25 | 2.49% | $9,797.37 (−2.03%) |
 | champion on, tape `any` — every 12 bars | 2025-07-21 → 2026-12-02 | 37 | 48.6% | +0.01% | 1.00 | 3.61% | $10,000.26 (0.00%) |
+| champion on, tape `risk_off_only` — every 12 bars | same | 29 | 37.9% | −0.58% | 0.50 | 4.08% | $9,830.98 (−1.69%) |
 
 Bitcoin bought and held over the same days: **−34.1%** (2026) and **−49.6%**
 (2025-07 → 2026-12). Every run's exits were the horizon and the stop (`time`
@@ -572,9 +573,11 @@ filter, not an edge that pays on its own.
 **The champion layer itself is inert at the setting the desk ships.** With
 `btc_gate_mode: "any"` the champion's tape veto never fires, and `target_r`
 cannot change under the combo layer, so champion on and champion off produce
-**identical** results. Only its original `risk_off_only` tape mode changes
-anything, and it changes it by trading less (29 against 46 trades) for a
-slightly smaller loss.
+**identical** results. Its original `risk_off_only` tape mode is not an
+improvement either: it trades less (29 against 46 in the bear year, 29 against
+37 over sixteen months) and lands within a point or two either side of the
+shipped setting — better in the falling tape (−4.65% against −5.88%), worse in
+the mixed one (−1.69% against 0.00%). At this sample that is noise, not a rule.
 
 **It cannot be measured on daily bars at all.** The same replay on daily candles
 passes the gates about once per name per three years: over 1,010 daily setups per
