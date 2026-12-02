@@ -396,8 +396,11 @@ An exit that clips a winner early is therefore not a marginal change.
 - V3 gains the **volatility band** from `COIN_SELECTION.md`: ATR 2–6% of price.
   Bucket evidence was ATR% 2–4% +1.10%, 4–6% −0.69%, 6–10% −3.22%, and the
   `selection5_vol` composition was the best variant measured (+10.31%) on a
-  sample that failed its floor. It is a measurable gate with a measurable
-  direction, and it ships with the band as a number, not a belief.
+  sample that failed its floor. On the ten Kraken daily series, out of sample,
+  with the measured exit, it reads: band off n=52, 38.5% wins, +2.99% a trade,
+  t=1.11; band 2–6% n=45, 40.0% wins, **+5.12% a trade, t=1.74**. It refuses
+  seven of the fifty-two entries — the ones with the widest daily ranges — and
+  earns more per trade on what it keeps.
 
 Nothing here is a promotion on its own: the band needs a sample-floor run on more
 names, and the R-based overlays need a forward read, because the harness cannot
