@@ -87,7 +87,7 @@ function exitIndex(bars: Bar[], e: Entry, p: Policy): number {
   return bars.length - 1;
 }
 
-type Row = { net: number; r: number; mfeR: number; bars: number };
+type Row = { net: number; r: number; mfeR: number; bars: number; exitIdx: number };
 
 function smaAt(bars: Bar[], j: number, n: number): number {
   if (j + 1 < n) return 0;
@@ -138,6 +138,7 @@ function run(bars: Bar[], e: Entry, p: Policy): Row | null {
       r,
       mfeR: (peak - e.entry) / e.rUnit,
       bars: j - e.i + 1,
+      exitIdx: j,
     };
   }
   return null; // still open at the end of the data is not a closed trade
@@ -157,12 +158,29 @@ const tstat = (xs: number[]) => {
   return m / Math.sqrt(v / xs.length);
 };
 
-const series: { symbol: string; bars: Bar[]; entries: Entry[] }[] = [];
+/** Every bar the V3 rule would enter on: one slot per symbol takes the first
+ *  setup after its own exit, so a faster exit is what lets the next one in. */
+function candidatesIn(bars: Bar[]): Entry[] {
+  const out: Entry[] = [];
+  for (let i = V3.min_bars; i < bars.length - 1; i++) {
+    const ev = evaluateV3({ candles: bars.slice(0, i + 1), btcAboveSma200: true, profile: "loose", atrBand: [0, 100] });
+    if (ev.state !== "entry") continue;
+    const plan = v3Plan({ entryPx: bars[i].c, atr: ev.atr });
+    if (!plan) continue;
+    const entry = bars[i + 1].o;
+    const rUnit = Math.abs(bars[i].c - plan.stop);
+    if (!(entry > 0) || !(rUnit > 0)) continue;
+    out.push({ i: i + 1, entry, stop: entry - rUnit, rUnit });
+  }
+  return out;
+}
+
+const series: { symbol: string; bars: Bar[]; entries: Entry[]; candidates: Entry[] }[] = [];
 for (const symbol of SYMBOLS) {
   try {
     const bars = load(symbol);
     if (bars.length < V3.min_bars + 40) continue;
-    series.push({ symbol, bars, entries: entriesIn(bars) });
+    series.push({ symbol, bars, entries: entriesIn(bars), candidates: candidatesIn(bars) });
   } catch (err) {
     console.log(`${symbol}: skipped (${err && err.message})`);
   }
@@ -204,6 +222,42 @@ for (const p of POLICIES) {
 }
 
 // what the current exit does to the trades that had the most to give
+// one slot per symbol: an exit frees it for the next setup, so a faster exit
+// takes more trades in the same window. A fixed entry list cannot see that, and
+// it is the case the desk is asking about.
+console.log("\none slot per symbol, each policy taking its own next entry:\n");
+console.log("policy                  n    win%   mean%   bars  %/day  window%");
+for (const p of POLICIES) {
+  let trades = 0, wins = 0, barsSum = 0, netSum = 0;
+  const windowSums: number[] = [];
+  for (const s of series) {
+    let flatAt = 0, symSum = 0, symTrades = 0;
+    for (const c of s.candidates) {
+      if (c.i < flatAt) continue;
+      const r = run(s.bars, c, p);
+      if (!r) break;
+      trades += 1;
+      if (r.net > 0) wins += 1;
+      barsSum += r.bars;
+      netSum += r.net;
+      symSum += r.net;
+      symTrades += 1;
+      flatAt = r.exitIdx + 1;
+    }
+    if (symTrades) windowSums.push(symSum);
+  }
+  const meanNet = netSum / Math.max(1, trades);
+  const meanBars = barsSum / Math.max(1, trades);
+  console.log(
+    p.name.padEnd(23),
+    String(trades).padStart(3),
+    (100 * wins / Math.max(1, trades)).toFixed(1).padStart(6),
+    meanNet.toFixed(2).padStart(7),
+    meanBars.toFixed(0).padStart(5),
+    (meanNet / Math.max(1, meanBars)).toFixed(3).padStart(7),
+    mean(windowSums).toFixed(0).padStart(7),
+  );
+}
 const base = series.flatMap((s) => s.entries.map((e) => ({ e, r: run(s.bars, e, POLICIES[0]) }))).filter((x) => x.r && x.r.mfeR >= 2);
 const buckets = [
   ["MFE 2-3R", (m: number) => m >= 2 && m < 3],
