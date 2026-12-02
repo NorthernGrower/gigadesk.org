@@ -238,8 +238,11 @@ export function evaluateV3({ candles, btcAboveSma200 = false, minAdvUsd, profile
 
   // the volatility band: a 2xATR stop is the right distance in the 2-6% range
   // and the wrong one outside it, measured per bucket on 37 Kraken series.
-  // [0, 100] (or a missing band) leaves the gate open.
-  const band = Array.isArray(atrBand) && atrBand.length === 2 ? atrBand : V3.atr_band;
+  // It is a STUDY result, not a live gate. Shipping it as the default gated
+  // every V3 entry on every desk — nothing passes a band, so the 2-6% default
+  // applied everywhere and the desks went quiet. A caller that wants it passes
+  // its own (the study does); with none passed, the band is open.
+  const band = Array.isArray(atrBand) && atrBand.length === 2 ? atrBand : [0, 100];
   // a close of zero is a broken bar, not a quiet one: it reads as 0% and is
   // refused by any band, which is the safe direction for a gate
   const atrPct = closes[last] > 0 ? (atrNow / closes[last]) * 100 : 0;

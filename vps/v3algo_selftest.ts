@@ -41,15 +41,21 @@ assert(ev.atr > 0, "ATR is positive");
 const atrNow = Number(ev.atr);
 
 // 9. the volatility band, from the coin-selection study: a 2xATR stop is the
-// right distance in the 2-6% daily range and the wrong one outside it
+// right distance in the 2-6% daily range and the wrong one outside it. It is a
+// study result and never a default gate: a caller passes its own band, and with
+// none passed every setup is let through, which is what the desks rely on.
 const quiet = evaluateV3({ candles, btcAboveSma200: true, atrBand: [2, 6] });
 assert(quiet.state === "none" && quiet.gates.volatility === false,
-  "a coin ranging under 2% a day is refused by the volatility band");
+  "a coin ranging under 2% a day is refused when a caller passes the band");
 assert((quiet.reason || "").includes("band"), "and the reason names the band");
 assert(quiet.passed === false, "so the setup is not an entry");
 const wideBand = evaluateV3({ candles, btcAboveSma200: true, atrBand: [0, 100] });
 assert(wideBand.gates.volatility === true, "an open band lets the same bar through");
 assert(wideBand.atr_pct > 0 && wideBand.atr_pct < 2, "and the reading says how quiet it was");
+const defaulted = evaluateV3({ candles, btcAboveSma200: true });
+assert(defaulted.gates.volatility === true,
+  "with no band passed the gate is open, so no desk is silently filtered");
+assert(defaulted.state === "entry", "and the same setup is a trade again");
 
 // 3. regime gate fails closed
 const off = evaluateV3({ candles, btcAboveSma200: false, atrBand: OPEN_BAND });
