@@ -198,7 +198,7 @@ assert(!/const exposure = positions\.reduce/.test(cycleSrc), "the two books are 
 // each book's figure is counted off the rows that book lists, so the number on
 // the desk and the positions under it are the same set — and the rows carry the
 // ones this cycle just opened, which the manage pass above ran too early to know
-assert(/const paperRows = \[/.test(cycleSrc) && /const liveRows = \[livePositions/.test(cycleSrc), "each desk's rows are its own desk's");
+assert(/const paperRows = \[/.test(cycleSrc) && /const liveRows = \[\.\.\.livePositions/.test(cycleSrc), "each desk's rows are its own desk's");
 assert(
   /open_count: paperOpenUsd,/.test(cycleSrc) && /open_count: liveOpenUsd,/.test(cycleSrc),
   "each desk's open count is the length of the rows it lists",
