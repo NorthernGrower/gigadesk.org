@@ -405,3 +405,41 @@ An exit that clips a winner early is therefore not a marginal change.
 Nothing here is a promotion on its own: the band needs a sample-floor run on more
 names, and the R-based overlays need a forward read, because the harness cannot
 see the queue position or the spread the live desk pays.
+
+
+## V3's exit: what the give-back actually is
+
+Run with `deno run --allow-read vps/v3exit_study.ts`. One trade set — the
+entries the live rule takes — and every exit priced on it. Stops fill intrabar
+(the bar's low against the running stop), the peak is the bar's high, and the
+stop is checked before the peak on the same bar, so a guard never banks a high
+the same bar did not survive. Eleven Kraken USD daily names, 420 closed trades,
+68 bps round trip.
+
+| Exit | n | win% | mean | median | t | bars | gives back |
+|---|---|---|---|---|---|---|---|
+| **2×ATR stop + 30-bar horizon (live)** | 420 | 34.0% | **+7.28%** | −9.70% | **3.39** | 17 | 1.85R |
+| give back 0.5R once +2R | 422 | 40.0% | +2.58% | −9.05% | 2.37 | 11 | 1.13R |
+| give back 1R once +2R | 422 | 40.0% | +2.50% | −9.05% | 2.24 | 12 | 1.30R |
+| give back 1R once +3R | 422 | 36.7% | +3.18% | −9.50% | 2.56 | 13 | 1.38R |
+| target 2R | 422 | 40.0% | +1.01% | −9.05% | 1.12 | 11 | 1.19R |
+| target 3R | 422 | 36.7% | +2.37% | −9.50% | 2.17 | 13 | 1.34R |
+| bank half at 2R, rest risk-free to the horizon | 420 | 39.8% | +3.71% | −9.11% | 2.74 | 16 | 2.14R |
+| bank half at 3R, rest risk-free | 420 | 36.4% | +4.41% | −9.52% | 3.01 | 17 | 2.08R |
+| bank a third at 2R, rest risk-free | 420 | 39.8% | +4.60% | −9.11% | 2.92 | 16 | 2.05R |
+| horizon 20 | 420 | 37.6% | +5.14% | −8.78% | 2.70 | 13 | 1.60R |
+| horizon 40 | 420 | 31.0% | +8.06% | −10.40% | 3.47 | 21 | 2.15R |
+
+**The give-back is real, and it is the edge.** Trades that ran 2–3R exited at
+0.62R (+7.46% each), 3–5R at 2.05R (+23.69%), and the 62 that ran past 5R at
+6.86R (+78.41%). The median trade is a full stop at −9.7%: 66% of these trades
+lose. Every rule that cuts the give-back cuts the right tail with it — the best
+give-back guard keeps 40% of the win rate and takes the mean from +7.28% to
++3.18%, the best scale-out (a third banked at 2R, the rest risk-free) to +4.60%.
+None of them is a promotion.
+
+Horizon 40 is the one variant that beats the live rule (+8.06%, t 3.47), and it
+gives back **more** (2.15R), not less: it is the same tail held longer. Within
+the noise of the ten-name study that put 30 and 40 in the same sweet spot
+(+3.01% and +3.58%), so the live 30 bars stays. The exit is not the lever that
+stops a winner being handed back — its sizing is.
