@@ -23,28 +23,20 @@ const ROUND_TRIP_PCT = 0.68; // 34 bps a side, the cost model every V3 study use
 const SYMBOLS = ["ADAUSD", "ALGOUSD", "ATOMUSD", "BCHUSD", "DOTUSD", "ETHUSD", "LINKUSD", "LTCUSD", "SOLUSD", "XRPUSD", "XTZUSD"];
 
 const POLICIES: Policy[] = [
-  { name: "horizon 30 (current)", horizon: 30 },
-  { name: "give 2R / 0.5R", armR: 2, giveR: 0.5 },
-  { name: "give 2R / 1R", armR: 2, giveR: 1 },
-  { name: "give 2.5R / 1R", armR: 2.5, giveR: 1 },
-  { name: "give 3R / 1R", armR: 3, giveR: 1 },
-  { name: "give 3R / 1.5R", armR: 3, giveR: 1.5 },
-  { name: "target 2R", targetR: 2 },
-  { name: "target 3R", targetR: 3 },
-  // the one rule that takes part of the gain without capping the rest: bank a
-  // share at the multiple, move the stop to the entry, and let the remainder
-  // run to the same horizon — nothing after the bank can lose
-  { name: "scale 2R half + be", scaleR: 2, scaleFrac: 0.5 },
-  { name: "scale 3R half + be", scaleR: 3, scaleFrac: 0.5 },
-  { name: "scale 2R third + be", scaleR: 2, scaleFrac: 0.34 },
-  { name: "scale 2R half, no be", scaleR: 2, scaleFrac: 0.5 },
+  { name: "horizon 30 (the rule now)", horizon: 30 },
+  { name: "horizon 5", horizon: 5 },
+  { name: "horizon 10", horizon: 10 },
+  { name: "horizon 15", horizon: 15 },
   { name: "horizon 20", horizon: 20 },
-  // the structural exit the 21-rule study ranked second: close below the 20-bar
-  // average. It says the same thing in price rather than in bars, and with a
-  // higher win rate than the timer it replaces
-  { name: "ma20 exit" },
-  { name: "ma20 + horizon", horizon: 30 },
-  { name: "horizon 40", horizon: 40 },
+  // the cut the desk wants: once the trade is up a given multiple, any fall
+  // from the best price closes it. Stated in R, so the same rule on every pair
+  { name: "cut 1R, give 0.5R", armR: 1, giveR: 0.5 },
+  { name: "cut 1R, give 0.75R", armR: 1, giveR: 0.75 },
+  { name: "cut 1.5R, give 1R", armR: 1.5, giveR: 1 },
+  { name: "cut 2R, give 1R", armR: 2, giveR: 1 },
+  { name: "target 1R", targetR: 1 },
+  { name: "target 1.5R", targetR: 1.5 },
+  { name: "target 2R", targetR: 2 },
 ];
 
 function load(symbol: string): Bar[] {
@@ -178,17 +170,26 @@ for (const symbol of SYMBOLS) {
 
 const totalEntries = series.reduce((a, s) => a + s.entries.length, 0);
 console.log(`symbols ${series.length}, entries ${totalEntries}, costs ${ROUND_TRIP_PCT}% round trip\n`);
-console.log("policy                  n    win%   mean%   med%      t   bars  give-back R  MFE>=2R ended <+1R");
+console.log("policy                  n    win%   mean%   med%      t   bars  %/day   sum%");
 for (const p of POLICIES) {
   const rows: Row[] = [];
-  for (const s of series) for (const e of s.entries) {
-    const r = run(s.bars, e, p);
-    if (r) rows.push(r);
+  const sums: number[] = [];
+  for (const s of series) {
+    let sum = 0;
+    let taken = 0;
+    for (const e of s.entries) {
+      const r = run(s.bars, e, p);
+      if (!r) continue;
+      rows.push(r);
+      sum += r.net;
+      taken += 1;
+    }
+    // the window's own return with the same size on every trade: minus costs
+    if (taken) sums.push(sum);
   }
   const nets = rows.map((r) => r.net);
   const wins = rows.filter((r) => r.net > 0).length;
-  const give = rows.filter((r) => r.mfeR >= 2);
-  const clipped = give.filter((r) => r.r < 1).length;
+  const bars = mean(rows.map((r) => r.bars));
   console.log(
     p.name.padEnd(23),
     String(rows.length).padStart(3),
@@ -196,9 +197,9 @@ for (const p of POLICIES) {
     mean(nets).toFixed(2).padStart(7),
     median(nets).toFixed(2).padStart(7),
     tstat(nets).toFixed(2).padStart(6),
-    mean(rows.map((r) => r.bars)).toFixed(0).padStart(5),
-    mean(rows.map((r) => r.mfeR - r.r)).toFixed(2).padStart(12),
-    `${give.length ? (100 * clipped / give.length).toFixed(0) : "—"}%`.padStart(20),
+    bars.toFixed(0).padStart(5),
+    (mean(nets) / Math.max(1, bars)).toFixed(3).padStart(7),
+    mean(sums).toFixed(0).padStart(6),
   );
 }
 
