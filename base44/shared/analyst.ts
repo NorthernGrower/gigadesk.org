@@ -93,7 +93,9 @@ export function structureRead(input: any) {
   const fib = fibRead(pv, price, 1);
   const zones = zoneRead(pv, price);
   const pattern = chartPattern(pv, bars, price);
-  const atrNow = Number(atr(bars, 14)) || 0;
+  // atr() is a series: the last finite value is the current one
+  const atrLine = atr(bars, 14);
+  const atrNow = Number(Array.isArray(atrLine) ? atrLine[atrLine.length - 1] : atrLine) || 0;
   const window = bars.slice(-60);
   const high = Math.max(...window.map((b: any) => Number(b.h)));
   const low = Math.min(...window.map((b: any) => Number(b.l)));
