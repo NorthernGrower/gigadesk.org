@@ -510,3 +510,30 @@ the objective is a smoother curve, not more money per day.
 (15) instead of a day count; the cycle passes the desk's own scan timeframe and
 V3 passes daily; the five-minute guard passes the live rule's timeframe. The
 stop and the per-trade loss cap are unchanged. All 15 suites pass.
+
+
+### The slot swap: a stronger setup taking the slot, measured
+
+"Sell the trade because something better came up" — the last untested idea.
+A setup's strength is how many of the rule's own signals fired on it, with a
+55-bar breakout counting double, so "better" is what the rule itself reads as
+stronger. While a trade is open, a strictly stronger new setup closes it at
+that bar's close (costs paid) and takes the slot. Same eleven names, same rule:
+
+| Slot | n | win% | mean/trade | bars | %/day | window |
+|---|---|---|---|---|---|---|
+| held to its own exit (the rule now) | 544 | 39.7% | **+4.13%** | 11 | **0.389** | **204%** |
+| swapped for any stronger setup | 750 | 45.2% | +2.47% | 8 | 0.313 | 168% |
+| swapped for a setup +1 stronger | 650 | 41.7% | +3.01% | 9 | 0.332 | 178% |
+
+**It is measured and it is worse.** The swap does what it says — the slot is
+held 8 bars instead of 11 and the hit rate rises to 45.2% — and it gives up
+36 points of the window's return and 0.076 points a day, because the trade it
+leaves is often one that had not finished. A stronger *signal* is not a
+stronger *trade*: the setup that fired more of the rule's own conditions is
+not the one that pays, which is why the rule's edge lives in the run, not in
+the ranking.
+
+So nothing is shipped for it. The exit stays as it is: the stop, the loss cap,
+the cut at +2R, and the 15-bar horizon. "Something better" is not a measured
+reason to leave a trade on this data.
