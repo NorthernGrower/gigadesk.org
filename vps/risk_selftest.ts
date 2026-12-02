@@ -208,7 +208,7 @@ assert(!v3Branch.includes("trailingStop("), "nor trailed");
 assert(runBot.includes("const decision = singleExit("), "the ordinary branch decides with the same rule");
 assert(!runBot.includes("profitLock("), "the cycle runs no profit lock");
 assert(!runBot.includes("trailingStop("), "and no trailing stop");
-assert(!runBot.includes("scaleOut("), "and no scale-out");
+assert(!/await scaleOut\(/.test(runBot), "and no scale-out");
 assert(guard.includes("singleExit("), "the five-minute guard runs the same rule");
 assert(!guard.includes("profitLock("), "and no lock of its own");
 

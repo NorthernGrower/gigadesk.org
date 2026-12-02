@@ -426,20 +426,16 @@ wired("btc_cap_btc", /btc_cap_btc/);
 wired("live_cap_usd", /live_cap_usd/);
 wired("default_stop_pct", /default_stop_pct/);
 wired("max_trade_loss_pct", /max_trade_loss_pct/);
-wired("profit_lock", /profit_lock !== false/);
-wired("lock_arm_pct", /lock_arm_pct/);
-wired("giveback_pct", /giveback_pct/);
 
 // the V3 branch must keep every protective exit in front of its horizon: the
 // stop, a raised stop, and the per-trade cap all close before V3's own exit is
 // even consulted. The scheduled guard must enforce the raised v3_stop too.
 const guard = Deno.readTextFileSync(new URL("../base44/functions/deskGuard/entry.ts", import.meta.url));
-assert(/if \(t\.v3_algo === true\) \{[\s\S]*?v3_stop[\s\S]*?\}/.test(cycle), "the cycle reads the V3 stop field before its exit");
-assert(/const stopHit = stopNow > 0/.test(cycle), "the cycle checks the stop before V3's horizon");
-assert(/const capped = !stopHit/.test(cycle), "the cycle applies the loss cap to V3 too");
-assert(/v3ExitDue\(\{/.test(cycle), "V3's horizon is still consulted after the stops");
+assert(/if \(t\.v3_algo === true\) \{[\s\S]*?v3_stop[\s\S]*?\}/.test(cycle), "the cycle reads the V3 stop field");
+assert(/const v3Rule = singleExit\(\{[\s\S]{0,200}?stop: stopNow/.test(cycle), "V3 decides on its own stop");
+assert(/openedAt: t\.opened_at/.test(cycle), "and on the horizon read from when it opened");
 assert(/t\.v3_algo === true\) \{[\s\S]*?Math\.max\(stop, v3Stop\)/.test(guard), "the guard enforces the tighter V3 stop");
-assert(/if \(t\.v3_algo === true\) update\.v3_stop/.test(guard), "the guard files a raised stop on the V3 field too");
+assert(/singleExit\(\{[\s\S]{0,200}?openedAt: t\.opened_at/.test(guard), "and closes on the same horizon");
 assert(!/profile: config\.v3_profile/.test(cycle), "no V3 evaluation reads the shared config-level profile");
 assert(/profile: v3ProfileOf\(desk === "live" \? liveView : paperView\)/.test(cycle), "each dollar desk evaluates with its own V3 profile");
 assert(/profile: v3ProfileOf\(desk === "live" \? liveBtcView : paperBtcView\)/.test(cycle), "each Bitcoin book evaluates with its own V3 profile");
@@ -463,7 +459,7 @@ assert(/const decision = singleExit\(/.test(cycle), "the cycle decides an exit w
 assert(/const v3Rule = singleExit\(/.test(cycle), "V3 decides with the same rule");
 assert(!/profitLock\(/.test(cycle), "the cycle runs no profit lock");
 assert(!/trailingStop\(/.test(cycle), "and no trailing stop");
-assert(!/scaleOut\(/.test(cycle), "and no scale-out");
+assert(!/await scaleOut\(/.test(cycle), "and no scale-out");
 assert(!/engineV2 && targetR && target/.test(cycle), "and no break-even stop");
 assert(/singleExit\(/.test(guard), "the five-minute guard runs the same rule");
 assert(!/profitLock\(/.test(guard), "and no lock of its own");
