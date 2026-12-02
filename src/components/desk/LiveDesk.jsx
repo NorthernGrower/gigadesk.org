@@ -183,6 +183,10 @@ export default function LiveDesk({
         scanned: btcBoard.scanned || 0,
         dayBest: btcBook.live_day_best,
         dayWorst: btcBook.live_day_worst,
+        // the Bitcoin book trades the account's own bitcoin, so its trading
+        // balance is that holding in dollars
+        tradingBalance: btcBalanceUsd,
+        tradingStart: null,
       }
     : {
         balanceLabel: 'Exchange balance',
@@ -215,6 +219,10 @@ export default function LiveDesk({
         scanned: bot?.scanned || 0,
         dayBest: live.day_best,
         dayWorst: live.day_worst,
+        // the money this book is trading with: its cash plus its own open
+        // positions, and what that was the first time the desk read it
+        tradingBalance: live.trading_balance != null ? Number(live.trading_balance) : null,
+        tradingStart: Number(live.trading_start) || 0,
       };
   const goalPct = view.dailyGoal ? (view.realizedToday / view.dailyGoal) * 100 : 0;
 
@@ -338,7 +346,7 @@ export default function LiveDesk({
 
       {/* the money the bot can actually spend leads the desk: in the Bitcoin
           book that is the Bitcoin the account holds, with its dollar value */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
         <StatCard
           label={view.balanceLabel}
           value={view.balanceValue}
@@ -349,6 +357,22 @@ export default function LiveDesk({
           label="Equity"
           value={view.equity == null ? '—' : fmtUsd(view.equity)}
           sub={btcMode ? 'Bitcoin value plus unrealised' : 'exchange balance plus unrealised'}
+          icon={Wallet}
+        />
+        {/* the balance the desk is trading with, and where it started: cash
+            plus this book's own positions, so the bitcoin in the same account
+            never reads as this desk's money */}
+        <StatCard
+          label="Trading balance"
+          value={view.tradingBalance == null ? '—' : fmtUsd(view.tradingBalance)}
+          sub={
+            view.tradingStart > 0 && view.tradingBalance != null
+              ? `${view.tradingBalance >= view.tradingStart ? '+' : ''}${fmtUsd(view.tradingBalance - view.tradingStart)} since ${fmtUsd(view.tradingStart)}`
+              : btcMode
+                ? 'the account\u2019s bitcoin in dollars'
+                : 'cash plus its own open positions'
+          }
+          tone={view.tradingStart > 0 && view.tradingBalance != null ? (view.tradingBalance >= view.tradingStart ? 'up' : 'down') : undefined}
           icon={Wallet}
         />
         <StatCard

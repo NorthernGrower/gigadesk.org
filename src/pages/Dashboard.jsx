@@ -431,13 +431,26 @@ export default function Dashboard() {
         <>
           {/* every figure below follows the switch: the dollar book or the
               Bitcoin book, never a mixture of the two */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <StatCard
               label={btcMode ? 'Equity (BTC)' : 'Equity'}
               value={btcMode ? btcAmount(view.equity) || fmtUsd(view.equity) : fmtUsd(view.equity)}
               sub={btcMode
                 ? `${fmtUsd(view.equity)} · ${btcAmount(view.cash) || fmtUsd(view.cash)} free`
                 : `${fmtUsd(view.cash)} free cash`}
+              icon={Wallet}
+            />
+            {/* the balance the book is trading with, against what it started
+                with — the same figure the live desk shows */}
+            <StatCard
+              label="Trading balance"
+              value={fmtUsd(view.equity)}
+              sub={
+                Number(view.startingBalance) > 0
+                  ? `${view.equity >= view.startingBalance ? '+' : ''}${fmtUsd(view.equity - view.startingBalance)} since ${fmtUsd(view.startingBalance)}`
+                  : 'cash plus its own open positions'
+              }
+              tone={Number(view.startingBalance) > 0 ? (view.equity >= view.startingBalance ? 'up' : 'down') : undefined}
               icon={Wallet}
             />
             <StatCard

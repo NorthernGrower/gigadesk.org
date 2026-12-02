@@ -3384,6 +3384,18 @@ export default async function (req) {
     );
     const liveCashUsd = liveCashFunding ? liveCashFunding.amount : 0;
 
+    // ---- the dollar book's trading balance: its own cash plus what its open
+    // positions are worth now. This is the money this desk is actually trading
+    // with — the bitcoin in the same account belongs to the Bitcoin book and is
+    // not in it. The first figure the desk ever sees is kept, once, as the
+    // start, so the card can say what it began with and not only what it is.
+    const liveTradingBalance = round(liveCashUsd + liveExposure + liveUnrealized, 2);
+    let liveTradingStart = Number(config.live_trading_start_usd) || 0;
+    if (!(liveTradingStart > 0) && liveTradingBalance > 0 && !dryRun) {
+      liveTradingStart = liveTradingBalance;
+      await base44.entities.BotConfig.update(config.id, { live_trading_start_usd: liveTradingStart }).catch(() => {});
+    }
+
     // ---- live desk extras: the day's goal (the live target pct of the
     // exchange balance, saved balance when the live read failed) plus the
     // best and worst closed real trades of the day, so the desk can render
@@ -3823,6 +3835,10 @@ export default async function (req) {
         // Bitcoin book holds — two figures, so neither is read as the other
         cash_usd: round(liveCashUsd, 2),
         account_usd: exchangeBalance != null ? round(exchangeBalance, 2) : null,
+        // what this book is trading with, and what it had when the desk first
+        // read it — cash plus its own positions, never the Bitcoin book's
+        trading_balance: liveTradingBalance,
+        trading_start: liveTradingStart > 0 ? round(liveTradingStart, 2) : null,
         // the account's Bitcoin holding and what it is worth: the funding the
         // BTC markets spend, surfaced so it can be watched as it is bought
         btc_balance: round(btcHeld, 8),

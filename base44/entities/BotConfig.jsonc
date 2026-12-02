@@ -341,6 +341,10 @@
       "default": 0,
       "description": "The most exchange money real orders may put to work in total across open positions; 0 = no limit"
     },
+    "live_trading_start_usd": {
+      "type": "number",
+      "description": "The live dollar book's own trading balance — its cash plus what its open positions were worth — the first time the desk read it. Written once and never moved, so the desk can say what it started with, not only what it is"
+    },
     "last_run_at": {
       "type": "string",
       "format": "date-time"
