@@ -269,8 +269,9 @@ const withPatterns = cleanBriefing({
   ],
   structure: "z".repeat(900),
 })!;
-assert(withPatterns.patterns.length === 3, "at most three patterns survive");
+assert(withPatterns.patterns.length === 2, "three are read, the invented one is dropped");
 assert(!withPatterns.patterns.some((p) => p.name === "Flag of Doom"), "an invented pattern is dropped");
+assert(!withPatterns.patterns.some((p) => p.name === "Channel"), "and the fourth is cut by the cap");
 assert(withPatterns.patterns[0].name === "Head and Shoulders", "a real one is kept with its direction");
 assert(withPatterns.patterns[0].agrees_with_code === false, "and says the code disagrees");
 assert(withPatterns.structure.length === 400, "the structure line is capped");
