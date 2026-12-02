@@ -56,8 +56,7 @@ export const BOOK_RULE_KEYS = [
   "dominance",
   "always_take_top",
   "always_take_count",
-  "profit_lock",
-  "lock_arm_pct",
+  // the old percent-give-back lock, kept only so a saved value still loads
   "giveback_pct",
 ];
 
@@ -118,8 +117,6 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   dominance: true,
   always_take_top: false,
   always_take_count: 5,
-  profit_lock: true,
-  lock_arm_pct: 2,
   giveback_pct: 50,
 };
 
