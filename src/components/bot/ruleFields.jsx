@@ -332,7 +332,7 @@ export function scanEngineFields(form, setNum, setV, market = null) {
         />
         <Toggle
           label="V3 algorithm"
-          hint="Replaces the score bar on this desk with the researched daily gates: a 55-bar breakout or a Keltner thrust on a liquid pair, BTC above its 200-day average, and a survivor candle formation behind it. Long only; 2×ATR stop, no target, 30 daily bars."
+          hint="Replaces the score bar on this desk with the researched daily gates: a 55-bar breakout or a Keltner thrust on a liquid pair, BTC above its 200-day average, and a survivor candle formation behind it. Long only; it exits on the desk's one rule (its stop, the loss cap, and 15 bars)."
           checked={form.v3_algo === true}
           onChange={setV('v3_algo')}
         />
@@ -358,14 +358,6 @@ export function scanEngineFields(form, setNum, setV, market = null) {
           onChange={setV('analyst_on')}
         />
       </div>
-      {form.v3_algo === true ? (
-        <p className="rounded-xl border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-[11px] leading-snug text-amber-300">
-          V3 is on for this desk: entries come from its daily gates. Its protective stop, trailing and loss cap still
-          close a trade before its 30-bar horizon; the fixed target, scale-out and pyramiding stay off V3 so the tested
-          rule is unchanged. Measured on 63 out-of-sample trades at +8.42% per trade after modelled costs: promising,
-          not proven. Run it on paper first.
-        </p>
-      ) : null}
       {form.analyst_on === true ? (
         <p className="rounded-xl border border-border/60 bg-secondary/20 px-3 py-2 text-[11px] leading-snug text-muted-foreground">
           The analyst writes a note under this desk's panels, once a day. It has no order path — it cannot open, close,
