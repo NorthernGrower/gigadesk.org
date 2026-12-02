@@ -94,14 +94,14 @@ function smaAt(bars: Bar[], j: number, n: number): number {
   return sum / n;
 }
 
-function run(bars: Bar[], e: Entry, p: Policy): Row | null {
+function run(bars: Bar[], e: Entry, p: Policy, maxIdx = Infinity): Row | null {
   // the walk returns its own exit, because a scale-out moves the stop and the
   // trade then ends where the exitIndex of the plain rule would not
   let stop = e.stop;
   let peak = e.entry;
   let booked: number | null = null;
   const horizon = p.name === "ma20 exit" ? Infinity : p.horizon ?? V3.horizon_bars;
-  for (let j = e.i; j < bars.length; j++) {
+  for (let j = e.i; j < bars.length && j <= maxIdx; j++) {
     let px: number | null = null;
     if (bars[j].l <= stop) {
       px = stop;
@@ -179,11 +179,13 @@ function candidatesIn(bars: Bar[]): Entry[] {
   return out;
 }
 
+const scored = new Map<string, Cand[]>();
 const series: { symbol: string; bars: Bar[]; entries: Entry[]; candidates: Entry[] }[] = [];
 for (const symbol of SYMBOLS) {
   try {
     const bars = load(symbol);
     if (bars.length < V3.min_bars + 40) continue;
+    scored.set(symbol, candidatesScored(bars));
     series.push({ symbol, bars, entries: entriesIn(bars), candidates: candidatesIn(bars) });
   } catch (err) {
     console.log(`${symbol}: skipped (${err && err.message})`);
@@ -222,6 +224,92 @@ for (const p of POLICIES) {
     bars.toFixed(0).padStart(5),
     (mean(nets) / Math.max(1, bars)).toFixed(3).padStart(7),
     mean(sums).toFixed(0).padStart(6),
+  );
+}
+
+// ---- the slot swap: does a stronger setup earned the slot pay for what it
+// costs to leave the trade that holds it? The strength of a setup is how many
+// of the rule's own signals fired (a 55-bar breakout counting double), so
+// "better" is the setup the rule itself reads as stronger.
+type Cand = Entry & { strength: number };
+
+function strengthAt(ev: any): number {
+  const signals = (ev && ev.entry_signal) || [];
+  return signals.length + (signals.includes("breakout_55") ? 1 : 0);
+}
+
+function candidatesScored(bars: Bar[]): Cand[] {
+  const out: Cand[] = [];
+  for (let i = V3.min_bars; i < bars.length - 1; i++) {
+    const ev = evaluateV3({ candles: bars.slice(0, i + 1), btcAboveSma200: true, profile: "loose", atrBand: [0, 100] });
+    if (ev.state !== "entry") continue;
+    const plan = v3Plan({ entryPx: bars[i].c, atr: ev.atr });
+    if (!plan) continue;
+    const entry = bars[i + 1].o;
+    const rUnit = Math.abs(bars[i].c - plan.stop);
+    if (!(entry > 0) || !(rUnit > 0)) continue;
+    out.push({ i: i + 1, entry, stop: entry - rUnit, rUnit, strength: strengthAt(ev) });
+  }
+  return out;
+}
+
+function simulate(bars: Bar[], cands: Cand[], p: Policy, swap: boolean, margin: number) {
+  let open: Cand | null = null;
+  let trades = 0, wins = 0, net = 0, barsSum = 0;
+  for (let j = V3.min_bars; j < bars.length; j++) {
+    if (open) {
+      const r = run(bars, open, p, j);
+      if (r && r.exitIdx <= j) {
+        trades += 1;
+        if (r.net > 0) wins += 1;
+        net += r.net;
+        barsSum += r.bars;
+        open = null;
+      }
+    }
+    const cand = cands.find((c) => c.i === j);
+    if (!cand) continue;
+    if (!open) {
+      open = cand;
+      continue;
+    }
+    // a strictly stronger setup takes the slot: the open trade is closed at
+    // this bar's close, its cost paid, and the new one entered next bar
+    if (swap && cand.strength > open.strength + margin) {
+      const px = bars[j].c;
+      const netPct = ((px - open.entry) / open.entry) * 100 - ROUND_TRIP_PCT;
+      trades += 1;
+      if (netPct > 0) wins += 1;
+      net += netPct;
+      barsSum += j - open.i + 1;
+      open = cand;
+    }
+  }
+  return { trades, wins, net, barsSum };
+}
+
+const RULE: Policy = { name: "the rule", horizon: 15 };
+console.log("\nthe slot: swapped for a stronger setup, or taken after the exit\n");
+console.log("policy                     n    win%   mean%   bars  %/day  window%");
+for (const [label, swap, margin] of [["next setup (now)", false, 0], ["swap for any stronger", true, 0], ["swap for +1 stronger", true, 1]] as const) {
+  let trades = 0, wins = 0, net = 0, barsSum = 0;
+  const windows: number[] = [];
+  for (const s of series) {
+    const cands = scored.get(s.symbol) || [];
+    const r = simulate(s.bars, cands, RULE, swap, margin);
+    trades += r.trades; wins += r.wins; net += r.net; barsSum += r.barsSum;
+    if (r.trades) windows.push(r.net);
+  }
+  const meanNet = net / Math.max(1, trades);
+  const meanBars = barsSum / Math.max(1, trades);
+  console.log(
+    label.padEnd(26),
+    String(trades).padStart(3),
+    (100 * wins / Math.max(1, trades)).toFixed(1).padStart(6),
+    meanNet.toFixed(2).padStart(7),
+    meanBars.toFixed(0).padStart(5),
+    (meanNet / Math.max(1, meanBars)).toFixed(3).padStart(7),
+    mean(windows).toFixed(0).padStart(7),
   );
 }
 
