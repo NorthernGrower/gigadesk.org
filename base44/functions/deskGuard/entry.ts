@@ -5,7 +5,7 @@ import { isBackedOff } from '../../shared/exchanges.ts';
 import { liveRule, liveRulesView } from '../../shared/deskRules.ts';
 import { btcBookView } from '../../shared/bookRules.ts';
 import { toUsd } from '../../shared/quotes.ts';
-import { singleExit } from '../../shared/risk.ts';
+import { singleExit, barMsFor, EXIT_HORIZON_BARS } from '../../shared/risk.ts';
 import { sendWithIntent } from '../../shared/intents.ts';
 import { excursionOf, outcomeFields, recordLesson } from '../../shared/learn.ts';
 
@@ -186,6 +186,8 @@ export default async function (req) {
           stop,
           price,
           openedAt: t.opened_at,
+          barMs: barMsFor(rules.timeframe),
+          horizonBars: EXIT_HORIZON_BARS,
           maxLossPct: rules.maxLossPct,
         });
         if (!decision.exit) {

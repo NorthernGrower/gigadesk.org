@@ -295,27 +295,37 @@ export function pctFromR(rUnitPct: any, rMultiple: any, fallbackPct: any) {
 
 
 
-/** How long the one exit rule holds a trade, in days. */
-export const EXIT_HORIZON_DAYS = 30;
+/** How many bars of a trade's own timeframe the one exit rule holds it for. */
+export const EXIT_HORIZON_BARS = 15;
+
+/** One bar of a scan timeframe, in milliseconds. An hour when unknown. */
+export function barMsFor(timeframe: any) {
+  const tf = String(timeframe || "1h");
+  if (tf === "1d" || tf === "24h") return 86400000;
+  if (tf === "4h") return 4 * 3600000;
+  if (tf === "15m") return 15 * 60000;
+  if (tf === "30m") return 30 * 60000;
+  return 3600000;
+}
 
 /**
- * The desk's one exit rule: the stop, the per-trade loss cap, and the 30-day
- * horizon. Nothing else.
+ * The desk's one exit rule: the stop, the per-trade loss cap, and a horizon of
+ * 15 bars of the trade's own timeframe — 15 hours on the 1h desk, about two
+ * days on 4h, fifteen days on daily. The horizon is in bars, never calendar
+ * days, so a $20 trade is not held for a month.
  *
- * Every other exit this desk ever ran — a fixed target, a break-even stop, a
- * scale-out, a trailing stop, a profit lock, a sentiment flip — was replayed on
- * the same entries and every one made less money. The reason is the same in each
- * measurement: the profit is the tail, so an exit that books a winner early
- * turns the few trades that pay for the rest into ordinary ones. With intrabar
- * stops on 420 live entries a trade, the stop-and-horizon rule reads +7.28%
- * against +1.01% (target 2R), +3.18% (a give-back guard) and +4.60% (the best
- * scale-out); the force 21-rule study in the research workspace reads +7.18%
- * against +1.35% for the old 2R/20-bar bracket. See vps/BACKTEST_RESULTS.md.
+ * Every other exit this desk ran — a fixed target, a break-even stop, a
+ * scale-out, a trailing stop, a profit lock, a sentiment flip — was replayed
+ * with the slot they free counted: whichever exit closes a trade, the next setup
+ * takes its place. Even then the stop-and-horizon rule is the most money per
+ * window and the most per day: 424 trades in 17 bars at +7.19% each and
+ * 0.414% a day, against 518 trades in 11 bars at +4.66% (0.434% a day — the
+ * highest of any rule) and 748 trades at +1.95% for a cut that books at +1R
+ * (0.264% a day). See vps/BACKTEST_RESULTS.md.
  *
  * The stop is checked first and fills at its own level, so a gap never books a
  * better fill than the rule promised; the loss cap is the backstop for a stop
- * that sits too wide or a tape that moved past it; the horizon ends the trade
- * at the close a month after it opened.
+ * that sits too wide or a tape that moved past it.
  */
 export function singleExit(input: {
   side?: any;
@@ -325,7 +335,8 @@ export function singleExit(input: {
   openedAt?: any;
   nowMs?: number;
   maxLossPct?: any;
-  horizonDays?: any;
+  horizonBars?: any;
+  barMs?: any;
 }) {
   const side = String((input && input.side) || "long") === "short" ? "short" : "long";
   const up = side === "long";
@@ -334,18 +345,19 @@ export function singleExit(input: {
   const px = Number(input && input.price) || 0;
   const openedMs = input && input.openedAt ? Date.parse(input.openedAt) : 0;
   const nowMs = Number(input && input.nowMs) || Date.now();
-  const daysHeld = openedMs ? Math.floor((nowMs - openedMs) / 86400000) : 0;
-  const horizon = Math.max(1, Number(input && input.horizonDays) || EXIT_HORIZON_DAYS);
+  const barMs = Number(input && input.barMs) > 0 ? Number(input.barMs) : 3600000;
+  const horizon = Math.max(1, Number(input && input.horizonBars) || EXIT_HORIZON_BARS);
+  const barsHeld = openedMs ? Math.floor((nowMs - openedMs) / barMs) : 0;
   const gainPct = e > 0 && px > 0 ? ((up ? px - e : e - px) / e) * 100 : 0;
   const cap = Number(input && input.maxLossPct) || 0;
   if (s > 0 && px > 0 && (up ? px <= s : px >= s)) {
-    return { exit: true, reason: "stop", price: s, days_held: daysHeld };
+    return { exit: true, reason: "stop", price: s, bars_held: barsHeld };
   }
   if (cap > 0 && gainPct <= -cap) {
-    return { exit: true, reason: "max_loss", price: px, days_held: daysHeld };
+    return { exit: true, reason: "max_loss", price: px, bars_held: barsHeld };
   }
-  if (openedMs && daysHeld >= horizon) {
-    return { exit: true, reason: "time", price: px, days_held: daysHeld };
+  if (openedMs && barsHeld >= horizon) {
+    return { exit: true, reason: "time", price: px, bars_held: barsHeld };
   }
-  return { exit: false, reason: null, price: px, days_held: daysHeld };
+  return { exit: false, reason: null, price: px, bars_held: barsHeld };
 }

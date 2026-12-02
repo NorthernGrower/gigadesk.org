@@ -15,7 +15,7 @@ import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
-import { capPositionSize, losingStreak, riskState, singleExit, riskUnitPct, pctFromR } from "../../shared/risk.ts";
+import { capPositionSize, losingStreak, riskState, singleExit, barMsFor, EXIT_HORIZON_BARS } from "../../shared/risk.ts";
 // every live order goes out under an intent: one identity per order, so a retry
 // after a timeout is the same order to the venue and never a duplicate position
 import { sendWithIntent } from "../../shared/intents.ts";
@@ -835,6 +835,9 @@ export default async function (req) {
           stop: stopNow,
           price,
           openedAt: t.opened_at,
+          // V3 reads daily bars: 15 bars is fifteen days, not a month
+          barMs: barMsFor("1d"),
+          horizonBars: EXIT_HORIZON_BARS,
           maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
         });
         if (v3Rule.exit) {
@@ -842,7 +845,7 @@ export default async function (req) {
             kind: v3Rule.reason === "time" ? "bot_close" : "stop_hit",
             message:
               v3Rule.reason === "time"
-                ? `V3 horizon reached after ${v3Rule.days_held} days, closed at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`
+                ? `Horizon reached after ${v3Rule.bars_held} daily bars, closed at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`
                 : v3Rule.reason === "max_loss"
                   ? `Per-trade loss cap hit — closed at market at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`
                   : `V3 stop hit at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`,
@@ -932,6 +935,10 @@ export default async function (req) {
         stop,
         price,
         openedAt: t.opened_at,
+        // 15 bars of the desk's own scan timeframe: 15 hours on 1h, two days
+        // on 4h — the horizon is bars, never calendar days
+        barMs: barMsFor(deskCfg.timeframe),
+        horizonBars: EXIT_HORIZON_BARS,
         maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
       });
       if (decision.exit) {
@@ -940,7 +947,7 @@ export default async function (req) {
           kind: reason === "time" ? "bot_close" : "stop_hit",
           message:
             reason === "time"
-              ? `30-day horizon reached after ${decision.days_held} days, closed at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`
+              ? `Horizon reached after ${decision.bars_held} bars, closed at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`
               : reason === "max_loss"
                 ? `Max loss guard: the trade reached its per-trade loss cap — closed at market at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`
                 : `Stop hit at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`,

@@ -239,9 +239,10 @@ export function exitFields(form, setNum) {
   return (
     <>
       <p className="rounded-xl border border-border/60 bg-secondary/20 p-3 text-[11px] leading-snug text-muted-foreground">
-        One exit rule: a trade leaves at its stop, at the loss cap below, or 30 days after it opened. Nothing else —
-        every early exit tested (a target, break-even, a trailing stop, a profit lock, a scale-out) made less on the same
-        trades. It only ever closes a trade; a winning run is never cut short.
+        One exit rule: a trade leaves at its stop, at the loss cap below, or 15 bars after it opened — 15 hours on
+        the 1h scan, about two days on 4h, fifteen days on daily. The horizon is bars of the desk's own timeframe,
+        never calendar days. Every early exit tested (a target, break-even, a trailing stop, a profit lock, a
+        scale-out) made less on the same trades, even with the slot each one frees for the next setup counted.
       </p>
       <Field
         label="Max loss per trade %"
