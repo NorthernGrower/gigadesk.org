@@ -550,34 +550,38 @@ the desk's own rule** (the stop, the 20% loss cap, the 15-bar horizon). Price
 data: Binance 1h klines, the same feed the research harness caches, fetched once
 into `vps/output/cache` and replayed from there.
 
-| Run (signal every 6 bars) | window | n | win% | mean | profit factor | max DD | $10k → |
-|---|---|---|---|---|---|---|---|
-| champion on, tape `any` (ships) | 2026-01-03 → 2026-12-02 | 46 | 21.7% | −1.31% | 0.26 | 6.59% | **$9,411.55 (−5.88%)** |
-| champion on, tape `risk_off_only` | same | 29 | 20.7% | −1.63% | 0.19 | 5.36% | $9,534.80 (−4.65%) |
-| champion off (control) | same | 46 | 21.7% | −1.31% | 0.26 | 6.59% | $9,411.55 (−5.88%) |
-| champion on, tape `any` — every 12 bars | same | 15 | 26.7% | −1.36% | 0.25 | 2.49% | $9,797.37 (−2.03%) |
-| champion on, tape `any` — every 12 bars | 2025-07-21 → 2026-12-02 | 37 | 48.6% | +0.01% | 1.00 | 3.61% | $10,000.26 (0.00%) |
-| champion on, tape `risk_off_only` — every 12 bars | same | 29 | 37.9% | −0.58% | 0.50 | 4.08% | $9,830.98 (−1.69%) |
+| Run (one fetch, 2026-01-03 → 2026-12-02, signal every 6 bars) | n | win% | mean | profit factor | max DD | $10k → |
+|---|---|---|---|---|---|---|
+| champion on, tape `any` (ships) | 34 | 26.5% | −1.20% | 0.22 | 4.61% | **$9,600.26 (−4.00%)** |
+| champion on, tape `risk_off_only` (original) | 27 | 22.2% | −1.42% | 0.13 | 4.37% | $9,624.05 (−3.76%) |
+| champion flag off (tape layer only, combo on) | 34 | 26.5% | −1.20% | 0.22 | 4.61% | $9,600.26 (−4.00%) |
+| **combo and champion off (the V2 engine alone)** | **1,864** | 34.6% | −0.49% | 0.60 | **63.77%** | **$3,855.83 (−61.44%)** |
 
-Bitcoin bought and held over the same days: **−34.1%** (2026) and **−49.6%**
-(2025-07 → 2026-12). Every run's exits were the horizon and the stop (`time`
-26-29, `stop` 9-17, plus 2 give-back cuts in the long window); the profits that
-did come were single names (SOL +69, BNB +84, AVAX +21) against a wider bleed.
+Bitcoin bought and held over the same days: **−34.4%**. Phase and step are worth
+as much as the layer: the same window read every 12 bars instead of 6 gives −2.03%
+(15 trades) on one fetch and 0.00% (37 trades) on another, and a second 6-bar fetch
+gave −5.88% (46 trades). So the champion account lands **somewhere between −2%
+and −6% over the year**, against a market that fell 34%.
 
-**Read:** over a bear year the champion keeps the account almost intact — down
-2-6% while bitcoin halves — because its gates keep it out of the market most of
-the time, not because its trades are good: 15-46 trades in eleven months, a 21%
-win rate at the fine sampling, and a profit factor near 0.25. It is a defensive
-filter, not an edge that pays on its own.
+**Read: the half of the champion that filters works, and it works enormously — but
+it makes nothing.** Take the gate stack away and the same engine on the same tape
+takes 1,864 trades and loses 61% of the account at a 64% drawdown; with it, 34
+trades and −4%. It is the difference between a desk that survives a bear year and
+one that does not, and it earns that by staying out of the market (34 entries against
+1,864), not by picking winners: those 34 trades win 26.5% at a profit factor of
+0.22.
 
-**The champion layer itself is inert at the setting the desk ships.** With
-`btc_gate_mode: "any"` the champion's tape veto never fires, and `target_r`
-cannot change under the combo layer, so champion on and champion off produce
-**identical** results. Its original `risk_off_only` tape mode is not an
-improvement either: it trades less (29 against 46 in the bear year, 29 against
-37 over sixteen months) and lands within a point or two either side of the
-shipped setting — better in the falling tape (−4.65% against −5.88%), worse in
-the mixed one (−1.69% against 0.00%). At this sample that is noise, not a rule.
+**The tape half of the champion does nothing.** At the shipped `btc_gate_mode: "any"`
+its veto never fires and `target_r` cannot change under the combo layer, so champion
+on and champion off are **identical** (same 34 trades, −4.00%). Its original
+`risk_off_only` mode is not an improvement either: −3.76% against −4.00%, i.e. inside
+the −2% to −6% the sampling phase alone moves the result by. On this data the tape
+layer is unmeasurable — it is neither an edge nor a drag.
+
+So "champion" as a whole is not a strategy that pays: it is a **filter that keeps
+the account out of a falling tape**, and only its combo half does even that. Its 34
+trades are too few for the per-trade numbers to mean anything; the 1,864-trade
+control is the one that carries a signal.
 
 **It cannot be measured on daily bars at all.** The same replay on daily candles
 passes the gates about once per name per three years: over 1,010 daily setups per
