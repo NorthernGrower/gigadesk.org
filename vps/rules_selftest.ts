@@ -485,4 +485,22 @@ assert(
   "the five-minute guard leaves it alone as well",
 );
 
+// the correlation cap is not a switch on the rules panels: two settings a reader
+// could not explain are gone from both panels and their save. The cap itself still
+// runs, at the share and threshold that were measured, so a book that never set it
+// keeps the protection and a saved value is still honoured by the engine.
+const fieldsSrc = Deno.readTextFileSync(new URL("../src/components/bot/ruleFields.jsx", import.meta.url));
+assert(!/Correlation cap %/.test(fieldsSrc), "the rules panel no longer offers a correlation cap");
+assert(!/Correlation threshold/.test(fieldsSrc), "nor its threshold");
+for (const panel of ["PaperRules", "LiveRules"]) {
+  const src = Deno.readTextFileSync(new URL(`../src/components/bot/${panel}.jsx`, import.meta.url));
+  assert(!/correlation_cap_pct/.test(src), `the ${panel} panel sets no correlation cap`);
+}
+const usdKeys = Deno.readTextFileSync(new URL("../src/lib/bookRules.js", import.meta.url));
+assert(!/correlation_cap_pct/.test(usdKeys), "and the panel key list carries neither");
+assert(/Number\(view\.correlation_cap_pct \?\? 40\)/.test(cycle), "the cap still runs at its default share");
+assert(/Number\(view\.correlation_threshold \?\? 0\.7\)/.test(cycle), "and its default threshold");
+assert(BOOK_RULE_DEFAULTS.correlation_cap_pct === 40, "a book with none saved keeps the measured 40%");
+assert(BOOK_RULE_DEFAULTS.correlation_threshold === 0.7, "and the measured 0.7 threshold");
+
 console.log(`\nrules selftest passed: ${checks} checks`);

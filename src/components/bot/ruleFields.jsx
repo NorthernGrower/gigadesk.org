@@ -202,18 +202,6 @@ export function riskFields(form, setNum) {
       <Field label="Cooldown (minutes)" hint="How long a coin is left alone after a trade closes.">
         <Input className="num" inputMode="numeric" value={form.cooldown_minutes} onChange={setNum('cooldown_minutes')} />
       </Field>
-      <Field
-        label="Correlation cap %"
-        hint="The open positions whose daily chart moves with a new entry may take at most this share of the book — eight coins that move together are one wager, however many slots they fill. It only ever refuses a new entry, and a chart it cannot read never blocks one. 0 turns it off."
-      >
-        <Input className="num" inputMode="decimal" value={form.correlation_cap_pct} onChange={setNum('correlation_cap_pct')} />
-      </Field>
-      <Field
-        label="Correlation threshold"
-        hint="How closely two daily charts must move together before the cap counts them as one bet. 0.7 means they move as one; 0.9 only near-identical charts."
-      >
-        <Input className="num" inputMode="decimal" value={form.correlation_threshold} onChange={setNum('correlation_threshold')} />
-      </Field>
     </div>
   );
 }

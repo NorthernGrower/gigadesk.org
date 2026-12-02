@@ -131,12 +131,8 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
         btc_gate: live.btc_gate,
         margin_engine: isBtc ? false : live.margin_engine,
         margin_leverage: Math.max(1, Math.min(5, Math.round(Number(live.margin_leverage) || 2))),
-        max_trade_loss_pct: roundTo(live.max_trade_loss_pct, 1),
-        // the correlation cap: its share as a whole percent, and the correlation
-        // two charts need before they count as one bet, kept inside a sane band
-        correlation_cap_pct: Math.max(0, Math.min(100, roundTo(Number(live.correlation_cap_pct), 0) || 0)),
-        correlation_threshold: Math.max(0.2, Math.min(0.95, roundTo(Number(live.correlation_threshold) || 0.7, 2))),
-        pyramid: live.pyramid === true,
+      max_trade_loss_pct: roundTo(live.max_trade_loss_pct, 1),
+      pyramid: live.pyramid === true,
         harmonic_algo: live.harmonic_algo === true,
         v3_algo: live.v3_algo === true,
         always_take_top: live.always_take_top === true,

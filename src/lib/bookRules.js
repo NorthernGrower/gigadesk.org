@@ -6,9 +6,6 @@ const USD_KEYS = [
   'cooldown_minutes', 'trailing_stop', 'trailing_trigger_pct', 'trailing_distance_pct',
   'allow_shorts', 'trading_style', 'timeframe', 'market_cap_scope', 'sentiment_watch',
   'confluence_v2', 'engine_v2', 'champion_engine', 'btc_gate', 'max_trade_loss_pct',
-  // the correlation cap: what share of a book one cluster of positions that move
-  // together may take, and how closely two charts must move to be one cluster
-  'correlation_cap_pct', 'correlation_threshold',
   'pyramid', 'v3_algo', 'v3_exit', 'v3_profile', 'harmonics', 'always_take_top',
   'harmonic_algo', 'always_take_count', 'analyst_on', 'dominance',
   // the profit lock belongs to every book: a paper winner is protected by the
