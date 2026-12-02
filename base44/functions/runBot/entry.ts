@@ -899,8 +899,8 @@ export default async function (req) {
           // the rule the row was opened under, so the desk names it beside the
           // position instead of leaving the reader to infer it from the plan
           entry_source: t.entry_source || "v3",
-          v3_days_held: due.days_held,
-          v3_horizon_bars: Number(t.v3_horizon_bars) || 30,
+          v3_days_held: v3Rule.bars_held,
+          v3_horizon_bars: EXIT_HORIZON_BARS,
           quote_asset: posQuote,
         });
         continue;
