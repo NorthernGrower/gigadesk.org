@@ -248,6 +248,9 @@ assert(
   singleExit({ ...freshTrade, price: 101.4, peak: 101.6, lockOn: true, lockArmPct: 0.5, lockKeepPct: 100 }).reason === "trailing",
   "and a 1.6% peak does — over the 0.68% round trip with room",
 );
-assert(!/profitLock\(/.test(runBot) && /lockArmPct: Number\(deskCfg\.lock_arm_pct/.test(runBot), "the cycle passes the lock's own settings to the one rule");
+assert(
+  !/profitLock\(/.test(runBot) && /\.\.\.lockSettings\(deskCfg\)/.test(runBot),
+  "the cycle passes the lock's own settings to the one rule, through one reader",
+);
 
 console.log("risk selftest passed");
