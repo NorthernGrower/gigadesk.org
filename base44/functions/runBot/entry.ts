@@ -15,7 +15,7 @@ import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
-import { capPositionSize, losingStreak, riskState, singleExit, barMsFor, EXIT_HORIZON_BARS } from "../../shared/risk.ts";
+import { capPositionSize, losingStreak, riskState, singleExit, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
 // every live order goes out under an intent: one identity per order, so a retry
 // after a timeout is the same order to the venue and never a duplicate position
 import { sendWithIntent } from "../../shared/intents.ts";
@@ -835,6 +835,7 @@ export default async function (req) {
           stop: stopNow,
           price,
           openedAt: t.opened_at,
+          peak: Number(t.mfe_price) || 0,
           // V3 reads daily bars: 15 bars is fifteen days, not a month
           barMs: barMsFor("1d"),
           horizonBars: EXIT_HORIZON_BARS,
@@ -842,13 +843,15 @@ export default async function (req) {
         });
         if (v3Rule.exit) {
           const ok = await closeOut(t, side, v3Rule.price, v3Rule.reason, v3Marks, (pnl) => ({
-            kind: v3Rule.reason === "time" ? "bot_close" : "stop_hit",
+            kind: v3Rule.reason === "stop" || v3Rule.reason === "max_loss" ? "stop_hit" : "bot_close",
             message:
               v3Rule.reason === "time"
                 ? `Horizon reached after ${v3Rule.bars_held} daily bars, closed at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`
-                : v3Rule.reason === "max_loss"
-                  ? `Per-trade loss cap hit — closed at market at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`
-                  : `V3 stop hit at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`,
+                : v3Rule.reason === "trailing"
+                  ? `Run booked: closed at ${round(v3Rule.price, 8)} after giving back ${EXIT_GIVE_R}R from the best price. P&L ${round(pnl)} USD.`
+                  : v3Rule.reason === "max_loss"
+                    ? `Per-trade loss cap hit — closed at market at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`
+                    : `V3 stop hit at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`,
           }));
           if (!ok) continue;
           continue;
@@ -935,6 +938,7 @@ export default async function (req) {
         stop,
         price,
         openedAt: t.opened_at,
+        peak: Number(t.mfe_price) || 0,
         // 15 bars of the desk's own scan timeframe: 15 hours on 1h, two days
         // on 4h — the horizon is bars, never calendar days
         barMs: barMsFor(deskCfg.timeframe),
@@ -944,13 +948,15 @@ export default async function (req) {
       if (decision.exit) {
         const reason = decision.reason;
         const ok = await closeOut(t, side, decision.price, reason, updates, (pnl) => ({
-          kind: reason === "time" ? "bot_close" : "stop_hit",
+          kind: reason === "stop" || reason === "max_loss" ? "stop_hit" : "bot_close",
           message:
             reason === "time"
               ? `Horizon reached after ${decision.bars_held} bars, closed at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`
-              : reason === "max_loss"
-                ? `Max loss guard: the trade reached its per-trade loss cap — closed at market at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`
-                : `Stop hit at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`,
+              : reason === "trailing"
+                ? `Run booked: closed at ${round(decision.price, 8)} after giving back ${EXIT_GIVE_R}R from the best price. P&L ${round(pnl)} USD.`
+                : reason === "max_loss"
+                  ? `Max loss guard: the trade reached its per-trade loss cap — closed at market at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`
+                  : `Stop hit at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`,
         }));
         if (!ok) continue;
       } else {

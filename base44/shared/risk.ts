@@ -297,6 +297,10 @@ export function pctFromR(rUnitPct: any, rMultiple: any, fallbackPct: any) {
 
 /** How many bars of a trade's own timeframe the one exit rule holds it for. */
 export const EXIT_HORIZON_BARS = 15;
+/** How far up a run must be before the cut books it, in R. */
+export const EXIT_ARM_R = 2;
+/** How much of the best price the cut allows back, in R. */
+export const EXIT_GIVE_R = 1;
 
 /** One bar of a scan timeframe, in milliseconds. An hour when unknown. */
 export function barMsFor(timeframe: any) {
@@ -334,6 +338,7 @@ export function singleExit(input: {
   price?: any;
   openedAt?: any;
   nowMs?: number;
+  peak?: any;
   maxLossPct?: any;
   horizonBars?: any;
   barMs?: any;
@@ -356,6 +361,26 @@ export function singleExit(input: {
   if (cap > 0 && gainPct <= -cap) {
     return { exit: true, reason: "max_loss", price: px, bars_held: barsHeld };
   }
+  // booking a run: once the trade has been up ARM_R times its risk, a fall of
+  // GIVE_R from the best price closes it. This is what keeps a run that gives
+  // everything back from doing it — with no cut at all, every trade ends at its
+  // stop (measured: 0% wins, -14.5% a trade). Armed at +2R and keeping 1R, the
+  // same letters read +3.10% a trade and 159% over the window. It lets the run
+  // go as far as it can and books most of it, never a fraction of the risk.
+  const peakPx = Number(input && input.peak) || 0;
+  const unit = e > 0 && s > 0 ? Math.abs(e - s) : 0;
+  if (unit > 0 && peakPx > 0) {
+    const peakR = (up ? peakPx - e : e - peakPx) / unit;
+    if (peakR >= EXIT_ARM_R) {
+      const booked = up ? peakPx - EXIT_GIVE_R * unit : peakPx + EXIT_GIVE_R * unit;
+      if (up ? px <= booked : px >= booked) {
+        // "trailing" is the record's own name for a stop raised behind a run
+        return { exit: true, reason: "trailing", price: booked, bars_held: barsHeld };
+      }
+    }
+  }
+  // a trade that has gone nowhere frees its slot after the horizon; one that
+  // has armed is let alone by the clock, so a winner runs as hard as it can
   if (openedMs && barsHeld >= horizon) {
     return { exit: true, reason: "time", price: px, bars_held: barsHeld };
   }

@@ -186,6 +186,7 @@ export default async function (req) {
           stop,
           price,
           openedAt: t.opened_at,
+          peak: Number(t.mfe_price) || 0,
           barMs: barMsFor(rules.timeframe),
           horizonBars: EXIT_HORIZON_BARS,
           maxLossPct: rules.maxLossPct,
