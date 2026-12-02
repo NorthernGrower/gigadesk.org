@@ -331,7 +331,7 @@ function simulate(barsBySymbol: Map<string, Bar[]>, run: Run) {
 // ---------------------------------------------------------------- run
 
 console.log(`CHAMPION BACKTEST — ${TF} klines, $${START.toLocaleString("en-US")} portfolio`);
-console.log(`risk ${RISK_PCT}%/trade · ${MAX_OPEN} slots · ${MAX_POSITION_PCT}% position cap · ${COST * 100} bps round trip · ${HORIZON}-bar horizon`);
+console.log(`risk ${RISK_PCT}%/trade · ${MAX_OPEN} slots · ${MAX_POSITION_PCT}% position cap · ${(COST * 100).toFixed(2)}% round trip · ${HORIZON}-bar horizon`);
 console.log(`signals every ${STEP} bar(s) · profit lock: ${LOCK ? "ON (arm 2%, keep 80%)" : "off"} · next-open fill · exits on the close\n`);
 
 const barsBySymbol = new Map<string, Bar[]>();
@@ -362,7 +362,7 @@ const runs: Run[] = [
 for (const run of runs) {
   const r = simulate(barsBySymbol, run);
   console.log(`\n=== ${r.label}`);
-  console.log(`  ${r.from} → ${r.to} (${r.bars} days)`);
+  console.log(`  ${r.from} → ${r.to} (${r.bars} bars)`);
   console.log(`  $${START.toLocaleString("en-US")} → $${r.final.toFixed(2)}  ${r.ret >= 0 ? "+" : ""}${r.ret.toFixed(2)}%`);
   console.log(`  trades ${r.n} · win ${r.win.toFixed(1)}% · avg ${r.mean.toFixed(2)}%/trade · profit factor ${r.pf === Infinity ? "∞" : r.pf.toFixed(2)} · max drawdown ${r.maxDd.toFixed(2)}% · held ${r.avgBars.toFixed(0)} bars`);
   console.log(`  windows   train n=${r.train.n} win=${r.train.win.toFixed(0)}% avg=${r.train.mean.toFixed(2)}% equity $${r.train.end.toFixed(0)}`);
