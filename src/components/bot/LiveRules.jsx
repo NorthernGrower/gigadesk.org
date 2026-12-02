@@ -47,7 +47,7 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       trailing_distance_pct: lr.trailing_distance_pct ?? 1.5,
       profit_lock: lr.profit_lock === true,
       lock_arm_pct: lr.lock_arm_pct ?? 6,
-      lock_keep_pct: lr.lock_keep_pct ?? 100,
+      lock_keep_pct: lr.lock_keep_pct ?? 80,
       trading_style: lr.trading_style ?? 'mild',
       timeframe: lr.timeframe ?? '1h',
       market_cap_scope: lr.market_cap_scope ?? 'all',
@@ -335,9 +335,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
           value={live.desk_notes || ''}
           onChange={(e) => setLive((prev) => ({ ...prev, desk_notes: e.target.value }))}
           placeholder={
-            'Selections this build made: profit lock OFF by default and per book (this book only — the other book keeps its own switch); arm 2% from the entry (1.5% is the hard floor, a little over the 0.68% round trip); keep 100% of the peak; exit horizon 15 bars of the desk timeframe; max loss per trade 20%.\n' +
-            'Your answers so far: arm from the entry, one switch per book with no bleed-over, and a 1h arm that clears the fees.\n' +
-            'Open questions: 1) keep 100% puts the stop at the peak — a real stop there can slip on a fast bar; would you rather 80%? 2) should the 4h book default to 3% rather than inheriting 2%? Type the answers here and they save with the rules.'
+            'Selections this build made: profit lock OFF by default and per book (this book only — the other book keeps its own switch); arm 2% from the entry (1.5% is the hard floor, a little over the 0.68% round trip); keep 80% of the peak, so a 6% run books 4.8%; exit horizon 15 bars of the desk timeframe; max loss per trade 20%.\n' +
+            'Your answers so far: arm from the entry, one switch per book with no bleed-over, a 1h arm that clears the fees, and 80% of the run locked.\n' +
+            'Open questions: 1) should a 4h book default to 3% rather than 2%? 2) with the lock on, should the 15-bar horizon still close a trade that never armed — or hold it longer? Type the answers here and they save with the rules.'
           }
         />
       </div>

@@ -175,8 +175,8 @@
     },
     "lock_keep_pct": {
       "type": "number",
-      "default": 100,
-      "description": "How much of the best gain the lock keeps, as a percent of the peak gain. 100 puts the stop at the peak: any pullback books the run. 50 keeps half, so a run can breathe. 0 leaves the stop where it was"
+      "default": 80,
+      "description": "How much of the best gain the lock keeps, as a percent of the peak gain. 80 locks 80% of the run: a trade that reaches 6% books 4.8%, leaving the rest for a market maker's wick through the peak. 100 puts the stop at the peak, where any pullback books it; 50 keeps half so a run can breathe"
     },
     "lock_arm_r": {
       "type": "number",

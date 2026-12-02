@@ -266,7 +266,7 @@ export function exitFields(form, setNum, setV) {
           </Field>
           <Field
             label="Keep % of the peak"
-            hint="How much of the best gain the stop keeps. 100 puts the stop at the peak — any pullback books it; 50 keeps half, so a run can breathe."
+            hint="How much of the best gain the stop keeps. 80 locks 80% of the run — a trade that reaches 6% books 4.8% — which leaves room for a market maker's wick through the peak. 100 puts the stop at the peak, where any pullback books it; 50 keeps half, so a run can breathe."
           >
             <Input className="num" inputMode="decimal" value={form.lock_keep_pct} onChange={setNum('lock_keep_pct')} />
           </Field>

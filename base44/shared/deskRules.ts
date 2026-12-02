@@ -67,7 +67,7 @@ export const LIVE_DEFAULTS = {
   // other exit, the horizon included
   profit_lock: false,
   lock_arm_pct: 2,
-  lock_keep_pct: 100,
+  lock_keep_pct: 80,
   // the live profit lock: armed at +2%, keeping half of the best profit. It
   // runs on the five-minute desk guard, so it holds with the app closed, and
   // it only ever raises a stop

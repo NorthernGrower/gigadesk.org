@@ -36,7 +36,7 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
       // by the same rule a live one is
       profit_lock: view.profit_lock === true,
       lock_arm_pct: view.lock_arm_pct ?? 6,
-      lock_keep_pct: view.lock_keep_pct ?? 100,
+      lock_keep_pct: view.lock_keep_pct ?? 80,
       trailing_trigger_pct: view.trailing_trigger_pct ?? 3,
       trailing_distance_pct: view.trailing_distance_pct ?? 1.5,
       allow_shorts: view.allow_shorts ?? true,

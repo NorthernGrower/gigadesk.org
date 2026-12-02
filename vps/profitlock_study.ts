@@ -32,6 +32,10 @@ const LOCKS: Lock[] = [
   { name: "no lock (today)", off: true },
   { name: "arm 1.5%, keep all", armPct: 1.5, giveback: 0 },
   { name: "arm 2%, keep all", armPct: 2, giveback: 0 },
+  // the desk's own choice: keep 80% of the run, leaving 20% for a wick
+  { name: "arm 1.5%, keep 80%", armPct: 1.5, giveback: 20 },
+  { name: "arm 2%, keep 80%", armPct: 2, giveback: 20 },
+  { name: "arm 3%, keep 80%", armPct: 3, giveback: 20 },
   { name: "arm 2%, give 25%", armPct: 2, giveback: 25 },
   { name: "arm 3%, keep all", armPct: 3, giveback: 0 },
   { name: "arm 3%, give 25%", armPct: 3, giveback: 25 },

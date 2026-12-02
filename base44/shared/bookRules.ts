@@ -97,10 +97,11 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   pyramid: false,
   // the profit lock is off unless the owner turns it on, and its arm starts at
   // 2% — about three times the 0.68% round trip, so a 1h trade cannot lock a
-  // "profit" the fees would eat
+  // "profit" the fees would eat. It keeps 80% of the best gain: a run to 6%
+  // locks 4.8% and a market maker's wick through the peak takes the rest
   profit_lock: false,
   lock_arm_pct: 2,
-  lock_keep_pct: 100,
+  lock_keep_pct: 80,
   // the add trigger is baked in at 1.5%; no per-book value any more
   v3_algo: false,
   v3_exit: false,

@@ -27,7 +27,7 @@ const BOOK_KEYS = {
 // the profit lock is each book's own switch, with its own two settings: a book
 // that never saved one is off, whatever the other book runs
 const LOCK_KEYS = ['profit_lock', 'lock_arm_pct', 'lock_keep_pct'];
-const LOCK_DEFAULTS = { profit_lock: false, lock_arm_pct: 2, lock_keep_pct: 100 };
+const LOCK_DEFAULTS = { profit_lock: false, lock_arm_pct: 2, lock_keep_pct: 80 };
 
 export function bookRuleSet(config, desk, book) {
   if (desk === 'live') {
