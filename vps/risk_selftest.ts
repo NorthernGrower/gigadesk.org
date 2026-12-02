@@ -2,7 +2,7 @@
 //   deno run vps/risk_selftest.ts
 // Pure functions, synthetic inputs, non-zero exit on the first failed assertion.
 
-import { capPositionSize, drawdownPct, losingStreak, profitLock, riskState, safetyExit, trailingStop } from "../base44/shared/risk.ts";
+import { capPositionSize, drawdownPct, losingStreak, profitLock, riskState, safetyExit, trailingStop, riskUnitPct, pctFromR } from "../base44/shared/risk.ts";
 import { v3ExitDue } from "../base44/shared/v3algo.ts";
 
 function assert(ok: boolean, label: string) {
@@ -177,5 +177,37 @@ assert(shortGuard(shortRow, 96.1) != null, "the same holds for a short with a ra
 const wide = { v3_stop: 80, v3_horizon_bars: 30, opened_at: new Date().toISOString() };
 assert(v3ExitDue({ trade: wide, price: 89 }).exit === false, "V3's own exit would hold an 11% loser to the horizon");
 assert(safetyExit({ side: "long", entry: 100, stop: wide.v3_stop, price: 89, maxLossPct: 10 })!.reason === "max_loss", "the desk's loss cap closes it first");
+
+// ---- the overlays stated in R instead of percent of price. 1R is the trade's
+// own stop distance, read from its plan, so the same multiple means the same
+// risk on a pair whose stop is 2% away and one whose stop is 9% away.
+const unit5 = riskUnitPct({ entry: 100, target: 110, targetR: 2 });
+assert(Math.abs(unit5 - 5) < 1e-9, "1R is the stop distance read from the plan, not a percent");
+const unit9 = riskUnitPct({ entry: 100, target: 118, targetR: 2 });
+assert(Math.abs(unit9 - 9) < 1e-9, "a wider stop is a wider R");
+assert(riskUnitPct({ entry: 100 }) === 0, "a row with no plan has no R");
+assert(riskUnitPct({ entry: 0, target: 10, targetR: 2 }) === 0, "an entry of zero has no R");
+assert(Math.abs(pctFromR(unit5, 1.5, 2) - 7.5) < 1e-9, "a 1.5R arm is 7.5% of price on a 5% unit");
+assert(Math.abs(pctFromR(unit9, 1.5, 2) - 13.5) < 1e-9, "and 13.5% on a 9% unit — the same risk");
+assert(pctFromR(0, 1.5, 2) === 2, "with no readable R the stored percent stands");
+assert(pctFromR(5, 0, 2) === 2, "a zero R multiple falls back to the percent too");
+// the point of the change: the same percent was a different rule on every pair
+assert(Math.abs(2 / unit5 - 0.4) < 1e-9 && Math.abs(2 / unit9 - 0.2222) < 0.001,
+  "the old flat 2% arm was 0.4R on a 5% stop and 0.22R on a 9% one");
+
+// ---- and the wiring, read off the source: V3 positions carry no overlay at
+// all, and every remaining overlay is stated in R.
+const runBot = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts", import.meta.url));
+const guard = Deno.readTextFileSync(new URL("../base44/functions/deskGuard/entry.ts", import.meta.url));
+const v3Branch = runBot.slice(runBot.indexOf("if (t.v3_algo === true) {"), runBot.indexOf("const gainPct ="));
+assert(v3Branch.length > 0, "the V3 exit branch is found");
+assert(!v3Branch.includes("profitLock("), "a V3 position is never profit-locked in the cycle");
+assert(!v3Branch.includes("trailingStop("), "and never trailed: its exit is the 2xATR stop and the horizon");
+assert(v3Branch.includes("v3ExitDue("), "the horizon exit still runs on it");
+assert(guard.includes("t.v3_algo !== true"), "the scheduled guard skips the lock on a V3 row too");
+assert(runBot.includes("atR(deskCfg.lock_arm_r") && runBot.includes("atR(deskCfg.trail_distance_r"),
+  "the desk's lock and trail are sized in R in the cycle");
+assert(guard.includes("pctFromR(") && guard.includes("riskUnitPct("),
+  "and the guard's lock arm is sized in R as well");
 
 console.log("risk selftest passed");

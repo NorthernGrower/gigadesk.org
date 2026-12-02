@@ -17,6 +17,11 @@ export const BOOK_RULE_KEYS = [
   "trailing_stop",
   "trailing_trigger_pct",
   "trailing_distance_pct",
+  // the same two rules stated in R, which is the form that travels: 1.5% behind
+  // the peak is 0.75R on a 2% stop and 0.3R on a 5% one
+  "trail_trigger_r",
+  "trail_distance_r",
+  "lock_arm_r",
   "allow_shorts",
   "trading_style",
   "timeframe",
@@ -65,6 +70,9 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   trailing_stop: true,
   trailing_trigger_pct: 3,
   trailing_distance_pct: 1.5,
+  trail_trigger_r: 2,
+  trail_distance_r: 1.5,
+  lock_arm_r: 1.5,
   allow_shorts: true,
   trading_style: "mild",
   timeframe: "1h",

@@ -344,3 +344,61 @@ different timeframe from the desk's 1h, the sample is small, and at realistic
 costs it is within noise. It is not a case for promotion.
 
 H2 is closed. Nothing in the bot changed.
+
+
+
+## The exit overlays, replayed the way the live desk fills them
+
+Every desk-exit number above was measured on **closing prices**: a bar whose low
+pierced the stop, then closed back above it, was never stopped out. The live desk
+tests the price every cycle and every five minutes on the desk guard, so it fills
+**inside the bar**. Re-running V3 loose on the ten Kraken daily series out of
+sample, with a bar whose low reaches the stop filling at the stop, changes the
+answer (68 bps round trip):
+
+| Exit | n | win | mean/trade | median | t | avg bars held |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2xATR stop + 30-bar horizon (the measured rule) | 52 | 38.5% | **+2.99%** | −5.17% | 1.11 | 17 |
+| + the desk's trail (3% trigger / 1.5% distance) | 102 | 57.8% | **−0.74%** | +2.40% | −0.85 | 4 |
+| + the desk's profit lock (+2% arm / give back half) | 115 | 55.7% | **−0.53%** | +0.21% | −1.08 | 2 |
+
+The overlays lift the win rate twenty points and take the money negative. Sizing
+them in ATR instead of percent does not rescue them: a 2xATR trail after +2ATR
+reads −0.63%, 3xATR −0.33%, 4xATR −0.69%, and a lock armed at 2xATR reading
++0.03%. On the same entries the stop is doing the work and the overlays are only
+paying the spread twice.
+
+The arithmetic behind it: on these names a 2xATR stop is about 9% of price, so a
+"+2% arm" is **0.2R**, and the lock then keeps half of it. The same 2% on a 1h
+trade with a 2% stop is 1.0R — one number, two completely different rules. The
+1h book is the worst case of all: 1h ATR is 0.8–1.1% on the majors, so the stop
+clamps to 0.7–2.2% and the 0.68% round trip is **31–95% of the whole risk unit**
+before any exit is considered.
+
+Also measured here, and not adopted: horizon 10 bars −1.35%, 20 bars +0.66%,
+30 bars +3.01%, 40 bars +3.58%, 60 bars +0.76%; stop 1xATR +0.79%, 1.5xATR
++0.63%, 2xATR +3.01%, 2.5xATR +3.17%, 3xATR +1.92%. The 2xATR / 30-bar shape is
+the plateau, which is why the rule stays and only the overlays go.
+
+Concentration, for the record: the best three trades are **71%** of V3's pooled
+profit on this sample, and dropping them takes the mean from +4.60% to +1.43%.
+An exit that clips a winner early is therefore not a marginal change.
+
+### What changed in the code
+
+- A V3 position is no longer trailed or profit-locked, in the cycle or on the
+  scheduled guard. It keeps its 2xATR stop, the horizon and the per-trade loss
+  cap.
+- Every remaining overlay is stated in **R**: `trail_trigger_r` (2),
+  `trail_distance_r` (1.5) and `lock_arm_r` (1.5), converted per trade from the
+  plan's own 1R. The stored percentages stay as the fallback for a row with no
+  readable R — an import, a manual buy, an older trade.
+- V3 gains the **volatility band** from `COIN_SELECTION.md`: ATR 2–6% of price.
+  Bucket evidence was ATR% 2–4% +1.10%, 4–6% −0.69%, 6–10% −3.22%, and the
+  `selection5_vol` composition was the best variant measured (+10.31%) on a
+  sample that failed its floor. It is a measurable gate with a measurable
+  direction, and it ships with the band as a number, not a belief.
+
+Nothing here is a promotion on its own: the band needs a sample-floor run on more
+names, and the R-based overlays need a forward read, because the harness cannot
+see the queue position or the spread the live desk pays.

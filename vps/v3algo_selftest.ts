@@ -29,20 +29,34 @@ assert(closedBars(withForming).length === candles.length, "closedBars drops the 
 assert(closedBars(candles).length === candles.length, "closedBars keeps a closed series");
 
 // 2. evaluateV3: the synthetic breakout + formation + liquidity + regime passes
-const ev = evaluateV3({ candles, btcAboveSma200: true });
+// (the volatility band is held open here: these bars move ~0.15% a day, far
+// below the 2-6% the 2xATR stop is measured in, and section 9 tests the band)
+const OPEN_BAND = [0, 100];
+const ev = evaluateV3({ candles, btcAboveSma200: true, atrBand: OPEN_BAND });
 assert(ev.state === "entry", "evaluateV3 returns entry for the synthetic setup");
 assert(ev.gates.entry_signal && ev.gates.liquidity && ev.gates.regime && ev.gates.confluence,
-  "all four V3 gates pass");
+  "all four original V3 gates pass");
 assert(ev.formations.length > 0, "a survivor formation is named");
 assert(ev.atr > 0, "ATR is positive");
 const atrNow = Number(ev.atr);
 
+// 9. the volatility band, from the coin-selection study: a 2xATR stop is the
+// right distance in the 2-6% daily range and the wrong one outside it
+const quiet = evaluateV3({ candles, btcAboveSma200: true, atrBand: [2, 6] });
+assert(quiet.state === "none" && quiet.gates.volatility === false,
+  "a coin ranging under 2% a day is refused by the volatility band");
+assert((quiet.reason || "").includes("band"), "and the reason names the band");
+assert(quiet.passed === false, "so the setup is not an entry");
+const wideBand = evaluateV3({ candles, btcAboveSma200: true, atrBand: [0, 100] });
+assert(wideBand.gates.volatility === true, "an open band lets the same bar through");
+assert(wideBand.atr_pct > 0 && wideBand.atr_pct < 2, "and the reading says how quiet it was");
+
 // 3. regime gate fails closed
-const off = evaluateV3({ candles, btcAboveSma200: false });
+const off = evaluateV3({ candles, btcAboveSma200: false, atrBand: OPEN_BAND });
 assert(off.state === "none" && off.gates.regime === false, "regime gate fails closed");
 
 // 4. liquidity gate
-const thin = evaluateV3({ candles, btcAboveSma200: true, minAdvUsd: 1e12 });
+const thin = evaluateV3({ candles, btcAboveSma200: true, minAdvUsd: 1e12, atrBand: OPEN_BAND });
 assert(thin.state === "none" && thin.gates.liquidity === false, "liquidity floor rejects thin pairs");
 
 // 5. the plan: a 2xATR stop below entry, no target
@@ -73,10 +87,10 @@ assert(timedOut.exit && timedOut.reason === "time" && timedOut.price === 120, "h
 
 // 7. profiles: the loose default trades with the regime gate, the aggressive
 // profile ignores it, and strict still demands a survivor formation
-const aggressive = evaluateV3({ candles, btcAboveSma200: false, profile: "aggressive" });
+const aggressive = evaluateV3({ candles, btcAboveSma200: false, profile: "aggressive", atrBand: OPEN_BAND });
 assert(aggressive.state === "entry", "aggressive profile trades without the BTC trend gate");
 assert(aggressive.gates.regime === true, "a gate the profile does not require reports true");
-const strict = evaluateV3({ candles, btcAboveSma200: true, profile: "strict" });
+const strict = evaluateV3({ candles, btcAboveSma200: true, profile: "strict", atrBand: OPEN_BAND });
 assert(strict.state === "entry" && strict.gates.confluence === true,
   "strict profile still requires a survivor formation");
 

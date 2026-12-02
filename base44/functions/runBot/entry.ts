@@ -15,7 +15,7 @@ import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
-import { capPositionSize, losingStreak, riskState, profitLock, trailingStop } from "../../shared/risk.ts";
+import { capPositionSize, losingStreak, riskState, profitLock, trailingStop, riskUnitPct, pctFromR } from "../../shared/risk.ts";
 // every live order goes out under an intent: one identity per order, so a retry
 // after a timeout is the same order to the venue and never a duplicate position
 import { sendWithIntent } from "../../shared/intents.ts";
@@ -797,17 +797,12 @@ export default async function (req) {
       }
 
       // ---- V3 positions hold to the algorithm's own exit, which is the one that
-      // was measured: a 2xATR daily stop and a 30-bar horizon, no target. The
-      // scored exits — target, break-even, scale-out, pyramid and the sentiment
-      // pass — stay out of the way, because they change the tested rule.
-      //
-      // The STOP is the exception, and it always comes first. V3's own 2xATR
-      // stop is the floor: the desk's protective rules may only raise it — the
-      // trailing stop when the desk trails, the profit lock when it is armed —
-      // and the per-trade loss cap still applies on top. A run that reverses is
-      // closed at the raised stop instead of riding back to the entry stop, so
-      // V3 can never hide a stop or give a winner back; only what survives the
-      // stop is held to the horizon.
+      // was measured: a 2xATR daily stop and a 30-bar horizon, no target. Every
+      // scored exit stays out of the way — target, break-even, scale-out,
+      // pyramid, the sentiment pass, and (since the intrabar replay) the
+      // trailing stop and the profit lock as well, because those two change the
+      // tested rule into a losing one. The stop and the per-trade loss cap still
+      // apply in full; only what survives them is held to the horizon.
       if (t.v3_algo === true) {
         const v3Stop = Number(t.v3_stop) || Number(t.stop_price) || 0;
         const filed = Number(t.stop_price) || 0;
@@ -816,44 +811,17 @@ export default async function (req) {
         let stopNow = v3Stop;
         if (filed > 0) stopNow = side === "long" ? Math.max(stopNow, filed) : Math.min(stopNow, filed);
         const v3Marks: Record<string, any> = {};
-        const v3PeakBefore = Number(t.peak_price) || entry;
-        let v3Peak = v3PeakBefore;
-        const v3Trail = trailingStop({
-          side,
-          entry,
-          stop: stopNow,
-          peak: v3Peak,
-          price,
-          triggerPct: Number(deskCfg.trailing_trigger_pct ?? 3),
-          distancePct: Number(deskCfg.trailing_distance_pct ?? 1.5),
-          on: deskCfg.trailing_stop !== false,
-        });
-        if (v3Trail) {
-          if (v3Trail.raised) stopNow = v3Trail.stop;
-          v3Peak = v3Trail.peak;
-          if (v3Peak !== v3PeakBefore) v3Marks.peak_price = round(v3Peak, 8);
-        }
-        // and the profit lock keeps a share of the best price it reached, on a
-        // paper book as well as a live one
-        if (deskCfg.profit_lock !== false) {
-          const v3Lock = profitLock({
-            side,
-            entry,
-            stop: stopNow,
-            peak: v3Peak,
-            price,
-            armPct: Number(deskCfg.lock_arm_pct ?? 2) || 0,
-            givebackPct: Number(deskCfg.giveback_pct ?? 50) || 0,
-          });
-          if (v3Lock) {
-            v3Peak = v3Lock.peak;
-            if (v3Peak !== v3PeakBefore) v3Marks.peak_price = round(v3Peak, 8);
-            if (v3Lock.raised) stopNow = v3Lock.stop;
-          }
-        }
-        // the stop the trade is protected by now, filed on both fields so the
-        // scheduled guard and the next cycle enforce the same level
-        const raisedStop = stopNow > 0 && round(stopNow, 8) !== round(v3Stop, 8);
+        // V3 keeps the exit it was measured with: the 2xATR stop and the 30-bar
+        // horizon, and nothing else. The desk's trailing stop and profit lock
+        // are deliberately NOT applied to a V3 position. Both are stated in
+        // percent of price, which on a stop this wide is a fraction of the
+        // trade's own risk — 2xATR is around 9% on these names, so the +2% lock
+        // arms at 0.2R and keeps half of that. Replayed on the ten Kraken daily
+        // series with intrabar stops, the trail took a +2.99% per-trade result
+        // to -0.74% and the lock to -0.53%, by closing every winner in an
+        // average of two bars. The stop and the per-trade loss cap below still
+        // apply in full, and the horizon still ends the trade.
+        const raisedStop = false;
         if (stopNow > 0 && round(stopNow, 8) !== round(filed, 8)) {
           v3Marks.stop_price = round(stopNow, 8);
           v3Marks.v3_stop = round(stopNow, 8);
@@ -961,6 +929,14 @@ export default async function (req) {
       // engine_v2: break-even once the trade is +1.2R in — the optimizer
       // winner's protective stop move, applied before any trailing
       const targetR = Number(t.target_r) || 0;
+      // 1R as a percent of price, read off the trade's own plan. Every overlay
+      // below is stated in R multiples and converted here, so "arm the lock at
+      // 1.5R" carries the same risk whether the stop is 2% away or 9%. The old
+      // fixed percentages were four different rules wearing one name: 2% of
+      // price is 1R on a 2% stop and 0.2R on a 9.5% one.
+      const rUnitPct = riskUnitPct({ entry, target, targetR });
+      const atR = (rMultiple: any, fallbackPct: any) =>
+        pctFromR(rUnitPct, rMultiple, fallbackPct);
       if (deskEng.engineV2 && targetR && target) {
         const bePct = ((Math.abs(target - entry) / targetR) / entry) * 100 * 1.2;
         if (gainPct >= bePct) {
@@ -989,8 +965,8 @@ export default async function (req) {
         stop,
         peak,
         price,
-        triggerPct: Number(deskCfg.trailing_trigger_pct ?? 3),
-        distancePct: Number(deskCfg.trailing_distance_pct ?? 1.5),
+        triggerPct: atR(deskCfg.trail_trigger_r, deskCfg.trailing_trigger_pct ?? 3),
+        distancePct: atR(deskCfg.trail_distance_r, deskCfg.trailing_distance_pct ?? 1.5),
         on: trailingOn,
       });
       if (trailPlan) {
@@ -1011,7 +987,7 @@ export default async function (req) {
           stop,
           peak,
           price,
-          armPct: Number(deskCfg.lock_arm_pct ?? 2) || 0,
+          armPct: atR(deskCfg.lock_arm_r, Number(deskCfg.lock_arm_pct ?? 2) || 0),
           givebackPct: Number(deskCfg.giveback_pct ?? 50) || 0,
         });
         if (lock) {
@@ -1036,7 +1012,6 @@ export default async function (req) {
       // 3R scale-out: fires once, at +3R, on the stacks tested at scale-out
       // targets (6R combo). A 3R margin target coincides with its own target
       // and closes whole; break-even already protects the runner at +1.2R.
-      const rUnitPct = targetR && target ? (Math.abs(target - entry) / targetR / entry) * 100 : 0;
       if (
         !hitTarget && !hitStop && !hitMaxLoss &&
         targetR >= 4 && rUnitPct && !t.scaled &&

@@ -262,3 +262,33 @@ export function safetyExit(input: {
     gain_pct: gainPct,
   };
 }
+
+
+/**
+ * 1R, expressed as a percent of price, read off the trade's own plan: the
+ * distance to the target divided by the target's R multiple. Every overlay
+ * below is stated in R and converted through this, so "arm the lock at 1.5R"
+ * means the same risk on a pair whose stop is 2% away and on one whose stop is
+ * 9% away. A fixed 2% of price is 1R on the first and a fifth of 1R on the
+ * second — which is how a rule meant to protect a winner ended up capping it at
+ * a tenth of what the trade was risking.
+ */
+export function riskUnitPct({ entry, target, targetR }: { entry?: any; target?: any; targetR?: any }) {
+  const e = Number(entry) || 0;
+  const t = Number(target) || 0;
+  const r = Number(targetR) || 0;
+  if (!(e > 0) || !(t > 0) || !(r > 0)) return 0;
+  return (Math.abs(t - e) / r / e) * 100;
+}
+
+/**
+ * A rule stated in R multiples as a percent of price. When the trade carries no
+ * readable R the caller's percentage stands, so an imported or older row keeps
+ * the behaviour it had rather than silently losing its overlay.
+ */
+export function pctFromR(rUnitPct: any, rMultiple: any, fallbackPct: any) {
+  const unit = Number(rUnitPct) || 0;
+  const mult = Number(rMultiple) || 0;
+  if (unit > 0 && mult > 0) return unit * mult;
+  return Number(fallbackPct) || 0;
+}

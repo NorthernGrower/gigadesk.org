@@ -171,7 +171,12 @@
     "lock_arm_pct": {
       "type": "number",
       "default": 2,
-      "description": "How far in profit a live position must be before the profit lock raises its stop, as a percent of the entry"
+      "description": "How far in profit a live position must be before the profit lock raises its stop, as a percent of the entry. Used only when the trade carries no readable R (an imported or older row) — otherwise lock_arm_r decides, because a percent of price is a different rule on every pair"
+    },
+    "lock_arm_r": {
+      "type": "number",
+      "default": 1.5,
+      "description": "The profit lock's arm threshold in R: the trade's own risk, from its plan. 1.5 arms once the position is up 1.5 times what it risked, which is the same risk on a 2%-stop pair and a 9%-stop one. 0 falls back to lock_arm_pct"
     },
     "giveback_pct": {
       "type": "number",
@@ -189,6 +194,16 @@
     "trailing_distance_pct": {
       "type": "number",
       "default": 1.5
+    },
+    "trail_trigger_r": {
+      "type": "number",
+      "default": 2,
+      "description": "The trailing stop's trigger in R: it starts trailing once the trade is up this many times its own risk. Used in place of trailing_trigger_pct whenever the trade's R can be read from its plan"
+    },
+    "trail_distance_r": {
+      "type": "number",
+      "default": 1.5,
+      "description": "How far behind the best price the trailing stop sits, in R. Used in place of trailing_distance_pct whenever the trade's R can be read — a fixed 1.5% is three quarters of one R on a 2% stop and under a third of it on a 5% one"
     },
     "allow_shorts": {
       "type": "boolean",

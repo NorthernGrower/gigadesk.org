@@ -5,7 +5,7 @@ import { isBackedOff } from '../../shared/exchanges.ts';
 import { liveRule, liveRulesView } from '../../shared/deskRules.ts';
 import { btcBookView } from '../../shared/bookRules.ts';
 import { toUsd } from '../../shared/quotes.ts';
-import { safetyExit, profitLock } from '../../shared/risk.ts';
+import { safetyExit, profitLock, riskUnitPct, pctFromR } from '../../shared/risk.ts';
 import { sendWithIntent } from '../../shared/intents.ts';
 import { excursionOf, outcomeFields, recordLesson } from '../../shared/learn.ts';
 
@@ -102,12 +102,14 @@ export default async function (req) {
               maxLossPct: Number(btcView.max_trade_loss_pct) || 0,
               lockOn: btcView.profit_lock !== false,
               lockArmPct: Number(btcView.lock_arm_pct ?? 2) || 0,
+              lockArmR: Number(btcView.lock_arm_r ?? 1.5) || 0,
               lockGivebackPct: Number(btcView.giveback_pct ?? 50) || 0,
             }
           : {
               maxLossPct: Number(liveRule(LR, "max_trade_loss_pct", 20)) || 0,
               lockOn: liveRule(LR, "profit_lock", true) !== false,
               lockArmPct: Number(liveRule(LR, "lock_arm_pct", 2)) || 0,
+              lockArmR: Number(liveRule(LR, "lock_arm_r", 1.5)) || 0,
               lockGivebackPct: Number(liveRule(LR, "giveback_pct", 50)) || 0,
             };
       const closed = [];
@@ -173,14 +175,26 @@ export default async function (req) {
           update.mae_price = round(ride.mae, 8);
         }
         const rules = rulesFor(quote);
-        if (rules.lockOn) {
+        // a V3 position is never locked: its exit is the 2xATR stop and the
+        // 30-bar horizon, and a percent-based lock caps a winner at a fraction
+        // of the risk it took (2xATR is ~9% on these names, so +2% is 0.2R).
+        // Replayed with intrabar stops on ten Kraken series, the lock turned a
+        // +2.99% per-trade result into -0.53% by closing every winner in two
+        // bars. The stop check below still runs on it in full.
+        if (rules.lockOn && t.v3_algo !== true) {
           const lock = profitLock({
             side,
             entry,
             stop,
             peak: t.peak_price,
             price,
-            armPct: rules.lockArmPct,
+            // the arm in R, which is the same risk on every pair; the stored
+            // percentage is the fallback for a row with no readable R
+            armPct: pctFromR(
+              riskUnitPct({ entry, target: t.target_price, targetR: t.target_r }),
+              rules.lockArmR,
+              rules.lockArmPct,
+            ),
             givebackPct: rules.lockGivebackPct,
           });
           if (lock) {

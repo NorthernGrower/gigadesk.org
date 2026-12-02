@@ -28,6 +28,12 @@ export const V3 = {
   confluence_window: 3,
   sma_regime: 200,
   min_bars: 90,
+  // The volatility band the coin-selection study measured (COIN_SELECTION.md):
+  // a 2xATR stop pays between 2% and 6% of price — ATR% 2-4 is +1.10% a trade
+  // out of sample, 4-6 is -0.69%, 6-10 is -3.22%. Outside the band the stop is
+  // simply the wrong distance for the move that follows, so the setup is
+  // refused rather than sized down. [0, 100] turns the gate off.
+  atr_band: [2, 6],
 };
 
 export const V3_LABEL = "V3 algorithm";
@@ -171,11 +177,12 @@ export function confluenceAt(bars: any[], atr: (number | null)[], window: number
   return { hit: names.length > 0, names };
 }
 
-export function evaluateV3({ candles, btcAboveSma200 = false, minAdvUsd, profile }: {
+export function evaluateV3({ candles, btcAboveSma200 = false, minAdvUsd, profile, atrBand }: {
   candles: any[];
   btcAboveSma200?: boolean;
   minAdvUsd?: number;
   profile?: string;
+  atrBand?: number[];
 }) {
   const prof = v3Profile(profile);
   const advFloor = minAdvUsd != null ? minAdvUsd : prof.min_adv_usd;
@@ -193,6 +200,7 @@ export function evaluateV3({ candles, btcAboveSma200 = false, minAdvUsd, profile
       liquidity: false,
       regime: btcAboveSma200 === true,
       confluence: false,
+      volatility: false,
     },
     adv_usd: 0,
     reason: "not enough closed daily bars",
@@ -228,6 +236,15 @@ export function evaluateV3({ candles, btcAboveSma200 = false, minAdvUsd, profile
   const adv = avgDollarVolume(bars, V3.adv_bars);
   const confluence = confluenceAt(bars, atr, V3.confluence_window);
 
+  // the volatility band: a 2xATR stop is the right distance in the 2-6% range
+  // and the wrong one outside it, measured per bucket on 37 Kraken series.
+  // [0, 100] (or a missing band) leaves the gate open.
+  const band = Array.isArray(atrBand) && atrBand.length === 2 ? atrBand : V3.atr_band;
+  const atrPct = (atrNow / closes[last]) * 100;
+  const inBand = !(band[0] > 0) && !(band[1] > 0)
+    ? true
+    : atrPct >= Number(band[0] || 0) && atrPct <= Number(band[1] || 100);
+
   const gates = {
     history: true,
     entry_signal: entrySignal.length > 0,
@@ -236,14 +253,17 @@ export function evaluateV3({ candles, btcAboveSma200 = false, minAdvUsd, profile
     // never blames a rule this profile switched off
     regime: prof.regime_required ? btcAboveSma200 === true : true,
     confluence: prof.confluence_required ? confluence.hit : true,
+    volatility: inBand,
   };
-  const passed = gates.entry_signal && gates.liquidity && gates.regime && gates.confluence;
+  const passed = gates.entry_signal && gates.liquidity && gates.regime && gates.confluence && gates.volatility;
 
   let reason = null;
   if (!passed) {
     if (!gates.entry_signal) reason = "No daily breakout or Keltner thrust on the last closed bar";
     else if (!gates.liquidity) reason = "Average daily dollar volume is below the $5m floor";
     else if (!gates.regime) reason = "BTC is below its 200-day average";
+    else if (!gates.volatility)
+      reason = `Daily range ${atrPct.toFixed(1)}% is outside the ${band[0]}-${band[1]}% band the 2xATR stop is measured in`;
     else reason = "No survivor candle formation in the last 3 daily bars";
   }
 
@@ -251,6 +271,7 @@ export function evaluateV3({ candles, btcAboveSma200 = false, minAdvUsd, profile
     state: passed ? "entry" : "none",
     passed,
     atr: atrNow,
+    atr_pct: atrPct,
     horizon_bars: V3.horizon_bars,
     entry_signal: entrySignal,
     formations: confluence.names,

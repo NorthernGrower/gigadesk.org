@@ -18,6 +18,13 @@ export const LIVE_DEFAULTS = {
   trailing_stop: true,
   trailing_trigger_pct: 3,
   trailing_distance_pct: 1.5,
+  // The same two rules stated in R, which is the form that means something: a
+  // trail 1.5% behind the peak is 0.75R on a 2% stop and 0.3R on a 5% one. When
+  // a trade carries a readable R these are used and the percentages above are
+  // the fallback (an imported or older row with no target). 0 keeps the percent.
+  trail_trigger_r: 2,
+  trail_distance_r: 1.5,
+  lock_arm_r: 1.5,
   trading_style: "mild",
   timeframe: "1h",
   market_cap_scope: "all",
