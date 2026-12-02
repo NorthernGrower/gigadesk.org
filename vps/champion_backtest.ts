@@ -127,7 +127,7 @@ async function loadBars(symbol: string): Promise<Bar[]> {
 
 // ---------------------------------------------------------------- portfolio
 
-type Run = { label: string; champion: boolean; gateMode: string };
+type Run = { label: string; champion: boolean; gateMode: string; combo: boolean };
 
 function simulate(barsBySymbol: Map<string, Bar[]>, run: Run) {
   const btc = barsBySymbol.get("BTCUSDT") || [];
@@ -137,7 +137,7 @@ function simulate(barsBySymbol: Map<string, Bar[]>, run: Run) {
 
   const rules = entryRulesFor(
     {
-      combo_engine: true,
+      combo_engine: run.combo,
       engine_v2: true,
       champion_engine: run.champion,
       btc_gate: true,
@@ -355,9 +355,14 @@ if (!barsBySymbol.size) {
 }
 
 const runs: Run[] = [
-  { label: "champion on · tape any (ships today)", champion: true, gateMode: "any" },
-  { label: "champion on · tape risk_off_only (original)", champion: true, gateMode: "risk_off_only" },
-  { label: "champion off (control)", champion: false, gateMode: "any" },
+  { label: "champion on · tape any (ships today)", champion: true, gateMode: "any", combo: true },
+  { label: "champion on · tape risk_off_only (original)", champion: true, gateMode: "risk_off_only", combo: true },
+  { label: "champion off (tape layer only)", champion: false, gateMode: "any", combo: true },
+  // the other half of the champion: the combo gate stack (ADX, volume, the
+  // stochastic pair, the RSI chase block, signal-bar conviction). With it off
+  // the desk reads the V2 structural gate and the score bar alone, which is the
+  // engine the champion was added to
+  { label: "combo + champion off (the V2 engine alone)", champion: false, gateMode: "any", combo: false },
 ];
 
 for (const run of runs) {
