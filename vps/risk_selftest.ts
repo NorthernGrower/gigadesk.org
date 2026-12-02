@@ -195,19 +195,21 @@ assert(pctFromR(5, 0, 2) === 2, "a zero R multiple falls back to the percent too
 assert(Math.abs(2 / unit5 - 0.4) < 1e-9 && Math.abs(2 / unit9 - 0.2222) < 0.001,
   "the old flat 2% arm was 0.4R on a 5% stop and 0.22R on a 9% one");
 
-// ---- and the wiring, read off the source: V3 positions carry no overlay at
-// all, and every remaining overlay is stated in R.
+// ---- and the wiring, read off the source: every strategy decides its exit
+// with the one rule — the stop, the loss cap and the 30-day horizon — and no
+// overlay of its own is left in the cycle or the guard.
 const runBot = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts", import.meta.url));
 const guard = Deno.readTextFileSync(new URL("../base44/functions/deskGuard/entry.ts", import.meta.url));
 const v3Branch = runBot.slice(runBot.indexOf("if (t.v3_algo === true) {"), runBot.indexOf("const gainPct ="));
 assert(v3Branch.length > 0, "the V3 exit branch is found");
-assert(!v3Branch.includes("profitLock("), "a V3 position is never profit-locked in the cycle");
-assert(!v3Branch.includes("trailingStop("), "and never trailed: its exit is the 2xATR stop and the horizon");
-assert(v3Branch.includes("v3ExitDue("), "the horizon exit still runs on it");
-assert(guard.includes("t.v3_algo !== true"), "the scheduled guard skips the lock on a V3 row too");
-assert(runBot.includes("atR(deskCfg.lock_arm_r") && runBot.includes("atR(deskCfg.trail_distance_r"),
-  "the desk's lock and trail are sized in R in the cycle");
-assert(guard.includes("pctFromR(") && guard.includes("riskUnitPct("),
-  "and the guard's lock arm is sized in R as well");
+assert(v3Branch.includes("singleExit("), "V3 decides its exit with the one rule");
+assert(!v3Branch.includes("profitLock("), "and is never profit-locked");
+assert(!v3Branch.includes("trailingStop("), "nor trailed");
+assert(runBot.includes("const decision = singleExit("), "the ordinary branch decides with the same rule");
+assert(!runBot.includes("profitLock("), "the cycle runs no profit lock");
+assert(!runBot.includes("trailingStop("), "and no trailing stop");
+assert(!runBot.includes("scaleOut("), "and no scale-out");
+assert(guard.includes("singleExit("), "the five-minute guard runs the same rule");
+assert(!guard.includes("profitLock("), "and no lock of its own");
 
 console.log("risk selftest passed");

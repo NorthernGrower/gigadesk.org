@@ -416,13 +416,9 @@ const cycle = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts
 const wired = (setting: string, pattern: RegExp) =>
   assert(pattern.test(cycle), `${setting} is read by the bot cycle`);
 
-wired("trailing_stop", /trailing_stop !== false/);
-wired("trailing_trigger_pct", /trailing_trigger_pct/);
-wired("trailing_distance_pct", /trailing_distance_pct/);
+wired("singleExit", /const decision = singleExit\(/);
 wired("pyramid", /pyramidOn = deskCfg\.pyramid === true/);
 wired("cooldown_minutes", /cooldown_minutes/);
-wired("sentiment_watch", /sentiment_watch/);
-wired("v3_exit", /v3_exit !== true/);
 wired("v3_profile", /v3ProfileOf\(/);
 wired("margin_leverage", /margin_leverage/);
 wired("btc_use_pct", /btc_use_pct/);
