@@ -39,6 +39,11 @@ const POLICIES: Policy[] = [
   { name: "scale 2R third + be", scaleR: 2, scaleFrac: 0.34 },
   { name: "scale 2R half, no be", scaleR: 2, scaleFrac: 0.5 },
   { name: "horizon 20", horizon: 20 },
+  // the structural exit the 21-rule study ranked second: close below the 20-bar
+  // average. It says the same thing in price rather than in bars, and with a
+  // higher win rate than the timer it replaces
+  { name: "ma20 exit" },
+  { name: "ma20 + horizon", horizon: 30 },
   { name: "horizon 40", horizon: 40 },
 ];
 
@@ -92,13 +97,20 @@ function exitIndex(bars: Bar[], e: Entry, p: Policy): number {
 
 type Row = { net: number; r: number; mfeR: number; bars: number };
 
+function smaAt(bars: Bar[], j: number, n: number): number {
+  if (j + 1 < n) return 0;
+  let sum = 0;
+  for (let k = j - n + 1; k <= j; k++) sum += bars[k].c;
+  return sum / n;
+}
+
 function run(bars: Bar[], e: Entry, p: Policy): Row | null {
   // the walk returns its own exit, because a scale-out moves the stop and the
   // trade then ends where the exitIndex of the plain rule would not
   let stop = e.stop;
   let peak = e.entry;
   let booked: number | null = null;
-  const horizon = p.horizon ?? V3.horizon_bars;
+  const horizon = p.name === "ma20 exit" ? Infinity : p.horizon ?? V3.horizon_bars;
   for (let j = e.i; j < bars.length; j++) {
     let px: number | null = null;
     if (bars[j].l <= stop) {
@@ -116,7 +128,13 @@ function run(bars: Bar[], e: Entry, p: Policy): Row | null {
           if (p.name.includes("+ be")) stop = Math.max(stop, e.entry);
         }
         if (p.armR && peak >= e.entry + p.armR * e.rUnit) stop = Math.max(stop, peak - (p.giveR || 0) * e.rUnit);
-        if (j - e.i + 1 >= horizon) px = bars[j].c;
+        // the structural exit: a close under the 20-bar average, from the bar
+        // that closed there. A policy with no horizon holds until it breaks
+        if (p.name.startsWith("ma20")) {
+          const sma = smaAt(bars, j, 20);
+          if (sma > 0 && bars[j].c < sma) px = bars[j].c;
+        }
+        if (px == null && j - e.i + 1 >= horizon) px = bars[j].c;
       }
     }
     if (px == null) continue;
