@@ -514,4 +514,13 @@ assert(/Number\(view\.correlation_threshold \?\? 0\.7\)/.test(cycle), "and its d
 assert(BOOK_RULE_DEFAULTS.correlation_cap_pct === 40, "a book with none saved keeps the measured 40%");
 assert(BOOK_RULE_DEFAULTS.correlation_threshold === 0.7, "and the measured 0.7 threshold");
 
+// the profit lock is the owner's switch per book and never inherited: turning it
+// on for the dollar book must leave the Bitcoin book off until it is switched on
+const deskView = { profit_lock: true, lock_arm_pct: 6, lock_keep_pct: 50 };
+assert(btcBookView(deskView, null).profit_lock === false, "a Bitcoin book with no saved lock reads off");
+assert(btcBookView(deskView, null).lock_arm_pct === 2, "and its arm starts at the 1h default, not the dollar's");
+assert(btcBookView(deskView, {}).profit_lock === false, "an empty saved set does not inherit the switch either");
+assert(btcBookView(deskView, { profit_lock: true }).profit_lock === true, "a Bitcoin book that saves it on keeps it on");
+assert(seedBookRules(deskView).profit_lock === false, "seeding a book never copies the other book's lock");
+
 console.log(`\nrules selftest passed: ${checks} checks`);

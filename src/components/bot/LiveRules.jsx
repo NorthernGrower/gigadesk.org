@@ -335,8 +335,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
           value={live.desk_notes || ''}
           onChange={(e) => setLive((prev) => ({ ...prev, desk_notes: e.target.value }))}
           placeholder={
-            'Selections this build made: profit lock OFF by default; arm 6%; keep 100% of the peak; exit horizon 15 bars of the desk timeframe; max loss per trade 20%; one exit rule for every strategy.\n' +
-            'Questions: 1) should the lock arm in R from the entry stop instead of a percent? 2) should it apply to the Bitcoin book too, or only the dollar book? 3) on a 1h desk a 6% arm is large — do you want a lower arm there than on daily? Type the answers here and they save with the rules.'
+            'Selections this build made: profit lock OFF by default and per book (this book only — the other book keeps its own switch); arm 2% from the entry (1.5% is the hard floor, a little over the 0.68% round trip); keep 100% of the peak; exit horizon 15 bars of the desk timeframe; max loss per trade 20%.\n' +
+            'Your answers so far: arm from the entry, one switch per book with no bleed-over, and a 1h arm that clears the fees.\n' +
+            'Open questions: 1) keep 100% puts the stop at the peak — a real stop there can slip on a fast bar; would you rather 80%? 2) should the 4h book default to 3% rather than inheriting 2%? Type the answers here and they save with the rules.'
           }
         />
       </div>

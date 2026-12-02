@@ -301,6 +301,14 @@ export const EXIT_HORIZON_BARS = 15;
 export const EXIT_ARM_R = 2;
 /** How much of the best price the cut allows back, in R. */
 export const EXIT_GIVE_R = 1;
+/**
+ * The round trip every order pays: 34 bps a side, the cost model every study
+ * here uses. It is the floor under the profit lock's arm — a lock that armed
+ * inside its own fees would book a "profit" that the exit itself eats.
+ */
+export const ROUND_TRIP_PCT = 0.68;
+/** The lowest arm the lock will use: a little over twice the round trip. */
+export const LOCK_MIN_ARM_PCT = 1.5;
 
 /** One bar of a scan timeframe, in milliseconds. An hour when unknown. */
 export function barMsFor(timeframe: any) {
@@ -386,7 +394,11 @@ export function singleExit(input: {
     const peakPct = e > 0 ? (up ? ((peakPx - e) / e) * 100 : ((e - peakPx) / e) * 100) : 0;
     const lockOn = !!(input && input.lockOn);
     if (lockOn) {
-      const armPct = Math.max(0, Number(input && input.lockArmPct) || 0);
+      // never inside the round trip: an arm under the fees books a "profit" the
+      // exit itself eats. 1h desks arm at 2% (about 3x the 0.68% round trip),
+      // which is what the setting ships with.
+      const asked = Math.max(0, Number(input && input.lockArmPct) || 0);
+      const armPct = asked > 0 ? Math.max(LOCK_MIN_ARM_PCT, asked) : 0;
       if (armPct > 0 && peakPct >= armPct) {
         locked = true;
         const keepPct = Math.min(100, Math.max(0, Number(input && input.lockKeepPct) ?? 100));

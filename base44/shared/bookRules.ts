@@ -96,9 +96,11 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   correlation_cap_pct: 40,
   correlation_threshold: 0.7,
   pyramid: false,
-  // the profit lock is off unless the owner turns it on
+  // the profit lock is off unless the owner turns it on, and its arm starts at
+  // 2% — about three times the 0.68% round trip, so a 1h trade cannot lock a
+  // "profit" the fees would eat
   profit_lock: false,
-  lock_arm_pct: 6,
+  lock_arm_pct: 2,
   lock_keep_pct: 100,
   // the add trigger is baked in at 1.5%; no per-book value any more
   v3_algo: false,
@@ -128,6 +130,11 @@ export function seedBookRules(view: any): Record<string, any> {
     const value = view ? view[key] : undefined;
     out[key] = value == null ? BOOK_RULE_DEFAULTS[key] : value;
   }
+  // the profit lock is the owner's switch for each book on its own: a book
+  // seeded while the other one had it on starts with it off
+  out.profit_lock = BOOK_RULE_DEFAULTS.profit_lock;
+  out.lock_arm_pct = BOOK_RULE_DEFAULTS.lock_arm_pct;
+  out.lock_keep_pct = BOOK_RULE_DEFAULTS.lock_keep_pct;
   return out;
 }
 
@@ -142,6 +149,12 @@ export function btcBookView(base: any, saved: any): any {
     if (saved && saved[key] != null) rules[key] = saved[key];
     else if (base && base[key] != null) rules[key] = base[key];
     else rules[key] = BOOK_RULE_DEFAULTS[key];
+  }
+  // the profit lock belongs to each book on its own: a Bitcoin book with none
+  // saved reads OFF, never the dollar book's switch. Turning it on for one book
+  // must never turn it on for the other.
+  for (const key of ["profit_lock", "lock_arm_pct", "lock_keep_pct"]) {
+    rules[key] = saved && saved[key] != null ? saved[key] : BOOK_RULE_DEFAULTS[key];
   }
   return { ...base, ...rules, margin_engine: false };
 }

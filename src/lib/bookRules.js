@@ -24,12 +24,31 @@ const BOOK_KEYS = {
   live: { USD: LIVE_KEYS, BTC: LIVE_KEYS },
 };
 
+// the profit lock is each book's own switch, with its own two settings: a book
+// that never saved one is off, whatever the other book runs
+const LOCK_KEYS = ['profit_lock', 'lock_arm_pct', 'lock_keep_pct'];
+const LOCK_DEFAULTS = { profit_lock: false, lock_arm_pct: 2, lock_keep_pct: 100 };
+
 export function bookRuleSet(config, desk, book) {
   if (desk === 'live') {
     const lr = config?.live_rules || {};
-    return book === 'BTC' ? { ...lr, ...(lr.live_btc_rules || {}) } : lr;
+    if (book !== 'BTC') return lr;
+    const own = lr.live_btc_rules || {};
+    const merged = { ...lr, ...own };
+    for (const key of LOCK_KEYS) {
+      merged[key] = own[key] != null ? own[key] : LOCK_DEFAULTS[key];
+    }
+    return merged;
   }
-  return book === 'BTC' ? { ...config, ...(config?.btc_rules || {}) } : config || {};
+  const btc = config?.btc_rules || {};
+  if (book === 'BTC') {
+    const merged = { ...config, ...btc };
+    for (const key of LOCK_KEYS) {
+      merged[key] = btc[key] != null ? btc[key] : LOCK_DEFAULTS[key];
+    }
+    return merged;
+  }
+  return config || {};
 }
 
 export function bookRuleKeys(desk, book) {

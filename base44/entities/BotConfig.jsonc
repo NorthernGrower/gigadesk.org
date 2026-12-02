@@ -170,8 +170,8 @@
     },
     "lock_arm_pct": {
       "type": "number",
-      "default": 6,
-      "description": "How far in profit a trade must be before the profit lock takes over its stop, as a percent of the entry — the 6% in 'lock 6% rather than hold for 3'"
+      "default": 2,
+      "description": "How far in profit a trade must be before the profit lock takes over its stop, as a percent of the entry. The arm can never be set below 1.5%, which is a little over twice the 0.68% round trip: a lock that armed inside its own fees would book a profit the exit eats. 2% is the 1h number (about 3x the round trip); the measured best on daily was 3-6%"
     },
     "lock_keep_pct": {
       "type": "number",

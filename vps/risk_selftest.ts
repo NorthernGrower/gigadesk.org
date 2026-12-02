@@ -238,6 +238,14 @@ assert(
   singleExit({ ...lockBase, price: 94, peak: 110, lockOn: true, lockArmPct: 6, lockKeepPct: 100 }).reason === "stop",
   "the stop still wins, lock or no lock",
 );
+assert(
+  singleExit({ ...lockBase, price: 100, peak: 101.2, lockOn: true, lockArmPct: 0.5, lockKeepPct: 100 }).exit === false,
+  "an arm asked for under the fees is raised to 1.5%, so a 1.2% peak does not arm",
+);
+assert(
+  singleExit({ ...lockBase, price: 101.4, peak: 101.6, lockOn: true, lockArmPct: 0.5, lockKeepPct: 100 }).reason === "trailing",
+  "and a 1.6% peak does — over the 0.68% round trip with room",
+);
 assert(!/profitLock\(/.test(runBot) && /lockArmPct: Number\(deskCfg\.lock_arm_pct/.test(runBot), "the cycle passes the lock's own settings to the one rule");
 
 console.log("risk selftest passed");

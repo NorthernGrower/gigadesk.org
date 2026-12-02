@@ -30,6 +30,9 @@ type Lock = { name: string; armPct?: number; giveback?: number; off?: boolean };
 
 const LOCKS: Lock[] = [
   { name: "no lock (today)", off: true },
+  { name: "arm 1.5%, keep all", armPct: 1.5, giveback: 0 },
+  { name: "arm 2%, keep all", armPct: 2, giveback: 0 },
+  { name: "arm 2%, give 25%", armPct: 2, giveback: 25 },
   { name: "arm 3%, keep all", armPct: 3, giveback: 0 },
   { name: "arm 3%, give 25%", armPct: 3, giveback: 25 },
   { name: "arm 3%, give 50%", armPct: 3, giveback: 50 },
