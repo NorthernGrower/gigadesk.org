@@ -123,7 +123,9 @@ function v3(bars: Bar[], btcAll: Bar[], profile: string, exitMode: string, symbo
     return upto.length >= V3.sma_regime + 1 ? btcTrendUp(upto.slice(-260)) : false;
   };
   for (let i = V3.min_bars; i < bars.length - 1; i++) {
-    const ev = evaluateV3({ candles: bars.slice(0, i + 1), btcAboveSma200: regimeAt(bars[i].t), profile });
+    // the band open: the sections in BACKTEST_RESULTS.md were measured before
+    // the volatility gate existed, and this harness exists to reproduce them
+    const ev = evaluateV3({ candles: bars.slice(0, i + 1), btcAboveSma200: regimeAt(bars[i].t), profile, atrBand: [0, 100] });
     if (openIdx >= 0) {
       const up = side === "long";
       peak = up ? Math.max(peak, bars[i].c) : Math.min(peak, bars[i].c);
@@ -168,7 +170,7 @@ function harmonic(bars: Bar[]): Trade[] {
   const out: Trade[] = [];
   let openIdx = -1, entry = 0, stop = 0, target = 0, side: "long" | "short" = "long";
   for (let i = 90; i < bars.length - 1; i++) {
-    const ev = evaluateV3({ candles: bars.slice(0, i + 1), btcAboveSma200: true, profile: "loose" });
+    const ev = evaluateV3({ candles: bars.slice(0, i + 1), btcAboveSma200: true, profile: "loose", atrBand: [0, 100] });
     if (openIdx >= 0) {
       const hitS = side === "long" ? bars[i].c <= stop : bars[i].c >= stop;
       const hitT = side === "long" ? bars[i].c >= target : bars[i].c <= target;

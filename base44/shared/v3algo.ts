@@ -240,7 +240,9 @@ export function evaluateV3({ candles, btcAboveSma200 = false, minAdvUsd, profile
   // and the wrong one outside it, measured per bucket on 37 Kraken series.
   // [0, 100] (or a missing band) leaves the gate open.
   const band = Array.isArray(atrBand) && atrBand.length === 2 ? atrBand : V3.atr_band;
-  const atrPct = (atrNow / closes[last]) * 100;
+  // a close of zero is a broken bar, not a quiet one: it reads as 0% and is
+  // refused by any band, which is the safe direction for a gate
+  const atrPct = closes[last] > 0 ? (atrNow / closes[last]) * 100 : 0;
   const inBand = !(band[0] > 0) && !(band[1] > 0)
     ? true
     : atrPct >= Number(band[0] || 0) && atrPct <= Number(band[1] || 100);
