@@ -453,12 +453,14 @@ wired("harmonic_algo", /view\.harmonic_algo !== true/);
 const harmonicCfg = /const harmonicSettings = \(\) => \(\{[\s\S]*?HARMONIC_ALGO\.target_r[\s\S]*?HARMONIC_ALGO\.stop_atr[\s\S]*?HARMONIC_ALGO\.require_confirmation[\s\S]*?\}\);/;
 assert(harmonicCfg.test(cycle), "the harmonic settings are baked in at the tool's defaults");
 assert(!/harmonic_target_r\s*[:=]\s*Number\(view/.test(cycle), "a saved harmonic R no longer reaches the cycle");
-// the lock and the trail belong to every desk: neither may be limited to real
-// money or silently switched off behind the panel
+// the lock and the trail belong to every desk, and to every entry family that
+// is not V3. A V3 position keeps the exit it was measured with (the 2xATR stop
+// and the 30-bar horizon): replayed with intrabar stops on ten Kraken series,
+// the percent lock took +2.99% a trade to -0.53%, so it must not reach one.
 assert(!/isRealPos && deskCfg\.profit_lock/.test(cycle), "the profit lock is never limited to the live desk");
 assert(
-  (cycle.match(/deskCfg\.profit_lock !== false/g) || []).length === 2,
-  "and both the V3 branch and the plain branch run it",
+  (cycle.match(/deskCfg\.profit_lock !== false/g) || []).length === 1,
+  "the plain branch runs the profit lock, and only the plain branch",
 );
 assert(!/\(Number\(t\.target_r\) \|\| 0\) >= 3/.test(cycle), "a paper trade's trailing follows its own switch");
 // bitcoin itself never reaches the dollar desk's entry path or its tickets
