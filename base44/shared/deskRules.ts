@@ -87,6 +87,27 @@ export function liveRule(LR, key, fb) {
   return fb;
 }
 
+/**
+ * The profit lock's three settings, read the one way everywhere: the cycle, the
+ * five-minute guard and the panel all come through here, so a book cannot be
+ * locked in one place and open in another.
+ *
+ * A saved `profit_lock: true` with no `lock_keep_pct` is an OLD row: the earlier
+ * build shipped the lock on by default and saved that boolean without the
+ * settings this one uses. Reading it as "on" would switch the lock on for books
+ * that never asked for it, so a row without the keep setting reads OFF — the
+ * switch only counts once its own settings are saved with it.
+ */
+export function lockSettings(view: any) {
+  const v = view || {};
+  const legacy = v.profit_lock === true && v.lock_keep_pct == null;
+  return {
+    lockOn: v.profit_lock === true && !legacy,
+    lockArmPct: Number(v.lock_arm_pct ?? 2) || 2,
+    lockKeepPct: Number(v.lock_keep_pct ?? 80),
+  };
+}
+
 // the live desk's full rule view: live defaults underneath, its own saved
 // live_rules on top — the paper config's own values are never part of it
 export function liveRulesView(config) {

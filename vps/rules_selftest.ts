@@ -9,7 +9,7 @@ import { analyzeCoin, gradeFor, verdictFor } from "../base44/shared/strategy.ts"
 import { entryRulesFor, gateReason, liveEntrySize, MARGIN_UNIVERSE } from "../base44/shared/entryRules.ts";
 import { tradeableCandidates } from "../base44/shared/scan.ts";
 import { isDollarBtcTrade } from "../base44/shared/sources.ts";
-import { LIVE_DEFAULTS, liveRule, liveRulesView } from "../base44/shared/deskRules.ts";
+import { LIVE_DEFAULTS, liveRule, liveRulesView, lockSettings } from "../base44/shared/deskRules.ts";
 import { BOOK_RULE_KEYS, BOOK_RULE_DEFAULTS, seedBookRules, btcBookView, btcSpendLimit } from "../base44/shared/bookRules.ts";
 import { riskState, capPositionSize, profitLock, safetyExit } from "../base44/shared/risk.ts";
 import { DOMINANCE, dominanceShare, dominanceChange, dominancePoints } from "../base44/shared/dominance.ts";
@@ -522,5 +522,16 @@ assert(btcBookView(lockDeskView, null).lock_arm_pct === 2, "and its arm starts a
 assert(btcBookView(lockDeskView, {}).profit_lock === false, "an empty saved set does not inherit the switch either");
 assert(btcBookView(lockDeskView, { profit_lock: true }).profit_lock === true, "a Bitcoin book that saves it on keeps it on");
 assert(seedBookRules(lockDeskView).profit_lock === false, "seeding a book never copies the other book's lock");
+
+// the lock's own reader: one place the cycle, the guard and the panel agree on.
+// An old saved `profit_lock: true` has no keep setting, and reading it as on
+// would switch the lock on for a book that never asked for it.
+assert(lockSettings({}).lockOn === false, "no saved lock reads off");
+assert(lockSettings({ profit_lock: true }).lockOn === false, "an old row's lock reads off until its settings are saved with it");
+assert(
+  lockSettings({ profit_lock: true, lock_keep_pct: 80 }).lockOn === true,
+  "a row that carries its own keep setting is on",
+);
+assert(lockSettings({}).lockArmPct === 2 && lockSettings({}).lockKeepPct === 80, "and the defaults are the 1h arm and 80%");
 
 console.log(`\nrules selftest passed: ${checks} checks`);

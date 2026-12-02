@@ -2,7 +2,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
 import { asArray, round, fetchLivePrices } from '../../shared/market.ts';
 import { placeMarketOrder, resolveLiveConnection } from '../../shared/orders.ts';
 import { isBackedOff } from '../../shared/exchanges.ts';
-import { liveRule, liveRulesView } from '../../shared/deskRules.ts';
+import { liveRule, liveRulesView, lockSettings } from '../../shared/deskRules.ts';
 import { btcBookView } from '../../shared/bookRules.ts';
 import { toUsd } from '../../shared/quotes.ts';
 import { singleExit, barMsFor, EXIT_HORIZON_BARS } from '../../shared/risk.ts';
@@ -100,15 +100,13 @@ export default async function (req) {
         quote === "BTC"
           ? {
               maxLossPct: Number(btcView.max_trade_loss_pct) || 0,
-              lockOn: btcView.profit_lock === true,
-              lockArmPct: Number(btcView.lock_arm_pct ?? 6) || 6,
-              lockKeepPct: Number(btcView.lock_keep_pct ?? 100),
+              timeframe: btcView.timeframe,
+              ...lockSettings(btcView),
             }
           : {
               maxLossPct: Number(liveRule(LR, "max_trade_loss_pct", 20)) || 0,
-              lockOn: liveRule(LR, "profit_lock", false) === true,
-              lockArmPct: Number(liveRule(LR, "lock_arm_pct", 6)) || 6,
-              lockKeepPct: Number(liveRule(LR, "lock_keep_pct", 100)),
+              timeframe: liveRule(LR, "timeframe", "1h"),
+              ...lockSettings(LR),
             };
       const closed = [];
       // stops this pass raised to lock in profit, for the summary

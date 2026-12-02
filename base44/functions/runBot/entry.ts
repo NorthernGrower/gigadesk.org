@@ -8,7 +8,7 @@ import { entryContext, excursionOf, loadLessons, outcomeFields, recordLesson, ri
 import { collectGateLocks, raiseGateLockAlerts } from "../../shared/rulelock.ts";
 import { entryMinimum, entryRulesFor, gateReason as gateReasonShared, liveEntrySize } from "../../shared/entryRules.ts";
 import { loadSmartBias } from "../../shared/smartmoney.ts";
-import { liveRule, liveRulesView } from "../../shared/deskRules.ts";
+import { liveRule, liveRulesView, lockSettings } from "../../shared/deskRules.ts";
 import { syncExchangePositions } from "../../shared/reconcile.ts";
 import { btcTrendUp, evaluateV3, v3ExitDue, v3Plan, V3 } from "../../shared/v3algo.ts";
 import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
@@ -841,9 +841,7 @@ export default async function (req) {
           horizonBars: EXIT_HORIZON_BARS,
           maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
           // the lock the owner switched on: it overrides V3's horizon as well
-          lockOn: deskCfg.profit_lock === true,
-          lockArmPct: Number(deskCfg.lock_arm_pct ?? 6) || 6,
-          lockKeepPct: Number(deskCfg.lock_keep_pct ?? 100),
+          ...lockSettings(deskCfg),
         });
         if (v3Rule.exit) {
           const ok = await closeOut(t, side, v3Rule.price, v3Rule.reason, v3Marks, (pnl) => ({
@@ -948,9 +946,7 @@ export default async function (req) {
         barMs: barMsFor(deskCfg.timeframe),
         horizonBars: EXIT_HORIZON_BARS,
         maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
-        lockOn: deskCfg.profit_lock === true,
-        lockArmPct: Number(deskCfg.lock_arm_pct ?? 6) || 6,
-        lockKeepPct: Number(deskCfg.lock_keep_pct ?? 100),
+        ...lockSettings(deskCfg),
       });
       if (decision.exit) {
         const reason = decision.reason;
