@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
 import { deskAnalyst } from '@/lib/market';
 
 const STANCE = {
