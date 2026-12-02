@@ -2807,6 +2807,45 @@ export default async function (req) {
                       : !(btcSpendableNow * btcUsdNow >= 10)
                         ? `The usable Bitcoin (${round(btcSpendableNow, 8)} BTC ≈ ${round(btcSpendableNow * btcUsdNow)} USD) is under the 10 USD minimum entry — raise the share or the hard cap.`
                         : null;
+        // the five gates above are read before a scan. With all of them clear
+        // the book can still be idle, and then the reason is in its own scan —
+        // which the desk's card could not show, so the reader was left to guess.
+        // The three ways left are named here instead: nothing on the board,
+        // no V3 setup on a daily bar, or the scored gates with V3 off.
+        if (!btcBlocked && !dryRun) {
+          const onBoard = btcTradable.length + btcTradableLive.length;
+          if (!onBoard) {
+            btcBlocked =
+              "No Bitcoin-market setup on the board this scan — no BTC-quoted pair passed this desk's score bar and filters.";
+          } else if (btcV3DeskOn.live || btcV3DeskOn.paper) {
+            const summary = btcV3Summary;
+            if (summary && summary.error) {
+              btcBlocked = `The Bitcoin book's scan failed this cycle: ${summary.error}`;
+            } else if ((summary && (summary.candidates || 0) > 0) && !(summary && summary.entries)) {
+              const gates = (summary && summary.gates) || {};
+              const worst = Object.entries(gates).sort((a, b) => Number(b[1]) - Number(a[1]))[0];
+              const count = worst ? Number(worst[1]) || 0 : 0;
+              if (worst && count > 0) {
+                btcBlocked =
+                  worst[0] === "regime"
+                    ? `BTC is below its 200-day average — no Bitcoin-market setup is taken while that holds (${count} stood down).`
+                    : worst[0] === "liquidity"
+                      ? `Average daily volume under the $5m floor on the Bitcoin markets (${count} setups) — nothing is sized there.`
+                      : worst[0] === "confluence"
+                        ? `No survivor candle formation behind a Bitcoin-market setup in the last 3 daily bars (${count} setups).`
+                        : worst[0] === "history"
+                          ? `Not enough closed daily bars to read the Bitcoin markets (${count} setups).`
+                          : `No daily breakout or Keltner thrust on a Bitcoin market on the last closed bar (${count} setups).`;
+              }
+            }
+          } else {
+            // V3 is off for this Bitcoin book, so it trades the scored gates
+            const why = gateReasonShared(btcTradable[0] || btcTradableLive[0] || null, "live", btcRulesByDesk.live);
+            btcBlocked = why
+              ? `No Bitcoin-market setup met this desk's own gates this scan: ${why}.`
+              : "The desk found nothing to take on the Bitcoin markets this scan.";
+          }
+        }
         // the live connection must be the venue that lists these pairs, so a
         // Bitcoin entry is never sent to an account without the market: the book
         // then keeps scanning for its paper side only
