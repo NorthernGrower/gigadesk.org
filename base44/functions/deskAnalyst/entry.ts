@@ -2,7 +2,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
 import { liveRulesView } from "../../shared/deskRules.ts";
 import { entryRulesFor } from "../../shared/entryRules.ts";
 import { fetchCandles } from "../../shared/market.ts";
-import { briefingPrompt, cleanBriefing, decayReport, deskDigest, learningReport, marketContext, BRIEFING_SCHEMA } from "../../shared/analyst.ts";
+import { briefingPrompt, cleanBriefing, decayReport, deskDigest, learningReport, marketContext, structureRead, BRIEFING_SCHEMA } from "../../shared/analyst.ts";
 
 // The desk analyst: read-only commentary on one desk.
 //
@@ -111,6 +111,35 @@ export default async function (req) {
       watchlist: list(watchPage),
       btcDaily,
     });
+
+    // the bigger picture: the same swing skeleton a chart reader would draw,
+    // computed for the few symbols this desk is looking at. The analyst is
+    // allowed to name a classic pattern off it from a fixed list and say whether
+    // our detector read the same — the one thing hard code cannot do. It is
+    // handed only numbers we computed, so the note cannot invent a level.
+    stage = "structure";
+    const lookAt = [
+      ...new Set(
+        [
+          ...open.slice(0, 3).map((t) => String(t.symbol || "").toUpperCase()),
+          ...list(signalPage).slice(0, 3).map((s) => String(s.symbol || "").toUpperCase()),
+          "BTC",
+        ].filter(Boolean),
+      ),
+    ].slice(0, 4);
+    const readings = await Promise.all(
+      lookAt.map(async (symbol) => {
+        const candles = symbol === "BTC" ? btcDaily : await fetchCandles(symbol, "1d", 160).catch(() => null);
+        const read = structureRead({ candles });
+        return read ? { symbol, ...read } : null;
+      }),
+    );
+    context.structure = readings.filter(Boolean);
+
+    // duplicate the structure into the note's own key as well: the panel shows
+    // the analyst's words, and the numbers travel with them for a later study
+    context.structure_note =
+      "Computed from daily candles. detected_pattern is our own detector's name; the analyst may name a different one from the fixed vocabulary, and must say so.";
 
     // one note per desk per day. A stored note holds for the day, and asking
     // again is the only thing that writes a fresh one. A failed model call is

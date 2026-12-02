@@ -230,6 +230,24 @@ export default function AnalystPanel({ desk = 'paper', config }) {
             <p className="text-[11px] leading-snug text-muted-foreground">Lesson: {note.lesson}</p>
           ) : null}
 
+          {/* the bigger picture: the analyst's read of the shape the hard code
+              computed — a classic pattern named from a fixed list, whether our
+              own detector agrees, and the level that would prove it wrong */}
+          {Array.isArray(note?.patterns) && note.patterns.length ? (
+            <div className="space-y-1">
+              <Label>Chart pattern read</Label>
+              {note.patterns.map((p) => (
+                <p key={p.name} className="text-[11px] leading-snug text-muted-foreground">
+                  <span className="font-medium text-foreground">{p.name}</span> · {p.direction} ·{' '}
+                  {p.agrees_with_code ? 'our detector agrees' : 'our detector read something else'} — {p.note}
+                </p>
+              ))}
+              {note.structure ? (
+                <p className="text-[11px] leading-snug text-muted-foreground">{note.structure}</p>
+              ) : null}
+            </div>
+          ) : null}
+
           {learned.length ? (
             <div className="space-y-1">
               <Label>What the bot learned</Label>

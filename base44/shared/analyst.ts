@@ -12,10 +12,126 @@
 
 import { entryReady } from "./topPicks.ts";
 import { btcTrendUp, closedBars } from "./v3algo.ts";
+import { atr, pivots, swingTrend } from "./indicators.ts";
+import { chartPattern } from "./patterns.ts";
+import { elliottRead, fibRead, zoneRead } from "./confluence.ts";
 
 const round = (n: any, d = 2) => Math.round((Number(n) || 0) * 10 ** d) / 10 ** d;
 const text = (value: any, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 const DAY_MS = 86400000;
+
+/**
+ * The classic patterns a chart reader is taught to name, with the direction each
+ * one is drawn in on the TradingView "trading patterns" cheat sheet (18 named
+ * drawings; the idea's title says 20). The directions are the sheet's drawings,
+ * not a claim: a channel or a triangle resolves either way, and Gartley and
+ * Cypher take their direction from where price is in the leg. This list is the
+ * vocabulary the analyst may choose from — a name outside it is dropped, so the
+ * note can never invent a pattern the desk has no word for.
+ */
+export const PATTERN_VOCABULARY: { name: string; family: string; direction: string }[] = [
+  { name: "Pennant", family: "continuation", direction: "either" },
+  { name: "Megaphone", family: "continuation", direction: "either" },
+  { name: "Bearish Flag", family: "continuation", direction: "bearish" },
+  { name: "Bullish Flag", family: "continuation", direction: "bullish" },
+  { name: "Channel", family: "continuation", direction: "either" },
+  { name: "Symmetrical Triangle", family: "neutral", direction: "either" },
+  { name: "Descending Triangle", family: "neutral", direction: "either" },
+  { name: "Ascending Triangle", family: "neutral", direction: "either" },
+  { name: "Diamond", family: "reversal", direction: "either" },
+  { name: "Livermore Cylinder", family: "reversal", direction: "bullish" },
+  { name: "Double Top", family: "reversal", direction: "bearish" },
+  { name: "Double Bottom", family: "reversal", direction: "bullish" },
+  { name: "Head and Shoulders", family: "reversal", direction: "bearish" },
+  { name: "Cup and Handle", family: "reversal", direction: "bullish" },
+  { name: "Descending Wedge", family: "special", direction: "bullish" },
+  { name: "Ascending Wedge", family: "special", direction: "bearish" },
+  { name: "Gartley", family: "special", direction: "bearish" },
+  { name: "Cypher", family: "special", direction: "bullish" },
+];
+
+/** The pattern names the note may use, and the one word for none of them. */
+export const PATTERN_NAMES = PATTERN_VOCABULARY.map((p) => p.name);
+
+/** Alternating swings: two highs in a row keep the higher, lows the lower. */
+function alternateSwings(list: any[]): any[] {
+  const out: any[] = [];
+  for (const p of list) {
+    const prev = out[out.length - 1];
+    if (prev && prev.kind === p.kind) {
+      if ((p.kind === "high" && p.price > prev.price) || (p.kind === "low" && p.price < prev.price)) {
+        out[out.length - 1] = p;
+      }
+    } else out.push(p);
+  }
+  return out;
+}
+
+/**
+ * The big picture, computed rather than guessed: the last six swings with how
+ * long ago each printed, the trend they make, where price sits in the last 60
+ * bars, the Elliott wave the impulse rules allow (and the level that kills it),
+ * the Fibonacci phase, the nearest strong zone, and the chart pattern our own
+ * detector named. All of it is arithmetic on the candles — the analyst reads it
+ * and puts words to it, which is the one job the hard code cannot do: saying
+ * which classic pattern the shape resembles, and where the code and the eye
+ * disagree. Pure, so the shape can be unit-tested.
+ */
+export function structureRead(input: any) {
+  const rows = Array.isArray(input && input.candles) ? input.candles : [];
+  const bars = rows.filter((c: any) => c && Number(c.c) > 0 && Number(c.h) >= Number(c.l));
+  if (bars.length < 45) return null;
+  const last = bars[bars.length - 1];
+  const price = Number(input && input.price) || Number(last.c);
+  if (!(price > 0)) return null;
+  const pv = alternateSwings(pivots(bars, 2));
+  if (pv.length < 3) return null;
+
+  const dp = (v: number) => round(v, Math.abs(v) < 1 ? 8 : 2);
+  const long = elliottRead(pv, 1);
+  const short = elliottRead(pv, -1);
+  const fib = fibRead(pv, price, 1);
+  const zones = zoneRead(pv, price);
+  const pattern = chartPattern(pv, bars, price);
+  const atrNow = Number(atr(bars, 14)) || 0;
+  const window = bars.slice(-60);
+  const high = Math.max(...window.map((b: any) => Number(b.h)));
+  const low = Math.min(...window.map((b: any) => Number(b.l)));
+  // the swing that would invalidate an up count is the last low under price, and
+  // the last high over it for a down count: the levels the note may name
+  const lastLowBelow = [...pv].reverse().find((p: any) => p.kind === "low" && p.price < price);
+  const lastHighAbove = [...pv].reverse().find((p: any) => p.kind === "high" && p.price > price);
+
+  return {
+    price: dp(price),
+    trend: swingTrend(pv),
+    atr_pct: round((atrNow / price) * 100, 2),
+    last_6_swings: pv.slice(-6).map((p: any) => ({
+      kind: p.kind,
+      price: dp(Number(p.price)),
+      bars_ago: bars.length - 1 - Number(p.i),
+    })),
+    range_60: {
+      high: dp(high),
+      low: dp(low),
+      position_pct: high > low ? round(((price - low) / (high - low)) * 100, 0) : 50,
+    },
+    elliott_long: { scenario: long.scenario, wave: long.wave ?? null, rules: long.rules === true },
+    elliott_short: { scenario: short.scenario, wave: short.wave ?? null, rules: short.rules === true },
+    invalidation_long: lastLowBelow ? dp(Number(lastLowBelow.price)) : null,
+    invalidation_short: lastHighAbove ? dp(Number(lastHighAbove.price)) : null,
+    fib: { phase: fib.phase, retracement: fib.retracement == null ? null : round(fib.retracement, 3) },
+    zones: {
+      support: zones.strong_support == null ? null : dp(zones.strong_support),
+      resistance: zones.strong_resistance == null ? null : dp(zones.strong_resistance),
+      at_support: zones.at_support === true,
+      at_resistance: zones.at_resistance === true,
+    },
+    detected_pattern: pattern && pattern.name && pattern.name !== "none"
+      ? { name: pattern.name, bias: pattern.bias || null }
+      : null,
+  };
+}
 
 /**
  * What each entry source was measured to do, and where the number came from.
@@ -383,6 +499,23 @@ export const BRIEFING_SCHEMA = {
     watch: { type: "array", items: { type: "string" } },
     risks: { type: "string" },
     lesson: { type: "string" },
+    // the big picture: the structure read in words, and at most three classic
+    // patterns chosen from the fixed vocabulary, each saying whether our own
+    // detector named the same one
+    structure: { type: "string" },
+    patterns: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string", enum: [...PATTERN_NAMES, "none"] },
+          direction: { type: "string", enum: ["bullish", "bearish", "either", "none"] },
+          agrees_with_code: { type: "boolean" },
+          note: { type: "string" },
+        },
+        required: ["name", "direction", "agrees_with_code", "note"],
+      },
+    },
   },
   required: ["headline", "summary", "stance", "closes", "watch", "risks", "lesson"],
 };
@@ -409,6 +542,14 @@ export function briefingPrompt(digest: any, decay: any, context: any = null, lea
     "- risks: the main risk to this desk over the next few days, at most 45 words.",
     "- lesson: at most 45 words on what the closed calls have taught, from the pattern and exit records below — name the pattern that is doing well or badly, the exit that keeps taking the money or giving it back, and the R multiple or hold time that explains why. Say plainly when a pattern has too few trades to judge, and never call a pattern proven.",
     "- stance: stand_aside, selective, normal or caution.",
+    "",
+    "The bigger picture — where you are allowed to use judgement:",
+    "- Under 'Structure' below is the swing skeleton of each symbol the desk is looking at, computed from the candles: its last six swings, the trend they make, where price sits in the last 60 bars, the Elliott wave the impulse rules allow (wave 3 or 5, and whether they passed), the level that would invalidate that count, the Fibonacci phase, the nearest strong zone, and the pattern our own detector named.",
+    "- Name at most three classic patterns you can see in that shape, chosen only from this list: " +
+      PATTERN_VOCABULARY.map((p) => `${p.name} (${p.family}, ${p.direction})`).join("; ") + ".",
+    "- For each, set agrees_with_code true only when our detector named the same pattern; otherwise false and say what the code read instead. Never claim a pattern is confirmed unless the structure says it is.",
+    "- structure: at most 60 words on the shape as a whole — where price sits in its range, what the wave count implies, and what would prove it wrong. Use the invalidation level given, and no other level.",
+    "- A pattern is a description, not a signal. Never turn one into a call to trade, and never state a target, a size or a probability.",
     "",
     "Desk data:",
     JSON.stringify(digest, null, 2),
@@ -447,5 +588,29 @@ export function cleanBriefing(raw: any) {
   const watch = Array.isArray(raw.watch)
     ? raw.watch.map((w: any) => text(w, 140)).filter(Boolean).slice(0, 4)
     : [];
-  return { headline, summary, stance, closes, watch, risks: text(raw.risks, 500), lesson: text(raw.lesson, 400) };
+  // only a name the desk has a word for survives, and at most three: an invented
+  // pattern, or a fourth one, is dropped rather than shown
+  const known = new Set(PATTERN_NAMES);
+  const patterns = Array.isArray(raw.patterns)
+    ? raw.patterns
+        .slice(0, 3)
+        .map((p: any) => ({
+          name: known.has(String(p && p.name)) ? String(p.name) : "",
+          direction: ["bullish", "bearish", "either"].includes(p && p.direction) ? p.direction : "either",
+          agrees_with_code: p && p.agrees_with_code === true,
+          note: text(p && p.note, 200),
+        }))
+        .filter((p: any) => p.name && p.note)
+    : [];
+  return {
+    headline,
+    summary,
+    stance,
+    closes,
+    watch,
+    risks: text(raw.risks, 500),
+    lesson: text(raw.lesson, 400),
+    structure: text(raw.structure, 400),
+    patterns,
+  };
 }

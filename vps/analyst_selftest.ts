@@ -7,6 +7,8 @@
 import {
   EXPECTATIONS,
   MIN_TRADES_FOR_VERDICT,
+  PATTERN_NAMES,
+  PATTERN_VOCABULARY,
   briefingPrompt,
   btcRegime,
   cleanBriefing,
@@ -16,6 +18,7 @@ import {
   marketContext,
   recentAlerts,
   sourceOf,
+  structureRead,
 } from "../base44/shared/analyst.ts";
 
 function assert(ok: boolean, label: string) {
@@ -215,5 +218,62 @@ assert(clean.summary.length === 700 && clean.risks.length === 500, "long fields 
 assert(clean.stance === "normal", "an unknown stance falls back to normal");
 assert(clean.closes.length === 1 && clean.closes[0].symbol === "SOL", "closes need a symbol and are upper-cased");
 assert(clean.watch.length === 4, "at most four watch items survive");
+
+// 14. the big picture: the structure read is arithmetic on the candles, and the
+// model may only name a pattern the desk has a word for
+assert(PATTERN_VOCABULARY.length === 18, "the vocabulary is the sheet's 18 named patterns");
+assert(new Set(PATTERN_NAMES).size === 18, "and every name is distinct");
+assert(
+  PATTERN_VOCABULARY.every((p) => ["continuation", "neutral", "reversal", "special"].includes(p.family)),
+  "each pattern belongs to one of the sheet's four families",
+);
+assert(
+  PATTERN_VOCABULARY.every((p) => ["bullish", "bearish", "either"].includes(p.direction)),
+  "and is drawn bullish, bearish or either",
+);
+
+// a sawtooth that climbs: swings exist, the trend is up, price ends near the top
+const zig: any[] = [];
+for (let i = 0; i < 120; i++) {
+  const mid = 100 + i * 0.6 + Math.sin(i / 2) * 6;
+  zig.push({ t: i * 86400000, o: mid, h: mid + 1.2, l: mid - 1.2, c: mid, v: 1000 });
+}
+const read = structureRead({ candles: zig });
+assert(read != null, "a 120-bar series reads");
+assert(read!.last_6_swings.length >= 3, "and lists its recent swings");
+assert(["up", "down", "range"].includes(read!.trend), "with a trend word the note can use");
+assert(read!.trend === "up", "the climbing sawtooth reads as an up structure");
+assert(read!.atr_pct > 0 && read!.atr_pct < 20, "volatility is a sane percent of price");
+assert(read!.range_60.position_pct >= 0 && read!.range_60.position_pct <= 100, "price sits inside its 60-bar range");
+assert(read!.elliott_long && read!.elliott_short, "both sides of the wave read travel with it");
+assert(read!.invalidation_long == null || read!.invalidation_long < read!.price, "a long invalidation sits below price");
+assert(read!.fib && typeof read!.fib.phase === "string", "the Fibonacci phase is named");
+assert(structureRead({ candles: zig.slice(0, 20) }) === null, "forty-five bars are needed before it reads");
+assert(structureRead({}) === null && structureRead(null) === null, "no candles is no structure");
+
+// the prompt now carries the vocabulary and the judgement it allows
+const structurePrompt = briefingPrompt({}, {}, { structure: [read] });
+assert(structurePrompt.includes("Name at most three classic patterns"), "the prompt asks for a pattern read");
+assert(structurePrompt.includes("Head and Shoulders"), "and carries the vocabulary it may choose from");
+assert(structurePrompt.includes("A pattern is a description, not a signal"), "with the read-only rule attached");
+
+// an invented pattern is dropped, a real one survives, and three is the cap
+const withPatterns = cleanBriefing({
+  headline: "H",
+  summary: "S",
+  patterns: [
+    { name: "Flag of Doom", direction: "bullish", agrees_with_code: true, note: "invented" },
+    { name: "Head and Shoulders", direction: "bearish", agrees_with_code: false, note: "right shoulder" },
+    { name: "Double Top", direction: "bearish", agrees_with_code: true, note: "code agrees" },
+    { name: "Channel", direction: "either", agrees_with_code: false, note: "fourth one" },
+  ],
+  structure: "z".repeat(900),
+})!;
+assert(withPatterns.patterns.length === 3, "at most three patterns survive");
+assert(!withPatterns.patterns.some((p) => p.name === "Flag of Doom"), "an invented pattern is dropped");
+assert(withPatterns.patterns[0].name === "Head and Shoulders", "a real one is kept with its direction");
+assert(withPatterns.patterns[0].agrees_with_code === false, "and says the code disagrees");
+assert(withPatterns.structure.length === 400, "the structure line is capped");
+assert(cleanBriefing({ headline: "H", summary: "S" })!.patterns.length === 0, "a note with no pattern read still stands");
 
 console.log("all desk analyst self-tests passed");
