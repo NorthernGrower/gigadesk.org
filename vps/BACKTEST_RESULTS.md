@@ -428,6 +428,8 @@ the same bar did not survive. Eleven Kraken USD daily names, 420 closed trades,
 | bank half at 3R, rest risk-free | 420 | 36.4% | +4.41% | −9.52% | 3.01 | 17 | 2.08R |
 | bank a third at 2R, rest risk-free | 420 | 39.8% | +4.60% | −9.11% | 2.92 | 16 | 2.05R |
 | horizon 20 | 420 | 37.6% | +5.14% | −8.78% | 2.70 | 13 | 1.60R |
+| close under the 20-bar average, no horizon | 420 | 34.0% | +4.84% | −7.57% | 2.39 | 14 | 1.99R |
+| close under the 20-bar average, 30-bar cap | 420 | 34.3% | +5.49% | −7.51% | 2.80 | 13 | 1.82R |
 | horizon 40 | 420 | 31.0% | +8.06% | −10.40% | 3.47 | 21 | 2.15R |
 
 **The give-back is real, and it is the edge.** Trades that ran 2–3R exited at
@@ -443,3 +445,29 @@ gives back **more** (2.15R), not less: it is the same tail held longer. Within
 the noise of the ten-name study that put 30 and 40 in the same sweet spot
 (+3.01% and +3.58%), so the live 30 bars stays. The exit is not the lever that
 stops a winner being handed back — its sizing is.
+
+### And the other exits, in the research workspace
+
+The 21-exit study in `Gigadesk-/research/candlestick/docs/EXIT_STUDY.md` ran the
+same question on 37 Kraken series and 5,362 signals, in three cohorts, on closes.
+It ranks the same way: holding to 30 bars is best in every cohort, and every rule
+that books profit early is worse.
+
+| Exit | rs_liquid_btc_fiat | liquid_20m_btc | all signals |
+|---|---|---|---|
+| **hold30 (the live exit)** | **+7.18%** (n=92) | **+7.76%** (n=39) | **+1.62%** (n=281) |
+| close under MA20 + 30-bar cap | +6.50% (n=93) | +6.98% (n=39) | +1.09% (n=291) |
+| close under MA20 only | +5.40% (n=92) | +5.53% (n=38) | +0.57% (n=290) |
+| 10-bar-low breach | +3.86% (n=89) | +6.79% (n=36) | +0.36% (n=267) |
+| give back 60% from 1.5R | +3.69% | +6.72% | — |
+| give back 40% from 1R | +1.75% | +3.03% | — |
+| fixed 2R target, 20-bar cap (the old exit) | +1.35% (n=144) | +2.40% (n=61) | −0.48% (n=392) |
+| trailing ATR | +1.28% (n=140) | +3.55% (n=56) | — |
+| scale out at 1R | +0.71% | +2.45% | — |
+
+Two independent samples, two cost models, intrabar in one and closes in the
+other, and the ordering is the same: the timer holds, the structural exit is
+second, every early-profit rule is worse. The one rule here that could replace
+the timer is the 20-bar-average close (+5.49% against +7.28% on the live entries,
++6.50% against +7.18% in the research workspace) — it is worth about two points
+of return for an exit a user can see on a chart instead of a counter.
