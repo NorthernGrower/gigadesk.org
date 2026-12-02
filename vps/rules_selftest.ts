@@ -534,4 +534,13 @@ assert(
 );
 assert(lockSettings({}).lockArmPct === 2 && lockSettings({}).lockKeepPct === 80, "and the defaults are the 1h arm and 80%");
 
+// the panel and the engine must agree on the numbers: an unsaved arm is the 1h
+// 2%, and an entry under the fee floor is clamped to where the rule holds it, so
+// the figure on screen is the figure that runs
+for (const [name, file] of [["live", "LiveRules.jsx"], ["paper", "PaperRules.jsx"]] as [string, string][]) {
+  const panel = Deno.readTextFileSync(new URL(`../src/components/bot/${file}`, import.meta.url));
+  assert(/lock_arm_pct: \w+\.lock_arm_pct \?\? 2/.test(panel), `the ${name} panel shows the 2% arm an unsaved book runs`);
+  assert(/lock_arm_pct: Math\.max\(1\.5,/.test(panel), `and clamps an arm under the fees on the ${name} panel`);
+}
+
 console.log(`\nrules selftest passed: ${checks} checks`);

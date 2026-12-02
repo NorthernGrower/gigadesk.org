@@ -35,7 +35,7 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
       // the profit lock belongs to the paper book too: a paper winner is kept
       // by the same rule a live one is
       profit_lock: view.profit_lock === true,
-      lock_arm_pct: view.lock_arm_pct ?? 6,
+      lock_arm_pct: view.lock_arm_pct ?? 2,
       lock_keep_pct: view.lock_keep_pct ?? 80,
       trailing_trigger_pct: view.trailing_trigger_pct ?? 3,
       trailing_distance_pct: view.trailing_distance_pct ?? 1.5,
@@ -90,7 +90,10 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
     trailing_distance_pct: roundTo(paper.trailing_distance_pct, 2),
     trailing_stop: paper.trailing_stop,
     profit_lock: paper.profit_lock === true,
-    lock_arm_pct: Math.max(1, Math.min(100, roundTo(Number(paper.lock_arm_pct) || 6, 1))),
+    // the arm the engine will actually use: 2% unless the book says otherwise,
+    // and never under the 1.5% floor the rule raises it to, so the figure on
+    // screen is the figure that runs
+    lock_arm_pct: Math.max(1.5, Math.min(100, roundTo(Number(paper.lock_arm_pct) || 2, 1))),
     lock_keep_pct: Math.max(0, Math.min(100, roundTo(Number(paper.lock_keep_pct), 0))),
     allow_shorts: paper.allow_shorts,
     trading_style: paper.trading_style,

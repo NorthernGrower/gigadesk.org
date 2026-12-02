@@ -196,21 +196,21 @@ assert(Math.abs(2 / unit5 - 0.4) < 1e-9 && Math.abs(2 / unit9 - 0.2222) < 0.001,
   "the old flat 2% arm was 0.4R on a 5% stop and 0.22R on a 9% one");
 
 // ---- and the wiring, read off the source: every strategy decides its exit
-// with the one rule — the stop, the loss cap and the 30-day horizon — and no
-// overlay of its own is left in the cycle or the guard.
+// with the one rule — the stop, the per-trade loss cap, the owner's profit lock
+// when the book has it on, and the horizon in bars of that book's timeframe.
 const runBot = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts", import.meta.url));
 const guard = Deno.readTextFileSync(new URL("../base44/functions/deskGuard/entry.ts", import.meta.url));
 const v3Branch = runBot.slice(runBot.indexOf("if (t.v3_algo === true) {"), runBot.indexOf("const gainPct ="));
 assert(v3Branch.length > 0, "the V3 exit branch is found");
 assert(v3Branch.includes("singleExit("), "V3 decides its exit with the one rule");
-assert(!v3Branch.includes("profitLock("), "and is never profit-locked");
-assert(!v3Branch.includes("trailingStop("), "nor trailed");
+assert(!v3Branch.includes("profitLock("), "and runs no lock function of its own");
+assert(!v3Branch.includes("trailingStop("), "nor a trailing stop");
 assert(runBot.includes("const decision = singleExit("), "the ordinary branch decides with the same rule");
-assert(!runBot.includes("profitLock("), "the cycle runs no profit lock");
+assert(!runBot.includes("profitLock("), "the cycle runs no lock function of its own");
 assert(!runBot.includes("trailingStop("), "and no trailing stop");
 assert(!/await scaleOut\(/.test(runBot), "and no scale-out");
 assert(guard.includes("singleExit("), "the five-minute guard runs the same rule");
-assert(!guard.includes("profitLock("), "and no lock of its own");
+assert(!guard.includes("profitLock("), "and no lock function of its own");
 
 // ---- the profit lock the owner asked for: off unless switched on, and when it
 // arms it overrides the horizon, because a locked run is chased, not timed out
@@ -248,9 +248,44 @@ assert(
   singleExit({ ...freshTrade, price: 101.4, peak: 101.6, lockOn: true, lockArmPct: 0.5, lockKeepPct: 100 }).reason === "trailing",
   "and a 1.6% peak does — over the 0.68% round trip with room",
 );
+// every branch that can close a position reads the lock from that position's
+// own book: the cycle's two branches, and the guard's dollar book and Bitcoin
+// book apart from each other
 assert(
-  !/profitLock\(/.test(runBot) && /\.\.\.lockSettings\(deskCfg\)/.test(runBot),
-  "the cycle passes the lock's own settings to the one rule, through one reader",
+  /const v3Lock = lockSettings\(deskCfg\)/.test(runBot) &&
+    /const deskLock = lockSettings\(deskCfg\)/.test(runBot) &&
+    /\.\.\.v3Lock,/.test(runBot) &&
+    /\.\.\.deskLock,/.test(runBot),
+  "both of the cycle's exit branches spread the lock of the book the position belongs to",
 );
+assert(
+  /lockSettings\(btcView\)/.test(guard) && /lockSettings\(LR\)/.test(guard),
+  "and the five-minute guard reads the dollar book's lock and the Bitcoin book's separately",
+);
+
+// the lock has to arm on EVERY position, not only on rows that already carry a
+// recorded peak or a stop of their own
+const noPeak = singleExit({ ...lockBase, price: 103, lockOn: true, lockArmPct: 2, lockKeepPct: 80 });
+assert(noPeak.exit === false && noPeak.reason === null, "a row with no excursion recorded yet is still locked, and not cut by the clock");
+assert(
+  Math.abs(singleExit({ ...lockBase, price: 102.3, peak: 103, lockOn: true, lockArmPct: 2, lockKeepPct: 80 }).price - 102.4) < 0.01,
+  "and the level it books is a real price, not a NaN from a peak it never had",
+);
+const noStop = { side: "long", entry: 100, stop: 0, openedAt: lockBase.openedAt, barMs: 86400000, horizonBars: 15 };
+assert(
+  singleExit({ ...noStop, price: 103, lockOn: true, lockArmPct: 2, lockKeepPct: 80 }).exit === false,
+  "a position with no stop of its own is locked too, so the horizon cannot cut a run the owner asked to chase",
+);
+// the owner's own arithmetic: a run to +6% keeping 80% books +4.8%
+const sixPeak = singleExit({ ...lockBase, price: 104.7, peak: 106, lockOn: true, lockArmPct: 2, lockKeepPct: 80 });
+assert(sixPeak.exit === true && Math.abs(sixPeak.price - 104.8) < 0.01, "a +6% run keeping 80% books +4.8%");
+assert(
+  singleExit({ ...lockBase, price: 105, peak: 106, lockOn: true, lockArmPct: 2, lockKeepPct: 80 }).exit === false,
+  "and a pullback that stays above +4.8% is left alone",
+);
+// a caller that states no keep must not leave the level unpriced, which would
+// stop the lock and the horizon both from ever answering
+const noKeep = singleExit({ ...lockBase, price: 104, peak: 110, lockOn: true, lockArmPct: 6 });
+assert(noKeep.exit === true && Math.abs(noKeep.price - 108) < 0.01, "a missing keep setting falls back to 80%, never a NaN level");
 
 console.log("risk selftest passed");

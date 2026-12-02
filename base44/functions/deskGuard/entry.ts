@@ -5,7 +5,7 @@ import { isBackedOff } from '../../shared/exchanges.ts';
 import { liveRule, liveRulesView, lockSettings } from '../../shared/deskRules.ts';
 import { btcBookView } from '../../shared/bookRules.ts';
 import { toUsd } from '../../shared/quotes.ts';
-import { singleExit, barMsFor, EXIT_HORIZON_BARS } from '../../shared/risk.ts';
+import { singleExit, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from '../../shared/risk.ts';
 import { sendWithIntent } from '../../shared/intents.ts';
 import { excursionOf, outcomeFields, recordLesson } from '../../shared/learn.ts';
 
@@ -109,8 +109,8 @@ export default async function (req) {
               ...lockSettings(LR),
             };
       const closed = [];
-      // stops this pass raised to lock in profit, for the summary
-      let trailed = 0;
+      // positions this pass closed on the profit lock, for the summary
+      let lockedCloses = 0;
 
       for (const t of open) {
         const quote = String(t.quote_asset || "").toUpperCase() === "BTC" ? "BTC" : "USD";
@@ -170,11 +170,10 @@ export default async function (req) {
           update.mfe_price = round(ride.mfe, 8);
           update.mae_price = round(ride.mae, 8);
         }
-        // the one exit rule (risk.ts): the stop, the per-trade loss cap and the
-        // 30-day horizon — the same call the cycle makes, so the two can never
-        // disagree about whether a trade ends or where it fills. The profit lock
-        // this guard used to run is gone with the other overlays: it was priced
-        // on the same entries and made less money.
+        // the one exit rule (risk.ts): the stop, the per-trade loss cap, the
+        // owner's profit lock when this book has it on, and the horizon in bars
+        // of this book's timeframe — the same call the cycle makes, so the two
+        // can never disagree about whether a trade ends or where it fills.
         const rules = rulesFor(quote);
         const decision = singleExit({
           side,
@@ -192,6 +191,7 @@ export default async function (req) {
           lockArmPct: rules.lockArmPct,
           lockKeepPct: rules.lockKeepPct,
         });
+        if (decision.exit && decision.locked) lockedCloses += 1;
         if (!decision.exit) {
           // nothing closed: persist the excursion this pass priced
           if (Object.keys(update).length)
@@ -289,7 +289,13 @@ export default async function (req) {
             `${
               reason === "stop"
                 ? `Stop hit at ${round(filled, 8)}${quote === "BTC" ? " BTC" : ""}`
-                : `Per-trade loss cap reached at ${round(filled, 8)}${quote === "BTC" ? " BTC" : ""}`
+                : reason === "max_loss"
+                  ? `Per-trade loss cap reached at ${round(filled, 8)}${quote === "BTC" ? " BTC" : ""}`
+                  : reason === "time"
+                    ? `Horizon reached after ${decision.bars_held} bars, closed at ${round(filled, 8)}${quote === "BTC" ? " BTC" : ""}`
+                    : decision.locked
+                      ? `Profit lock: the run came back to the level it keeps and closed at ${round(filled, 8)}${quote === "BTC" ? " BTC" : ""}`
+                      : `Run booked at ${round(filled, 8)}${quote === "BTC" ? " BTC" : ""} after giving back ${EXIT_GIVE_R}R from the best price`
             } — closed by the desk guard while the app was closed. P&L ${round(pnl)} USD.`,
           mode: "live",
           kind: reason === "stop" ? "stop_hit" : "bot_close",
@@ -302,7 +308,7 @@ export default async function (req) {
         await recordLesson(base44, { ...t, quote_asset: quote }, pnlPct, pnl, reason).catch(() => {});
         closed.push({ symbol: t.symbol, side, reason, exit_price: round(filled, 8), pnl_usd: round(pnl) });
       }
-      owners.push({ owner: config.created_by_id, exchange: live.conn.label, closed, locked: trailed });
+      owners.push({ owner: config.created_by_id, exchange: live.conn.label, closed, locked: lockedCloses });
     }
 
     // per-owner summaries carry other users' positions for an admin caller

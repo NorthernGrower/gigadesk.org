@@ -229,20 +229,22 @@ export function entryFields(form, setNum, setV) {
 
 // Everything that decides how an open trade is managed lives together: its
 // trailing stop, the profit lock that keeps a share of a run, and the hard loss
-// The desk has ONE exit rule: its stop, the per-trade loss cap below, and a
-// 30-day horizon. It used to offer a trailing stop, a break-even, a profit
-// lock, a scale-out and a fixed target as well. Each of those was replayed on
-// the same entries and each made less money, because the profit is the few runs
-// that go far and an early exit turns them into ordinary ones — so the choice
-// is gone rather than left for the user to guess at.
+// The desk has ONE base exit rule: its stop, the per-trade loss cap below, and
+// a 15-bar horizon. It used to offer a trailing stop, a break-even, a scale-out
+// and a fixed target as well; each of those was replayed on the same entries and
+// each made less, because the profit is the few runs that go far and an early
+// exit turns them into ordinary ones. The owner's profit lock below is the one
+// overlay that measured better, so it is the one still offered — and it is per
+// book: switching it on here changes this book only.
 export function exitFields(form, setNum, setV) {
   return (
     <>
       <p className="rounded-xl border border-border/60 bg-secondary/20 p-3 text-[11px] leading-snug text-muted-foreground">
-        One exit rule: a trade leaves at its stop, at the loss cap below, or 15 bars after it opened — 15 hours on
+        Base exit rule: a trade leaves at its stop, at the loss cap below, or 15 bars after it opened — 15 hours on
         the 1h scan, about two days on 4h, fifteen days on daily. The horizon is bars of the desk's own timeframe,
-        never calendar days. Every early exit tested (a target, break-even, a trailing stop, a profit lock, a
-        scale-out) made less on the same trades, even with the slot each one frees for the next setup counted.
+        never calendar days. A fixed target, break-even, a trailing stop and a scale-out were each tested on the same
+        trades and each made less, even with the slot the exit frees for the next setup counted. The profit lock below
+        is the one exception: on the same trades it came out ahead.
       </p>
       <Field
         label="Max loss per trade %"

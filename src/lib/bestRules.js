@@ -13,9 +13,10 @@
 //     too, since it was never measured on its own.
 //   - 4% risk, 8 slots and a 120-minute cooldown are the desk's own defaults and
 //     the sizing used in the ten-symbol replay that ended +23.33% on $10k.
-//   - 70 score bar, 1h scan, 3%/1.5% trailing, +2%/50% profit lock, a 20% loss
-//     cap and the compound profit mode are the production defaults. The combo
-//     gates are always on in code and have no separate switch.
+//   - 70 score bar, 1h scan, 3%/1.5% trailing, the profit lock armed at 2% and
+//     keeping 80% of the peak, a 20% loss cap and the compound profit mode are
+//     the production defaults. The combo gates are always on in code and have no
+//     separate switch.
 
 export const BEST_RULES = {
   profit_mode: 'compound',
@@ -29,6 +30,10 @@ export const BEST_RULES = {
   trailing_distance_pct: 1.5,
   profit_lock: true,
   lock_arm_pct: 2,
+  // the keep setting must be written with the switch: a row carrying
+  // `profit_lock: true` and no keep is an old row, and lockSettings reads it as
+  // OFF, so a reset without this line would turn the lock on and disarm it
+  lock_keep_pct: 80,
   giveback_pct: 50,
   allow_shorts: true,
   trading_style: 'mild',

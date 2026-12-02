@@ -797,12 +797,12 @@ export default async function (req) {
       }
 
       // ---- V3 positions hold to the algorithm's own exit, which is the one that
-      // was measured: a 2xATR daily stop and a 30-bar horizon, no target. Every
+      // was measured: a 2xATR daily stop and a 15-bar horizon, no target. Every
       // scored exit stays out of the way — target, break-even, scale-out,
-      // pyramid, the sentiment pass, and (since the intrabar replay) the
-      // trailing stop and the profit lock as well, because those two change the
-      // tested rule into a losing one. The stop and the per-trade loss cap still
-      // apply in full; only what survives them is held to the horizon.
+      // pyramid and the sentiment pass. The owner's profit lock is the one
+      // overlay that does run here, because the owner asked for it by name on
+      // this book: switched on, it overrides the horizon as well. A book that
+      // leaves it off keeps the measured rule exactly as it was.
       if (t.v3_algo === true) {
         const v3Stop = Number(t.v3_stop) || Number(t.stop_price) || 0;
         const filed = Number(t.stop_price) || 0;
@@ -811,24 +811,14 @@ export default async function (req) {
         let stopNow = v3Stop;
         if (filed > 0) stopNow = side === "long" ? Math.max(stopNow, filed) : Math.min(stopNow, filed);
         const v3Marks: Record<string, any> = {};
-        // V3 keeps the exit it was measured with: the 2xATR stop and the 30-bar
-        // horizon, and nothing else. The desk's trailing stop and profit lock
-        // are deliberately NOT applied to a V3 position. Both are stated in
-        // percent of price, which on a stop this wide is a fraction of the
-        // trade's own risk — 2xATR is around 9% on these names, so the +2% lock
-        // arms at 0.2R and keeps half of that. Replayed on the ten Kraken daily
-        // series with intrabar stops, the trail took a +2.99% per-trade result
-        // to -0.74% and the lock to -0.53%, by closing every winner in an
-        // average of two bars. The stop and the per-trade loss cap below still
-        // apply in full, and the horizon still ends the trade.
-        const raisedStop = false;
         if (stopNow > 0 && round(stopNow, 8) !== round(filed, 8)) {
           v3Marks.stop_price = round(stopNow, 8);
           v3Marks.v3_stop = round(stopNow, 8);
         }
-        // the one exit rule: the stop, the loss cap and the 30-day horizon —
-        // the same call the plain branch and the five-minute guard make, so no
-        // trade can be closed two ways
+        // the one exit rule: the stop, the loss cap, the owner's lock and the
+        // horizon — the same call the plain branch and the five-minute guard
+        // make, so no trade can be closed two ways
+        const v3Lock = lockSettings(deskCfg);
         const v3Rule = singleExit({
           side,
           entry,
@@ -841,7 +831,7 @@ export default async function (req) {
           horizonBars: EXIT_HORIZON_BARS,
           maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
           // the lock the owner switched on: it overrides V3's horizon as well
-          ...lockSettings(deskCfg),
+          ...v3Lock,
         });
         if (v3Rule.exit) {
           const ok = await closeOut(t, side, v3Rule.price, v3Rule.reason, v3Marks, (pnl) => ({
@@ -850,7 +840,9 @@ export default async function (req) {
               v3Rule.reason === "time"
                 ? `Horizon reached after ${v3Rule.bars_held} daily bars, closed at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`
                 : v3Rule.reason === "trailing"
-                  ? `Run booked: closed at ${round(v3Rule.price, 8)} after giving back ${EXIT_GIVE_R}R from the best price. P&L ${round(pnl)} USD.`
+                  ? v3Rule.locked
+                    ? `Profit lock: closed at ${round(v3Rule.price, 8)} keeping ${v3Lock.lockKeepPct}% of the best gain. P&L ${round(pnl)} USD.`
+                    : `Run booked: closed at ${round(v3Rule.price, 8)} after giving back ${EXIT_GIVE_R}R from the best price. P&L ${round(pnl)} USD.`
                   : v3Rule.reason === "max_loss"
                     ? `Per-trade loss cap hit — closed at market at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`
                     : `V3 stop hit at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`,
@@ -928,12 +920,13 @@ export default async function (req) {
         updates.mae_price = round(ride.mae, 8);
       }
 
-      // ---- the one exit rule (risk.ts): the stop, the per-trade loss cap and
-      // the 30-day horizon. Break-even, the trailing stop, the profit lock, the
-      // 3R scale-out and the fixed target were each replayed on these same
-      // entries and each made less money: an early exit converts the tail
-      // winners, which are the whole edge, into ordinary ones. The V3 branch
-      // above and the five-minute guard make the same call.
+      // ---- the one exit rule (risk.ts): the stop, the per-trade loss cap, the
+      // owner's profit lock when this book has it on, and the 15-bar horizon.
+      // Break-even, the trailing stop, the 3R scale-out and the fixed target
+      // were each replayed on these entries and each made less money. The lock
+      // is the one that measured better, and only on the book that switches it
+      // on. The V3 branch above and the five-minute guard make the same call.
+      const deskLock = lockSettings(deskCfg);
       const decision = singleExit({
         side,
         entry,
@@ -946,7 +939,7 @@ export default async function (req) {
         barMs: barMsFor(deskCfg.timeframe),
         horizonBars: EXIT_HORIZON_BARS,
         maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
-        ...lockSettings(deskCfg),
+        ...deskLock,
       });
       if (decision.exit) {
         const reason = decision.reason;
@@ -956,7 +949,9 @@ export default async function (req) {
             reason === "time"
               ? `Horizon reached after ${decision.bars_held} bars, closed at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`
               : reason === "trailing"
-                ? `Run booked: closed at ${round(decision.price, 8)} after giving back ${EXIT_GIVE_R}R from the best price. P&L ${round(pnl)} USD.`
+                ? decision.locked
+                  ? `Profit lock: closed at ${round(decision.price, 8)} keeping ${deskLock.lockKeepPct}% of the best gain. P&L ${round(pnl)} USD.`
+                  : `Run booked: closed at ${round(decision.price, 8)} after giving back ${EXIT_GIVE_R}R from the best price. P&L ${round(pnl)} USD.`
                 : reason === "max_loss"
                   ? `Max loss guard: the trade reached its per-trade loss cap — closed at market at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`
                   : `Stop hit at ${round(decision.price, 8)}. P&L ${round(pnl)} USD.`,

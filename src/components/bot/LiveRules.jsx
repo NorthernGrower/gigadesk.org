@@ -47,7 +47,7 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       trailing_trigger_pct: lr.trailing_trigger_pct ?? 3,
       trailing_distance_pct: lr.trailing_distance_pct ?? 1.5,
       profit_lock: lr.profit_lock === true,
-      lock_arm_pct: lr.lock_arm_pct ?? 6,
+      lock_arm_pct: lr.lock_arm_pct ?? 2,
       lock_keep_pct: lr.lock_keep_pct ?? 80,
       trading_style: lr.trading_style ?? 'mild',
       timeframe: lr.timeframe ?? '1h',
@@ -122,7 +122,10 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
         trailing_trigger_pct: roundTo(live.trailing_trigger_pct, 2),
         trailing_distance_pct: roundTo(live.trailing_distance_pct, 2),
         profit_lock: live.profit_lock === true,
-        lock_arm_pct: Math.max(1, Math.min(100, roundTo(Number(live.lock_arm_pct) || 6, 1))),
+        // the arm the engine will actually use: 2% unless the book says
+        // otherwise, and never under the 1.5% floor the rule raises it to, so
+        // the figure on screen is the figure that runs
+        lock_arm_pct: Math.max(1.5, Math.min(100, roundTo(Number(live.lock_arm_pct) || 2, 1))),
         lock_keep_pct: Math.max(0, Math.min(100, roundTo(Number(live.lock_keep_pct), 0))),
         trading_style: live.trading_style,
         timeframe: live.timeframe,

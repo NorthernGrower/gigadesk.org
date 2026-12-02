@@ -4,6 +4,7 @@
 // reach across a desk or book boundary.
 
 import { BEST_RULES, bestRulesFor } from "../src/lib/bestRules.js";
+import { lockSettings } from "../base44/shared/deskRules.ts";
 
 function assert(ok: boolean, label: string) {
   if (!ok) throw new Error(`FAILED: ${label}`);
@@ -31,6 +32,16 @@ const btc = bestRulesFor("live", "BTC");
 assert(btc.btc_use_pct === 100 && btc.btc_cap_btc === 0, "the live Bitcoin book keeps its own spending limits");
 assert(bestRulesFor("live", "USD").v3_algo === true, "the live dollar book gets the same measured algo settings");
 assert(bestRulesFor("live", "BTC").allow_shorts === true, "the live Bitcoin book keeps its full rule set");
+
+// The profit lock travels as a set: the switch, the arm below it and the keep
+// setting beside it. A row carrying `profit_lock: true` with no keep is an old
+// row and lockSettings reads it as OFF, so a reset that wrote the switch alone
+// would turn the lock on and leave it doing nothing.
+assert(BEST_RULES.profit_lock === true, "the reset turns the profit lock on");
+assert(BEST_RULES.lock_arm_pct === 2 && BEST_RULES.lock_keep_pct === 80, "armed at 2%, keeping 80% of the peak");
+assert(lockSettings(BEST_RULES).lockOn === true, "so a row written by a reset reads as armed, not as an old row");
+assert(lockSettings(bestRulesFor("paper", "BTC")).lockOn === true, "and the paper Bitcoin book's reset arms its own lock");
+assert(lockSettings(bestRulesFor("live", "USD")).lockOn === true, "as does the live dollar book's");
 
 // the panels themselves must scope each write to one book
 const paperPanel = Deno.readTextFileSync(new URL("../src/components/bot/PaperRules.jsx", import.meta.url));

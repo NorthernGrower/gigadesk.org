@@ -327,13 +327,12 @@ export function barMsFor(timeframe: any) {
  * days, so a $20 trade is not held for a month.
  *
  * Every other exit this desk ran — a fixed target, a break-even stop, a
- * scale-out, a trailing stop, a profit lock, a sentiment flip — was replayed
- * with the slot they free counted: whichever exit closes a trade, the next setup
- * takes its place. Even then the stop-and-horizon rule is the most money per
- * window and the most per day: 424 trades in 17 bars at +7.19% each and
- * 0.414% a day, against 518 trades in 11 bars at +4.66% (0.434% a day — the
- * highest of any rule) and 748 trades at +1.95% for a cut that books at +1R
- * (0.264% a day). See vps/BACKTEST_RESULTS.md.
+ * scale-out, a trailing stop, a sentiment flip — was replayed with the slot they
+ * free counted: whichever exit closes a trade, the next setup takes its place.
+ * The stop-and-horizon rule beat all of them. The one overlay that beat it is
+ * the owner's profit lock below: on the same trades, armed at 2% and keeping
+ * 80% of the peak, it returned +2.88% a trade at 1.06% a day against +2.71% at
+ * 0.31% without it. See vps/BACKTEST_RESULTS.md.
  *
  * The stop is checked first and fills at its own level, so a gap never books a
  * better fill than the rule promised; the loss cap is the backstop for a stop
@@ -378,38 +377,48 @@ export function singleExit(input: {
   // booking a run: two ways, and the desk's switch picks between them.
   //
   // The profit lock is the one the owner asked for: once the trade is up by its
-  // arm in percent, the stop moves up to keep a share of the best gain — "lock
-  // 6% rather than hold 30 bars and keep 3". It overrides the cut below and the
-  // horizon: a locked trade is chased, not timed out. Measured on pretend trades
-  // over eleven Kraken daily pairs (vps/profitlock_study.ts), arm 6% keeping all
-  // of the peak returned +3.04% a trade at 0.70% a day against +2.71% at 0.31%
-  // for the rule without a lock, and arm 3% keeping all of it +3.90% at 1.24%.
+  // arm in percent, the stop moves up to keep a share of the best gain — a run
+  // to +6% with 80% kept books +4.8% rather than riding back to the entry. It
+  // overrides the cut below and the horizon: a locked trade is chased, not
+  // timed out. Measured on pretend trades over eleven Kraken daily pairs
+  // (vps/profitlock_study.ts), arm 2% keeping 80% returned +2.88% a trade at
+  // 1.06% a day against +2.71% at 0.31% for the rule without a lock.
   //
   // With the lock off, the desk's own cut stands: armed at +2R, booking a 1R
   // pullback (see below).
-  const peakPx = Number(input && input.peak) || 0;
+  //
+  // The best price starts at the current one when the row carries no excursion
+  // yet, and the lock is priced off the entry and that peak alone — so a
+  // position that has not been marked yet, or one with no stop of its own, is
+  // still locked the moment the trade has run. Nothing here needs the stop to
+  // arm; the stop only decides who exits first.
+  const peakPx = Number(input && input.peak) || px;
   const unit = e > 0 && s > 0 ? Math.abs(e - s) : 0;
-  if (unit > 0 && peakPx > 0) {
-    const peakR = (up ? peakPx - e : e - peakPx) / unit;
+  const lockOn = !!(input && input.lockOn);
+  if (lockOn && peakPx > 0) {
     const peakPct = e > 0 ? (up ? ((peakPx - e) / e) * 100 : ((e - peakPx) / e) * 100) : 0;
-    const lockOn = !!(input && input.lockOn);
-    if (lockOn) {
-      // never inside the round trip: an arm under the fees books a "profit" the
-      // exit itself eats. 1h desks arm at 2% (about 3x the 0.68% round trip),
-      // which is what the setting ships with.
-      const asked = Math.max(0, Number(input && input.lockArmPct) || 0);
-      const armPct = asked > 0 ? Math.max(LOCK_MIN_ARM_PCT, asked) : 0;
-      if (armPct > 0 && peakPct >= armPct) {
-        locked = true;
-        const keepPct = Math.min(100, Math.max(0, Number(input && input.lockKeepPct) ?? 100));
-        const locked_gain = peakPct * (keepPct / 100);
-        const level = up ? e * (1 + locked_gain / 100) : e * (1 - locked_gain / 100);
-        // the stop sits at the level the lock keeps, and only ever raises
-        if (up ? px <= level : px >= level) {
-          return { exit: true, reason: "trailing", price: level, bars_held: barsHeld, locked: true };
-        }
+    // never inside the round trip: an arm under the fees books a "profit" the
+    // exit itself eats. 1h desks arm at 2% (about 3x the 0.68% round trip),
+    // which is what the setting ships with.
+    const asked = Math.max(0, Number(input && input.lockArmPct) || 0);
+    const armPct = asked > 0 ? Math.max(LOCK_MIN_ARM_PCT, asked) : 0;
+    if (armPct > 0 && peakPct >= armPct) {
+      locked = true;
+      // a caller that does not state how much to keep gets the setting's own
+      // 80%, never a NaN level that would leave neither the lock nor the horizon
+      // able to price this trade
+      const keep = Number(input && input.lockKeepPct);
+      const keepPct = Math.min(100, Math.max(0, Number.isFinite(keep) ? keep : 80));
+      const locked_gain = peakPct * (keepPct / 100);
+      const level = up ? e * (1 + locked_gain / 100) : e * (1 - locked_gain / 100);
+      // the stop sits at the level the lock keeps, and only ever raises
+      if (up ? px <= level : px >= level) {
+        return { exit: true, reason: "trailing", price: level, bars_held: barsHeld, locked: true };
       }
-    } else if (peakR >= EXIT_ARM_R) {
+    }
+  } else if (unit > 0 && peakPx > 0) {
+    const peakR = (up ? peakPx - e : e - peakPx) / unit;
+    if (peakR >= EXIT_ARM_R) {
       const booked = up ? peakPx - EXIT_GIVE_R * unit : peakPx + EXIT_GIVE_R * unit;
       if (up ? px <= booked : px >= booked) {
         return { exit: true, reason: "trailing", price: booked, bars_held: barsHeld };
