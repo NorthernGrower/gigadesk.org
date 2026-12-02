@@ -471,3 +471,42 @@ second, every early-profit rule is worse. The one rule here that could replace
 the timer is the 20-bar-average close (+5.49% against +7.28% on the live entries,
 +6.50% against +7.18% in the research workspace) — it is worth about two points
 of return for an exit a user can see on a chart instead of a counter.
+
+
+### The horizon was a month — it is now 15 bars of the desk's timeframe
+
+A 30-day hold is a month on a $20 trade, so the rule was measured again with
+**one slot per symbol**: whichever exit closes a trade, the next setup takes its
+place, so a faster exit buys more trades in the same window. Ranked by money per
+day and by the window's return on the same eleven names:
+
+| Exit | n | win% | mean/trade | bars | %/day | window |
+|---|---|---|---|---|---|---|
+| 30 bars (a month on daily) | 424 | 33.7% | +7.19% | 17 | 0.414 | **277%** |
+| **15 bars** | 518 | 40.3% | +4.66% | 11 | **0.434** | 219% |
+| 20 bars | 479 | 36.7% | +5.04% | 13 | 0.386 | 220% |
+| 10 bars | 615 | 40.3% | +2.63% | 8 | 0.332 | 147% |
+| 5 bars | 810 | 44.6% | +1.67% | 4 | 0.371 | 123% |
+| cut at +1R, give 0.75R back | 697 | 52.9% | +2.15% | 8 | 0.274 | 137% |
+| cut at +1R, give 0.5R back | 748 | 52.8% | +1.95% | 7 | 0.264 | 133% |
+| target 1R | 945 | 52.8% | −0.17% | 6 | −0.027 | −15% |
+
+**The horizon is now 15 bars of the trade's own timeframe** — 15 hours on the
+1h scan, about two days on 4h, fifteen days on daily — so a trade is not held
+for a month. It is the highest money per day of any exit measured (0.434%
+against 0.414% for the month), it holds a trade for 11 bars instead of 17, and
+it takes 22% more trades from the slot it frees. It gives up 58 points of the
+window's return (219% against 277%), which is the price of the shorter hold.
+
+**The cut the desk asked for is measured and is worse at both.** "Once a trade
+is up a given amount, any fall from the best price closes it" — at +1R with a
+0.5R give-back it wins 52.8% of 748 trades and makes +1.95% each: 0.264% a day,
+half the horizon's rate, and 133% on the window. The reason is the same one
+every early exit has: the cut turns the runs that pay for the rest into small
+wins, so a higher hit rate buys less than it costs. It is the right rule only if
+the objective is a smoother curve, not more money per day.
+
+**What changed in the code:** `singleExit` takes `barMs` and `horizonBars`
+(15) instead of a day count; the cycle passes the desk's own scan timeframe and
+V3 passes daily; the five-minute guard passes the live rule's timeframe. The
+stop and the per-trade loss cap are unchanged. All 15 suites pass.
