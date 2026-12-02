@@ -109,8 +109,9 @@ async function loadBars(symbol: string): Promise<Bar[]> {
   const file = new URL(`${symbol}_${TF}.json`, CACHE);
   try {
     const cached = JSON.parse(Deno.readTextFileSync(file)) as Bar[];
-    // a cached file is reused when it is long enough for this run
-    if (cached.length >= Math.min(BARS, 200)) return cached.slice(-BARS);
+    // a cached file is reused only when it covers the window this run asked
+    // for: an 11-month cache must never answer a two-year question
+    if (cached.length >= Math.min(BARS, 200) && cached.length >= BARS) return cached.slice(-BARS);
   } catch {
     // no cache yet: fetch it below
   }
