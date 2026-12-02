@@ -537,3 +537,48 @@ the ranking.
 So nothing is shipped for it. The exit stays as it is: the stop, the loss cap,
 the cut at +2R, and the 15-bar horizon. "Something better" is not a measured
 reason to leave a trade on this data.
+
+
+
+### The champion engine as a portfolio: $10,000, real prices
+
+`vps/champion_backtest.ts` replays the champion layer as an account rather than
+as a per-trade average: **$10,000 to start, 4% risk a trade sized on the stop, 8
+slots, no position over 10% of equity, one position per symbol, 68 bps round trip,
+signal on the bar's close and fill at the next bar's open, exits on the close by
+the desk's own rule** (the stop, the 20% loss cap, the 15-bar horizon). Price
+data: Binance 1h klines, the same feed the research harness caches, fetched once
+into `vps/output/cache` and replayed from there.
+
+| Run (signal every 6 bars) | window | n | win% | mean | profit factor | max DD | $10k → |
+|---|---|---|---|---|---|---|---|
+| champion on, tape `any` (ships) | 2026-01-03 → 2026-12-02 | 46 | 21.7% | −1.31% | 0.26 | 6.59% | **$9,411.55 (−5.88%)** |
+| champion on, tape `risk_off_only` | same | 29 | 20.7% | −1.63% | 0.19 | 5.36% | $9,534.80 (−4.65%) |
+| champion off (control) | same | 46 | 21.7% | −1.31% | 0.26 | 6.59% | $9,411.55 (−5.88%) |
+| champion on, tape `any` — every 12 bars | same | 15 | 26.7% | −1.36% | 0.25 | 2.49% | $9,797.37 (−2.03%) |
+| champion on, tape `any` — every 12 bars | 2025-07-21 → 2026-12-02 | 37 | 48.6% | +0.01% | 1.00 | 3.61% | $10,000.26 (0.00%) |
+
+Bitcoin bought and held over the same days: **−34.1%** (2026) and **−49.6%**
+(2025-07 → 2026-12). Every run's exits were the horizon and the stop (`time`
+26-29, `stop` 9-17, plus 2 give-back cuts in the long window); the profits that
+did come were single names (SOL +69, BNB +84, AVAX +21) against a wider bleed.
+
+**Read:** over a bear year the champion keeps the account almost intact — down
+2-6% while bitcoin halves — because its gates keep it out of the market most of
+the time, not because its trades are good: 15-46 trades in eleven months, a 21%
+win rate at the fine sampling, and a profit factor near 0.25. It is a defensive
+filter, not an edge that pays on its own.
+
+**The champion layer itself is inert at the setting the desk ships.** With
+`btc_gate_mode: "any"` the champion's tape veto never fires, and `target_r`
+cannot change under the combo layer, so champion on and champion off produce
+**identical** results. Only its original `risk_off_only` tape mode changes
+anything, and it changes it by trading less (29 against 46 trades) for a
+slightly smaller loss.
+
+**It cannot be measured on daily bars at all.** The same replay on daily candles
+passes the gates about once per name per three years: over 1,010 daily setups per
+symbol, 695-746 were refused on `score under the managed minimum` and ~200 on
+`stretch over 5%`, with one pass. The score bar the champion is tuned to is a 1h
+reading; a daily setup rarely reaches it, so a daily champion backtest measures
+nothing.
