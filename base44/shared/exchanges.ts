@@ -1,7 +1,7 @@
 // Signed account reads for the supported exchanges. Server-side only: this
 // module must never be imported from the frontend. Every outbound request is
 // bounded by a 10s timeout and errors are returned, never thrown.
-import { cacheGet, cacheSet, fetchJson, fetchLivePrices, round, krakenPublic } from "./market.ts";
+import { cacheGet, cacheSet, fetchJson, fetchLivePrices, round, krakenPublic, KRAKEN_HOST } from "./market.ts";
 
 // Venues whose margin API this desk can actually place a short through: a
 // short is a margin order, so a spot-only account (Binance US, Bybit spot)
@@ -196,7 +196,7 @@ export async function krakenReachable() {
   // the probe waits its turn with every other Kraken call: a refused address
   // is refused partly because its counters stay hot, and a probe that arrives
   // as its own burst keeps them hot
-  const res = await withKrakenSlot(() => callJson("https://api.kraken.com/0/public/Time"));
+  const res = await withKrakenSlot(() => callJson(`${KRAKEN_HOST}/0/public/Time`));
   const ms = Date.now() - started;
   const edge = res.ray ? ` (Cloudflare ray ${res.ray})` : "";
   if (res.ok && res.data && Array.isArray(res.data.error) && res.data.error.length === 0)
@@ -278,7 +278,7 @@ export async function fetchListedSymbols(cfg, quotes = null) {
           .filter(Boolean),
       );
     } else if (cfg.exchange === "kraken") {
-      const res = await callJson("https://api.kraken.com/0/public/AssetPairs");
+      const res = await callJson(`${KRAKEN_HOST}/0/public/AssetPairs`);
       const pairs = Object.values(((res.data || {}).result) || {});
       // Kraken spells Bitcoin's quote both ways across its pair list, and a
       // wrong spelling here becomes an EMPTY symbol set — which the scan then
@@ -369,7 +369,7 @@ export async function fetchMarketConstraints(cfg) {
         });
       }
     } else if (cfg.exchange === "kraken") {
-      const res = await callJson("https://api.kraken.com/0/public/AssetPairs");
+      const res = await callJson(`${KRAKEN_HOST}/0/public/AssetPairs`);
       const pairs = Object.values(((res.data || {}).result) || {});
       for (const p of pairs) {
         if (!p) continue;
@@ -671,7 +671,7 @@ export async function krakenSignedCall(cfg, path, extraBody = "") {
       const nonce = krakenNonce() + attempt * 1000000;
       const body = `nonce=${nonce}${extraBody}`;
       const sign = await krakenSign(cfg.api_secret, path, String(nonce), body);
-      return callJson(`https://api.kraken.com${path}`, {
+      return callJson(`${KRAKEN_HOST}${path}`, {
         method: "POST",
         headers: {
           "API-Key": cfg.api_key,
@@ -877,7 +877,7 @@ export async function btcUsdRate(exchange) {
   if (cached) return cached;
   if (String(exchange || "") === "kraken") {
     try {
-      const res = await krakenPublic("https://api.kraken.com/0/public/Ticker?pair=XBTUSD", 8000);
+      const res = await krakenPublic(`${KRAKEN_HOST}/0/public/Ticker?pair=XBTUSD`, 8000);
       const rows = (res && res.result) || {};
       const first = Object.values(rows)[0] as any;
       const px = Number(first && first.c && first.c[0]) || 0;

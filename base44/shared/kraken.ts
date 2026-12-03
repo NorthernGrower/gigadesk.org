@@ -1,5 +1,7 @@
 // Kraken public market data - monthly candle history for the optimizer.
-const KRAKEN_API = "https://api.kraken.com/0/public";
+import { KRAKEN_HOST } from "./market.ts";
+
+const KRAKEN_API = `${KRAKEN_HOST}/0/public`;
 
 const store = new Map();
 const TTL = 45000;

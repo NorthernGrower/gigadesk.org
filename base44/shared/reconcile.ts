@@ -6,7 +6,7 @@
 // scheduled balance saver, so the desk and the wallet can never drift apart
 // for long. Server-side only: this module must never be imported from the
 // frontend.
-import { asArray, round, fetchLivePrices } from "./market.ts";
+import { asArray, round, fetchLivePrices, KRAKEN_HOST } from "./market.ts";
 import { outcomeFields, recordLesson } from "./learn.ts";
 // the two books can hold one coin at once over one wallet: each book's own
 // quantity is what keeps a sync, a close or an import inside that book's coins
@@ -56,7 +56,7 @@ async function krakenFills(cfg, opts = {}) {
   // a fresh history pull is skipped: the year-long fetch pages signed calls,
   // and repeating it on every sync kept tripping Kraken's temporary lockout
   if (opts.skipHistory) return [];
-  const pairsRes = await callJson("https://api.kraken.com/0/public/AssetPairs");
+  const pairsRes = await callJson(`${KRAKEN_HOST}/0/public/AssetPairs`);
   const pairBase = new Map();
   const normQuote = (q) => ({ ZUSD: "USD", USDT: "USDT", USDC: "USDC", ZEUR: "EUR", ZGBP: "GBP", ZCAD: "CAD" }[q] || q);
   for (const p of Object.values((pairsRes.data || {}).result || {})) {

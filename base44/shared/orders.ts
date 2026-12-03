@@ -3,7 +3,7 @@
 // a 10s timeout and refusals are returned as values, never thrown.
 import { callJson, hmacHex, hmacB64, sha256Hex, b64ToBytes, enc, toBase64, kucoinAuthHeaders, krakenSign, krakenNonce, krakenSignedCall, withKrakenSlot, KRAKEN_MESSAGES, fetchMarketConstraints, readAccount, everVerified } from "./exchanges.ts";
 import { decryptSecret } from "./crypto.ts";
-import { round, fetchLivePrices } from "./market.ts";
+import { round, fetchLivePrices, KRAKEN_HOST } from "./market.ts";
 import { refusesDollarBtcSell } from "./quotes.ts";
 import { sellAllowance } from "./holdings.ts";
 
@@ -205,12 +205,12 @@ export async function convertFiatToUsd(cfg, { amount, currency }) {
   if (cfg.exchange !== "kraken")
     return { ok: false, message: "Fiat conversion is available on Kraken connections only" };
   const cur = String(currency || "CAD").toUpperCase();
-  const pairsRes = await callJson("https://api.kraken.com/0/public/AssetPairs");
+  const pairsRes = await callJson(`${KRAKEN_HOST}/0/public/AssetPairs`);
   const pairRow = Object.values((pairsRes.data || {}).result || {}).find(
     (p) => p && p.wsname === `USD/${cur}`,
   );
   if (!pairRow) return { ok: false, message: `Kraken has no USD/${cur} market` };
-  const ticker = await callJson(`https://api.kraken.com/0/public/Ticker?pair=${pairRow.altname}`);
+  const ticker = await callJson(`${KRAKEN_HOST}/0/public/Ticker?pair=${pairRow.altname}`);
   const info = Object.values((ticker.data || {}).result || {})[0];
   const price = info && Number(info.c && info.c[0]);
   if (!(price > 0)) return { ok: false, message: "Could not read the current USD price" };
@@ -224,7 +224,7 @@ export async function convertFiatToUsd(cfg, { amount, currency }) {
     const nonce = String(krakenNonce());
     const body = `nonce=${nonce}&pair=${pairRow.altname}&type=buy&ordertype=market&volume=${vol}`;
     const sign = await krakenSign(cfg.api_secret, path, nonce, body);
-    return callJson(`https://api.kraken.com${path}`, {
+    return callJson(`${KRAKEN_HOST}${path}`, {
       method: "POST",
       headers: {
         "API-Key": cfg.api_key,
@@ -553,7 +553,7 @@ async function krakenOrder(cfg, { symbol, usd, quantity, price, validate, margin
     const nonce = String(krakenNonce());
     const body = `nonce=${nonce}&pair=${pair}&type=${side}&ordertype=market&volume=${vol}${validate ? "&validate=true" : ""}${marginLeverage ? `&leverage=${marginLeverage}` : ""}`;
     const sign = await krakenSign(cfg.api_secret, path, nonce, body);
-    return callJson(`https://api.kraken.com${path}`, {
+    return callJson(`${KRAKEN_HOST}${path}`, {
       method: "POST",
       headers: {
         "API-Key": cfg.api_key,

@@ -329,6 +329,16 @@ async function saveMarketsToDb(db, coins) {
   }
 }
 
+// Where every Kraken call goes. Kraken's edge refuses this app host's requests
+// outright (Cloudflare 526: the request never reaches the exchange, so no key is
+// ever tried) for hours at a time, while it answers the desk's own relay on the
+// user's server — so that relay is the address the app talks to. It forwards the
+// path, headers and body untouched: the signature already covers the path Kraken
+// itself sees, and the API secret never leaves this app (the relay only sees a
+// request that is already signed). Set it to "https://api.kraken.com" to talk to
+// the exchange directly again.
+export const KRAKEN_HOST = "https://xecutr.cloud/kraken";
+
 // ---- Venue-native market data -------------------------------------------
 // A desk that trades on Kraken, Bybit or KuCoin must scan that venue's own
 // market: coins listed only there would never appear in the US feed. These
@@ -338,7 +348,7 @@ export const VENUE_BASE = {
   binance_us: "https://api.binance.us",
   kucoin: "https://api.kucoin.com",
   bybit: "https://api.bybit.com",
-  kraken: "https://api.kraken.com",
+  kraken: KRAKEN_HOST,
 };
 
 const VENUE_INTERVAL = {
@@ -902,7 +912,7 @@ export async function fetchCandlesHistory(symbol, interval = "1h", months = 6, e
   return cacheSet(key, candles, 10 * 60000);
 }
 
-const KRAKEN_PUBLIC = "https://api.kraken.com/0/public";
+const KRAKEN_PUBLIC = `${KRAKEN_HOST}/0/public`;
 
 /**
  * Live last prices for the handful of symbols the bot is acting on. One
