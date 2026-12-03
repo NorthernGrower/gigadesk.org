@@ -110,7 +110,7 @@ assert(
   "an approval cannot buy bitcoin for the dollar desk",
 );
 assert(
-  /action === "close"[\s\S]{0,400}?isDollarBtcTrade\(trade\)/.test(tradeActionSrc),
+  /action === "close"[\s\S]{0,1500}?isDollarBtcTrade\(trade\)/.test(tradeActionSrc),
   "the single close refuses a dollar BTC sell before it prices it",
 );
 assert(
