@@ -17,13 +17,14 @@ export function fundingBook(quote: any): Book {
 }
 
 /**
- * The book that paid for a trade: the funding recorded on the row, else the book
- * its quote names. Rows written before funding was recorded carry none, and read
- * exactly as they always did.
+ * The book a trade belongs to: the book its market quotes in. A BTC-quoted
+ * market is the Bitcoin book's, whatever a stale or imported funding record on
+ * the row says. Reading `funded_from` first let a BTC-quoted position be booked
+ * as the dollar desk's — and the dollar desk then closed it, selling a position
+ * the Bitcoin book owns, the one thing it must never do. Every close path reads
+ * this, so the market's own quote decides for all of them.
  */
 export function bookOf(trade: any): Book {
-  const funded = String((trade && trade.funded_from) || "").toUpperCase();
-  if (funded === "BTC" || funded === "USD") return funded;
   return fundingBook(trade && trade.quote_asset);
 }
 

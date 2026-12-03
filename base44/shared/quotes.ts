@@ -77,9 +77,17 @@ export function orderQuote(quote: any, exchange: any): string {
  */
 export function refusesDollarBtcSell(params: any): boolean {
   if (!params || params.side !== "sell") return false;
-  if (!/^(BTC|XBT|XXBT)$/.test(String(params.symbol || "").toUpperCase())) return false;
-  if (String(params.quote || "").toUpperCase() === "BTC") return false;
-  return String(params.book || "USD").toUpperCase() !== "BTC";
+  // a sale made for the Bitcoin book is that book's own: it is where a
+  // BTC-quoted market's position is closed from, and nothing here touches it
+  if (String(params.book || "USD").toUpperCase() === "BTC") return false;
+  // bitcoin itself, AND every pair quoted in bitcoin, belongs to that book. The
+  // rule used to catch only bitcoin itself, so the dollar book could close a
+  // Bitcoin-book position in a BTC-quoted market (a SOL/XBT trade) — it sold the
+  // other book's bitcoin for nothing, the one thing the desk must never do.
+  return (
+    String(params.quote || "").toUpperCase() === "BTC" ||
+    /^(BTC|XBT|XXBT)$/.test(String(params.symbol || "").toUpperCase())
+  );
 }
 
 /** The pair an order or a candle read uses, e.g. SOLXBT on Kraken. */

@@ -30,10 +30,11 @@ assert(fundingBook(undefined) === "USD", "no quote is the dollar book, as every 
 assert(bookOf({ quote_asset: "BTC" }) === "BTC", "a BTC-quoted row without funding reads as the Bitcoin book");
 assert(bookOf({ quote_asset: "USD" }) === "USD", "a dollar row reads as the dollar book");
 assert(
-  bookOf({ quote_asset: "BTC", funded_from: "USD" }) === "USD",
-  "the funding recorded on the row wins over its quote",
+  bookOf({ quote_asset: "BTC", funded_from: "USD" }) === "BTC",
+  "a BTC-quoted row is the Bitcoin book's, whatever a stale funding record says",
 );
-assert(bookOf({ funded_from: "btc" }) === "BTC", "the recorded funding is read in any case");
+assert(bookOf({ quote_asset: "USD", funded_from: "BTC" }) === "USD", "and a dollar-quoted row is the dollar book's");
+assert(bookOf({ funded_from: "btc" }) === "USD", "a row with no BTC quote stays the dollar book's");
 assert(bookOf(null) === "USD", "no trade is no book");
 assert(oppositeBook("BTC") === "USD", "the other book to the Bitcoin book is the dollar book");
 assert(oppositeBook("USD") === "BTC", "and the other way round");
