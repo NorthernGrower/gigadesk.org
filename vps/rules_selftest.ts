@@ -108,32 +108,24 @@ assert(atBar(70).min_score === 70, "score_bar is the minimum score the desk trad
 assert(gateReason({ ...longRow(), score: 65 }, "paper", atBar(70)) === "score under the managed minimum", "a setup under the bar is refused");
 assert(gateReason({ ...longRow(), score: 65 }, "paper", atBar(60)) === null, "lowering the bar lets the same setup through");
 
-// the bar also eases the combo engine's trend and volume gates
+// the bar orders the scan's board; it no longer eases a gate of its own, because
+// the gate stack is gone
 const adx20 = { ...longRow(), indicators: { ...longRow().indicators, adx: 21 } };
-assert(gateReason(adx20, "paper", atBar(70))?.startsWith("ADX under 28"), "at 70 the ADX gate sits where it was tested");
-assert(gateReason(adx20, "paper", atBar(57)) === null, "a lower bar relaxes the ADX gate with it");
+assert(gateReason(adx20, "paper", atBar(70)) === null, "the ADX of a bar is no longer a scored gate");
 const quietVolume = { ...longRow(), indicators: { ...longRow().indicators, vol_ratio: 1.5, vol_ratio_3: 1.5 } };
-assert(gateReason(quietVolume, "paper", atBar(70))?.includes("volume under 2.00x"), "at 70 a quiet bar is refused");
-assert(gateReason(quietVolume, "paper", atBar(60)) === null, "a lower bar accepts a quieter bar");
+assert(gateReason(quietVolume, "paper", atBar(70))?.includes("volume under"), "too quiet a bar is still no activity");
 
 // ---------------------------------------------------------------- engines
 
-const plain = { score_bar: 70, combo_engine: false };
+const plain = { score_bar: 70 };
 const rulesOnlyV2 = entryRulesFor(plain, "paper");
 assert(gateReason({ ...longRow(), htf_trend: "down" }, "paper", rulesOnlyV2) === "higher timeframe opposes the trade", "engine_v2 enforces the higher-timeframe gate");
 const v2Off = entryRulesFor({ ...plain, engine_v2: false }, "paper");
 assert(gateReason({ ...longRow(), htf_trend: "down" }, "paper", v2Off) === null, "engine_v2 off trades score-only");
 
-assert(entryRulesFor({ score_bar: 70 }, "paper").combo === true, "combo_engine defaults on");
-assert(entryRulesFor({ score_bar: 70, combo_engine: false }, "paper").combo === false, "combo_engine switches off");
-const comboOff = entryRulesFor({ score_bar: 70, combo_engine: false }, "paper");
-assert(gateReason({ ...longRow(), body_ratio: 0.2 }, "paper", entryRulesFor({ score_bar: 70 }, "paper"))?.includes("lacks conviction"), "the combo engine needs a conviction candle");
-assert(gateReason({ ...longRow(), body_ratio: 0.2 }, "paper", comboOff) === null, "with the combo engine off that gate is gone");
-
-// target placement follows the engine stack
-assert(entryRulesFor({ score_bar: 70 }, "paper").target_r === 6, "the combo stack targets 6R");
-assert(entryRulesFor({ score_bar: 70, combo_engine: false }, "paper").target_r === null, "the V2 engine alone has no fixed target");
-assert(entryRulesFor({ score_bar: 70, combo_engine: false, engine_v2: false }, "paper").target_r === null, "score-only has no R target");
+// target placement: only the margin engine has one
+assert(entryRulesFor({ score_bar: 70 }, "paper").target_r === null, "with no margin engine there is no fixed target");
+assert(entryRulesFor({ score_bar: 70, engine_v2: false }, "paper").target_r === null, "score-only has no R target");
 
 // margin engine: its own target, its own universe, its own conviction bar
 const marginRules = entryRulesFor({ score_bar: 70, margin_engine: true }, "paper");
@@ -142,7 +134,6 @@ assert(MARGIN_UNIVERSE.has("ETH") && !MARGIN_UNIVERSE.has("PEPE"), "the margin u
 assert(gateReason({ ...longRow(), symbol: "PEPE" }, "paper", marginRules) === "margin engine trades the majors + AVAX only", "margin_engine refuses a coin outside its universe");
 assert(gateReason({ ...longRow(), body_ratio: 0.45 }, "paper", marginRules)?.includes("body under 50%"), "margin_engine demands a 50% body");
 assert(gateReason({ ...longRow(), body_ratio: 0.55 }, "paper", marginRules) === null, "a 55% body clears the margin engine");
-assert(gateReason({ ...longRow(), body_ratio: 0.55 }, "paper", entryRulesFor({ score_bar: 70 }, "paper"))?.includes("body under 60%"), "the same candle is under the standard engine's 60%");
 
 // ------------------------------------------------------------------ shorts
 
@@ -153,31 +144,36 @@ assert(gateReason(shortRow(), "paper", entryRulesFor({ score_bar: 70, allow_shor
 assert(gateReason(shortRow(), "live", entryRulesFor({ score_bar: 70 }, "live")) === "short setup (live desk takes longs only — margin engine off)", "the live desk cannot short without margin");
 assert(gateReason(shortRow(), "live", entryRulesFor({ score_bar: 70, margin_engine: true }, "live")) === null, "margin_engine lets the live desk short");
 
-// --------------------------------------------------- the champion layer is gone
+// --------------------------------------------- the gates are gone; V3 trades
 
-// its tape veto never fired at the setting the desk shipped and landed inside
-// the sampling noise at its original one, so it was removed rather than left as a
-// switch that did nothing: the entry rules carry no champion and no tape gate
+// the gate stack, the champion's tape veto and the V3 switch are one removal:
+// the gates turned −61% into −4% by keeping the desk out of the market, so they
+// were not removed alone — V3's daily gates decide the entries instead
 const plainRules = entryRulesFor({ score_bar: 70 }, "paper");
-assert(!("champion" in plainRules), "the champion layer is gone from the entry rules");
-assert(!("btc_gate" in plainRules) && !("btc_gate_mode" in plainRules), "and so is its tape gate");
+assert(!("combo" in plainRules) && !("champion" in plainRules), "the gate stack and the champion are gone from the entry rules");
+assert(!("btc_gate" in plainRules) && !("btc_gate_mode" in plainRules), "and so is the champion's tape gate");
 assert(!("btc_change24h" in plainRules), "and the tape reading it gated on");
 // a saved row that still carries the old switches changes nothing: they are not read
 assert(
-  gateReason(longRow(), "paper", entryRulesFor({ score_bar: 70, champion_engine: true, btc_gate: false }, "paper")) === null,
-  "an old saved champion switch is inert, never a silent veto",
+  gateReason(longRow(), "paper", entryRulesFor({ score_bar: 70, combo_engine: true, champion_engine: true }, "paper")) === null,
+  "an old saved switch is inert, never a silent veto",
 );
 assert(
-  entryRulesFor({ score_bar: 70, btc_gate_mode: "risk_off_only" }, "paper").target_r === 6,
-  "and the combo stack still targets 6R, which is where the gate half went",
+  entryRulesFor({ score_bar: 70, btc_gate_mode: "risk_off_only" }, "paper").target_r === null,
+  "and no removed switch changes the target",
 );
+// V3 has no switch: the cycle reads it as the desk's entry policy
+const cycleSrc = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts", import.meta.url));
+assert(/const v3On = \(\) => true;/.test(cycleSrc), "V3 is the desk's entry policy, not a switch");
+assert(!/entryRulesFor\(/.test(cycleSrc), "the cycle opens no trade through the scored gate any more");
+assert(!/combo_engine/.test(cycleSrc), "and the gate stack is not read at all");
 
 // ------------------------------------------------------------- trading style
 
-assert(entryRulesFor({ combo_engine: false, trading_style: "aggressive" }, "paper").min_score === 58, "trading_style aggressive lowers the default bar");
-assert(entryRulesFor({ combo_engine: false, trading_style: "timid" }, "paper").min_score === 68, "trading_style timid raises it");
-assert(entryRulesFor({ combo_engine: false, trading_style: "mild" }, "paper").min_score === 62, "trading_style mild keeps the tested bar");
-assert(entryRulesFor({ score_bar: 70, combo_engine: false, trading_style: "aggressive" }, "paper").min_score === 70, "a saved score_bar wins over the style");
+// the score bar is the only entry bar left: a saved value wins, and with none
+// the tested 70 stands
+assert(entryRulesFor({ trading_style: "aggressive" }, "paper").min_score === 70, "with no saved bar the tested 70 stands");
+assert(entryRulesFor({ score_bar: 70, trading_style: "aggressive" }, "paper").min_score === 70, "a saved score_bar wins over the style");
 
 // --------------------------------------------------------------- sizing
 

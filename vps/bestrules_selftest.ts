@@ -12,7 +12,6 @@ function assert(ok: boolean, label: string) {
 }
 
 // the settings themselves
-assert(BEST_RULES.v3_algo === true, "V3 is on in the best settings");
 assert(BEST_RULES.v3_profile === "loose", "the best V3 profile is loose");
 assert(BEST_RULES.harmonic_algo === false && BEST_RULES.harmonics === false, "both harmonic strategies are off");
 assert(BEST_RULES.always_take_top === false, "top picks are off");
@@ -29,7 +28,7 @@ const usd = bestRulesFor("paper", "USD");
 assert(!("btc_use_pct" in usd) && !("btc_cap_btc" in usd), "a paper dollar reset carries no BTC spending rules");
 const btc = bestRulesFor("live", "BTC");
 assert(btc.btc_use_pct === 100 && btc.btc_cap_btc === 0, "the live Bitcoin book keeps its own spending limits");
-assert(bestRulesFor("live", "USD").v3_algo === true, "the live dollar book gets the same measured algo settings");
+assert(bestRulesFor("live", "USD").score_bar === 70, "the live dollar book gets the same measured bar");
 assert(bestRulesFor("live", "BTC").allow_shorts === true, "the live Bitcoin book keeps its full rule set");
 
 // The profit lock travels as a set: the switch, the arm below it and the keep

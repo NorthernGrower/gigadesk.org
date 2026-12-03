@@ -80,7 +80,7 @@ const row = (label: string, ts: Trade[]) => {
 // ---- 1. scored engine exit variants on 1h OOS (sampled 6h)
 function scored(bars: Bar[], sym: string, exitMode: string): Trade[] {
   const out: Trade[] = [];
-  const rules = entryRulesFor({ combo_engine: true, engine_v2: true, score_bar: 70 }, "paper");
+  const rules = entryRulesFor({ engine_v2: true, score_bar: 70 }, "paper");
   let openIdx = -1, entry = 0, stop = 0, target = 0, side: "long" | "short" = "long", peak = 0;
   for (let i = 80; i < bars.length - 6; i += 6) {
     if (openIdx >= 0) {
@@ -250,7 +250,7 @@ function trendTemplate(bars: Bar[], i: number): boolean {
 // the bars before it warm the indicators so the first signal is a real one.
 function scoredDaily(bars: Bar[], sym: string, filter: string, oosStart: number, blocked: { n: number }) {
   const out: Trade[] = [];
-  const rules = entryRulesFor({ combo_engine: true, engine_v2: true, score_bar: 70 }, "paper");
+  const rules = entryRulesFor({ engine_v2: true, score_bar: 70 }, "paper");
   let openIdx = -1, entry = 0, stop = 0, target = 0, side: "long" | "short" = "long";
   for (let i = 260; i < bars.length - 1; i++) {
     if (openIdx >= 0) {
@@ -330,7 +330,7 @@ function h2Entry(bars: Bar[], i: number, requireTrend = true): boolean {
 
 function scoredVcp(bars: Bar[], sym: string, oosStart: number, filter: string, daily: Bar[], flags: any, blocked: { n: number }, step = 6, barsPerDay = 24): Trade[] {
   const out: Trade[] = [];
-  const rules = entryRulesFor({ combo_engine: true, engine_v2: true, score_bar: 70 }, "paper");
+  const rules = entryRulesFor({ engine_v2: true, score_bar: 70 }, "paper");
   let openIdx = -1, entry = 0, stop = 0, target = 0, side: "long" | "short" = "long";
   for (let i = 80; i < bars.length - 6; i += step) {
     if (openIdx >= 0) {

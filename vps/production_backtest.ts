@@ -102,7 +102,7 @@ function replayV3(bars: Bar[], btcAllBars: Bar[], profile: string): Trade[] {
 // or stop, whichever the close reaches first, and a 30-bar time exit.
 function replayScored(bars: Bar[], symbol: string): Trade[] {
   const out: Trade[] = [];
-  const rules = entryRulesFor({ combo_engine: true, engine_v2: true, score_bar: 70 }, "paper");
+  const rules = entryRulesFor({ engine_v2: true, score_bar: 70 }, "paper");
   let openIdx = -1, entry = 0, stop = 0, target = 0;
   let side: "long" | "short" = "long";
   for (let i = 80; i < bars.length - 1; i++) {

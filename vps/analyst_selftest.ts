@@ -117,7 +117,7 @@ assert(digest.counts.closed_180d === 2 && digest.counts.open === 1, "digest coun
 assert(digest.recent_closes.length === 2, "recent closes are listed");
 assert(digest.open_positions[0].days_open === 3, "an open position carries its age");
 assert(!JSON.stringify(digest).includes("must-not-travel"), "no unlisted field reaches the model");
-assert(digest.rules.mode === "auto" && digest.rules.v3_algo === true, "the desk's own rules are carried");
+assert(digest.rules.mode === "auto" && digest.rules.v3_profile === "loose", "the desk's own rules are carried");
 
 // 7. digest: closes are newest first, and the day's total follows them
 const ordered = deskDigest({

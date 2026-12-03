@@ -1,53 +1,40 @@
 // One managed entry policy for every desk, account and setup check.
-// The COMBO layer is the optimizer's rounds 25-28 stack: every independent
-// winner from the optimization sessions stacked into one tested configuration.
-// A backtest of $10,000 returned +$1,419.13 (+14.19%) over 6 months on 1h
-// candles with 0.5% round-trip costs - 9 trades, 77.8% win rate, profit
-// factor 23.56, max drawdown 0.6%, worst losing streak 2.
-// The margin engine's tested universe (optimizer rounds 29-36): the nine
-// majors plus AVAX — widened small caps bleed on margin fees.
+//
+// The desk trades V3: its researched daily gates — a 55-bar breakout or a
+// Keltner thrust on a liquid pair, BTC above its 200-day average and a survivor
+// candle behind it — decide every entry, and its own 2xATR stop and bar horizon
+// decide every exit. The scored gate stack that preceded it is gone with the
+// champion's tape veto and the optimizer's rounds 25-28 combo gates: measured
+// as a $10,000 portfolio on the same 1h tape, the combo gates took the desk
+// from −61.44% (a 63.77% drawdown) to −4.00% by keeping it out of the market —
+// 34 entries instead of 1,864. Removing them without V3 would hand that loss
+// back, which is why V3 is the desk's entry policy rather than a switch.
+//
+// The margin engine's tested universe (optimizer rounds 29-36): the nine majors
+// plus AVAX — widened small caps bleed on margin fees.
 export const MARGIN_UNIVERSE = new Set([
   "BTC", "ETH", "SOL", "XRP", "ADA", "DOT", "LINK", "LTC", "DOGE", "AVAX",
 ]);
 
 export function entryRulesFor(config = {}, desk = "paper") {
-  const combo = config.combo_engine !== false;
   const margin = config.margin_engine === true;
   const engineV2 = config.engine_v2 !== false;
-  const style = config.trading_style || "mild";
   // each view carries its own score bar at the top level: the dollar live view
   // is built from its live rules, and a Bitcoin book view from its own rules.
   // A lower bar takes more trades with weaker setups; the rules panel warns
   // whenever a desk runs away from 70.
   const userBar = Number(config.score_bar);
   return {
-    min_score:
-      Number.isFinite(userBar)
-        ? userBar
-        : combo
-          ? 70
-          : style === "timid"
-            ? 68
-            : style === "aggressive"
-              ? 58
-              : 62,
+    min_score: Number.isFinite(userBar) ? userBar : 70,
     // shorts on the live desk are a margin-engine feature: the margin account
     // can open them without holdings, a spot account cannot
     allow_shorts: config.allow_shorts !== false && (desk === "paper" || margin),
-    combo,
     margin,
-    // each engine layer carries its own gate, and only its own: the V2
-    // structural gate answers to engine_v2 alone, the combo stack to
-    // combo_engine. The champion tape gate that used to sit here was measured
-    // inert at the setting it shipped with ("any" never vetoed, champion on and
-    // off gave the same trades) and inside the sampling noise at its original
-    // one, so it is gone: see vps/BACKTEST_RESULTS.md.
+    // the V2 structural gate answers to engine_v2 alone
     engine_v2: engineV2,
-    combo,
-    // no fixed target outside the combo or margin stacks: the 2.5R placement
-    // belonged to the champion layer, and the V2 engine alone was measured
-    // without a target
-    target_r: margin ? 3 : combo ? 6 : null,
+    // the margin engine's own 3R target, and no fixed target otherwise: V3 has
+    // none, and the V2 engine was measured without one
+    target_r: margin ? 3 : null,
   };
 }
 
@@ -68,8 +55,7 @@ export function gateReason(row, desk, rules) {
   // ---- V2 ENGINE: the structural stack (higher timeframe must confirm, ADX
   // trend strength, the DI pair owned, 3 confluences, no chasing, 5% stretch).
   // This block answers to engine_v2 and to nothing else: with engine_v2 off the
-  // desk trades score-only, and neither the champion nor the combo layer can
-  // widen or narrow it.
+  // desk trades score-only.
   if (rules.engine_v2 !== false) {
     // Range/unknown higher-timeframe readings are not a veto. A confirmed
     // opposing trend still is; score and momentum qualify early trend entries.
@@ -84,51 +70,17 @@ export function gateReason(row, desk, rules) {
     }
     if (row.fib_phase === "chasing") return "entry is chasing";
   }
-  if (rules.combo !== false) {
-    // ---- COMBO ENGINE gates (optimizer rounds 25-28), layered on the managed gate
-    // margin engine: only the tested majors + AVAX universe is traded
-    if (rules.margin && !MARGIN_UNIVERSE.has(String(row.symbol || "").toUpperCase()))
+  // ---- MARGIN ENGINE: its own tested universe and its own 50% conviction
+  // bar, and nothing else answers to it.
+  if (rules.margin) {
+    if (!MARGIN_UNIVERSE.has(String(row.symbol || "").toUpperCase()))
       return "margin engine trades the majors + AVAX only";
-    // the gates follow the desk's score bar: every point under the tested 70
-    // eases the trend and volume gates a little, so lowering the bar means
-    // "trade more" in one move instead of editing each gate by hand. At the
-    // tested 70 the gates sit exactly where the backtest ran them.
-    const relax = Math.max(0, 70 - (Number(rules.min_score) || 70));
-    const adxMin = Math.max(15, 28 - relax * 0.6);
-    const volMin = Math.max(0.8, 2 - relax * 0.08);
-    const volMax = 4 + relax * 0.05;
-    if ((Number(ind.adx) || 0) < adxMin)
-      return `ADX under ${Math.round(adxMin)} (combo requires a strong trend)`;
-    // below the tested 70 the gate also accepts the last three bars' flow —
-    // the same reading the managed gate uses — so a quiet tape whose latest
-    // bar is calm isn't an automatic shutout
-    const vrRaw = Number(ind.vol_ratio) || 0;
-    const vr = relax > 0 ? Math.max(vrRaw, Number(ind.vol_ratio_3) || 0) : vrRaw;
-    if (vr < volMin) return `signal bar volume under ${volMin.toFixed(2)}x its average`;
-    if (vr > volMax) return "signal bar volume over 4x (blow-off volume)";
-    const k = Number(ind.stoch_k) || 0, d = Number(ind.stoch_d) || 0;
-    if (long ? k < d : k > d) return "stochastic pair opposes the trade";
-    // RSI chase block, longs only: the short-only optimizer's round-38/39
-    // winner - in a downtrend RSI sits pinned oversold while price keeps
-    // falling, so the under-28 block was refusing the short leg's best
-    // entries. Removing it nearly tripled short-side net P&L over the pooled
-    // 12-month test (+$1,486 vs +$589) and won consistently in both
-    // 6-month blocks; the longs' over-72 block stays untouched.
-    const rsiVal = Number(ind.rsi) || 0;
-    if (long && rsiVal > 72) return "RSI chasing the move (over 72)";
-    const conviction = rules.margin ? 0.5 : 0.6;
-    if ((Number(row.body_ratio) || 0) < conviction)
-      return `signal bar lacks conviction (body under ${Math.round(conviction * 100)}%)`;
-    // the engine target (6R, or 3R under the margin engine) must still
-    // clear the daily goal on the trade's own stop
-    if ((Number(row.stop_pct) || 2) * (Number(rules.target_r) || 6) < 2)
-      return "target move under the daily goal";
+    if ((Number(row.body_ratio) || 0) < 0.5)
+      return "signal bar lacks conviction (body under 50%)";
   }
-  // The champion's tape veto stood here and is gone. At the setting the desk
-  // shipped ("any") it never fired, so champion on and champion off produced
-  // identical trades; at its original risk-off setting it landed inside the −2% to
-  // −6% that the sampling phase alone moves a year's result by. Either way it
-  // was neither an edge nor a drag: see vps/BACKTEST_RESULTS.md.
+  // The optimizer's rounds 25-28 combo gates and the champion's tape veto
+  // stood here and are gone: V3's daily gates decide the entries now (see the
+  // header), and this scored path is the desk's check, not its trader.
   return null;
 }
 

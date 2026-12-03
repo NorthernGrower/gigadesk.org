@@ -284,7 +284,6 @@ export function deskDigest(input: any) {
     open_positions: openRows.slice(0, 8).map(position),
     rules: {
       mode: cfg.mode || "approve",
-      v3_algo: cfg.v3_algo === true,
       v3_profile: cfg.v3_profile || "loose",
       always_take_top: cfg.always_take_top === true,
       always_take_count: Number(cfg.always_take_count) || 0,

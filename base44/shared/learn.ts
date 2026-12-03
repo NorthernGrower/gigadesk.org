@@ -99,7 +99,6 @@ export function rulesSnapshot({ desk, book = "USD", view = null, btcAbove200d = 
     max_trade_loss_pct: num(v.max_trade_loss_pct),
     trading_style: v.trading_style || null,
     timeframe: v.timeframe || null,
-    v3_algo: v.v3_algo === true,
     v3_exit: v.v3_exit === true,
     v3_profile: v.v3_profile || null,
     harmonics: v.harmonics === true,

@@ -29,14 +29,12 @@ export const BOOK_RULE_KEYS = [
   "sentiment_watch",
   "confluence_v2",
   "engine_v2",
-  "combo_engine",
   "max_trade_loss_pct",
   // the correlation cap: how much of a book one cluster of positions that move
   // together may take, and how closely two daily charts must move to be one
   "correlation_cap_pct",
   "correlation_threshold",
   "pyramid",
-  "v3_algo",
   "v3_exit",
   "v3_profile",
   // the profit lock: the owner's own switch, off by default. Armed once the
@@ -83,7 +81,6 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   sentiment_watch: true,
   confluence_v2: true,
   engine_v2: true,
-  combo_engine: true,
   max_trade_loss_pct: 20,
   // the correlation cap: a cluster of positions that move together may take at
   // most this share of the book, and two daily charts count as one bet at this
@@ -99,7 +96,6 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   lock_arm_pct: 2,
   lock_keep_pct: 80,
   // the add trigger is baked in at 1.5%; no per-book value any more
-  v3_algo: false,
   v3_exit: false,
   // the V3 profile a book evaluates with: its own gates, never another book's
   v3_profile: "loose",

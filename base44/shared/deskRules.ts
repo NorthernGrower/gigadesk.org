@@ -31,10 +31,8 @@ export const LIVE_DEFAULTS = {
   sentiment_watch: true,
   confluence_v2: true,
   engine_v2: true,
-  combo_engine: true,
   margin_engine: false,
   margin_leverage: 2,
-  v3_algo: false,
   v3_profile: "loose",
   // the measured exit on this desk's own entries: 2xATR stop, no target and a
   // 30-bar horizon, from the exit study (+7.18% / +7.76% / +1.62% per trade

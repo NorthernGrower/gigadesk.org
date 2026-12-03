@@ -15,8 +15,8 @@
 //     the sizing used in the ten-symbol replay that ended +23.33% on $10k.
 //   - 70 score bar, 1h scan, 3%/1.5% trailing, the profit lock armed at 2% and
 //     keeping 80% of the peak, a 20% loss cap and the compound profit mode are
-//     the production defaults. The combo gates are always on in code and have no
-//     separate switch.
+//     the production defaults. The score bar orders the board; V3's daily gates
+//     decide the entries, so it is no longer a switch.
 
 export const BEST_RULES = {
   profit_mode: 'compound',
@@ -46,7 +46,6 @@ export const BEST_RULES = {
   margin_leverage: 2,
   max_trade_loss_pct: 20,
   pyramid: false,
-  v3_algo: true,
   v3_exit: false,
   v3_profile: 'loose',
   harmonics: false,

@@ -6,7 +6,7 @@ import { QUOTE_ASSET, placeMarketOrder, resolveLiveConnection } from "../../shar
 import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, btcUsdRate, keepBalances, isBackedOff, backoffUntil, balanceJustRead, SHORT_VENUES } from "../../shared/exchanges.ts";
 import { entryContext, excursionOf, loadLessons, outcomeFields, recordLesson, riskPctAt, rulesSnapshot } from "../../shared/learn.ts";
 import { collectGateLocks, raiseGateLockAlerts } from "../../shared/rulelock.ts";
-import { entryMinimum, entryRulesFor, gateReason as gateReasonShared, liveEntrySize } from "../../shared/entryRules.ts";
+import { entryMinimum, liveEntrySize } from "../../shared/entryRules.ts";
 import { loadSmartBias } from "../../shared/smartmoney.ts";
 import { liveRule, liveRulesView, lockSettings } from "../../shared/deskRules.ts";
 import { syncExchangePositions } from "../../shared/reconcile.ts";
@@ -55,12 +55,10 @@ const DEFAULT_CONFIG = {
   max_trade_loss_pct: 20,
   pyramid: false,
   // the add trigger is baked in at 1.5%, not a saved setting
-  combo_engine: true,
   margin_engine: false,
   sentiment_watch: true,
   confluence_v2: true,
   active_desk: "paper",
-  v3_algo: false,
   v3_profile: "loose",
   always_take_top: false,
   always_take_count: 5,
@@ -108,26 +106,22 @@ export default async function (req) {
       desk === "live" ? liveRulesView(config) : config;
     const liveView = deskView("live");
     const paperView = deskView("paper");
-    // the V3 algorithm is a different strategy, not a filter on the scored
-    // engines: a desk that runs it takes both its entries and its exits from
-    // the daily gates — 2xATR stop, no target, a 30-bar horizon. Each desk
-    // switches it on for itself (paper: v3_algo, live: live_rules.v3_algo).
-    const v3On = (view) => view.v3_algo === true;
-    // per-desk engine stack: engine flags and the target placement each desk
-    // trades by (3R margin, 6R combo, 2.5R old engine)
+    // V3 is the desk's entry policy, not a switch: its researched daily gates
+    // decide every entry on both desks, and each Bitcoin book runs them when its
+    // own BTC markets are on. The scored gate stack that preceded it is gone.
+    const v3On = () => true;
+    // per-desk engine stack: the engine flags its targets are placed by (3R
+    // margin, no fixed target otherwise)
     const deskEngine = (v) => {
       const engineV2 = v.engine_v2 !== false;
-      const comboOn = v.combo_engine !== false;
       const marginOn = v.margin_engine === true;
       return {
         engineV2,
-        comboOn,
         marginOn,
         leverage: Math.max(1, Math.min(5, Number(v.margin_leverage) || 2)),
-        // the champion's 2.5R placement is gone with its layer: outside the
-        // combo and margin stacks the V2 engine has no fixed target, exactly as
-        // it was measured on its own
-        targetR: marginOn ? 3 : comboOn ? 6 : null,
+        // the margin engine keeps its measured 3R target; V3 has none, and the
+        // V2 engine was measured without one
+        targetR: marginOn ? 3 : null,
       };
     };
     const paperEngine = deskEngine(paperView);
@@ -1545,16 +1539,6 @@ export default async function (req) {
       // on the desk so tomorrow's cycle has something to measure against; a dry
       // run writes nothing, and a venue feed carries no caps at all.
       dominance = await readDominance(dryRun ? null : base44.asServiceRole, coins);
-      const rulesByDesk = {
-        live: entryRulesFor(liveView, "live"),
-        paper: entryRulesFor(paperView, "paper"),
-      };
-      // the Bitcoin books' own entry rules, read from their own views
-      const btcRulesByDesk = {
-        live: entryRulesFor(liveBtcView, "live"),
-        paper: entryRulesFor(paperBtcView, "paper"),
-      };
-      const entryGate = (r, desk) => gateReasonShared(r, desk, rulesByDesk[desk]);
       const liveSlots = Math.max(1, liveMaxOpen - liveOpenCount);
       // ---- portfolio risk controls (shared/risk.ts). Everything here is a
       // restriction: a drawdown brake, a daily loss halt, a losing-streak
@@ -1729,15 +1713,14 @@ export default async function (req) {
         return verdict.ok ? null : verdict.reason;
       };
 
-      // engine targets: 6R from entry with the combo stack on (the pooled
-      // flat-tape winner), 3R under the margin engine, 2.5R under the old
-      // engine rules - always on the trade's own side, so the distance is
-      // |entry - stop| measured outward. Each desk targets by its own stack.
+      // the margin engine's 3R from entry, on the trade's own side, so the
+      // distance is |entry - stop| measured outward. V3 targets nothing, so a
+      // book without the margin engine shows its scan's own level.
       const engineTargetFor = (eng) => (r) => {
-        const dist = (eng.targetR || 2.5) * Math.abs(r.entry - r.stop);
+        const dist = (eng.targetR || 3) * Math.abs(r.entry - r.stop);
         return round(r.side === "long" ? r.entry + dist : r.entry - dist, 8);
       };
-      const useEngineTargetFor = (eng) => eng.marginOn || eng.comboOn || eng.engineV2;
+      const useEngineTargetFor = (eng) => eng.marginOn;
       const paperEngineTarget = engineTargetFor(paperEngine);
       const liveEngineTarget = engineTargetFor(liveEngine);
       const paperUseEngine = useEngineTargetFor(paperEngine);
@@ -2044,7 +2027,6 @@ export default async function (req) {
       // without this guard a paper-only V3 switch would rewrite the live desk's
       // entries as V3 longs.
       const withV3 = (row, desk) => {
-        if (!v3DeskOn[desk]) return row;
         const ev = v3EvalsByDesk[desk].get(row.symbol);
         if (!ev || ev.state !== "entry") return row;
         const plan = v3Plan({ entryPx: row.entry, atr: ev.atr });
@@ -2070,14 +2052,11 @@ export default async function (req) {
         if (blocked.has(r.symbol)) return false;
         // the paper desk's risk brakes come before any setup is considered
         if (desk === "paper" && paperRisk && paperRisk.block_entries) return false;
-        if (v3DeskOn[desk]) {
-          // the researched gates replace the score bar and the intraday side on
-          // this desk; the plan must also produce a usable stop
-          const ev = v3EvalsByDesk[desk].get(r.symbol);
-          if (!ev || ev.state !== "entry") return false;
-          return v3Plan({ entryPx: r.entry, atr: ev.atr }) != null;
-        }
-        return entryGate(r, desk) === null;
+        // V3's researched gates decide the entry; the plan must also produce a
+        // usable stop
+        const ev = v3EvalsByDesk[desk].get(r.symbol);
+        if (!ev || ev.state !== "entry") return false;
+        return v3Plan({ entryPx: r.entry, atr: ev.atr }) != null;
       };
       // the Bitcoin book runs the same two entry paths as the dollar book: the
       // desk's scored gates, or its V3 plan when the desk runs V3. Cooldowns,
@@ -2089,15 +2068,14 @@ export default async function (req) {
         const blocked = desk === "live" ? blockedLiveBtc : blockedPaperBtc;
         if (blocked.has(r.symbol)) return false;
         if (desk === "paper" && btcRisk && btcRisk.block_entries) return false;
-        if (btcV3DeskOn[desk]) {
-          const ev = btcV3EvalsByDesk[desk].get(r.symbol);
-          if (!ev || ev.state !== "entry") return false;
-          return v3Plan({ entryPx: r.entry, atr: ev.atr }) != null;
-        }
-        return gateReasonShared(r, desk, btcRulesByDesk[desk]) === null;
+        // the Bitcoin book runs its own V3 read; a book whose BTC markets are
+        // off has none and takes no entry
+        if (!btcV3DeskOn[desk]) return false;
+        const ev = btcV3EvalsByDesk[desk].get(r.symbol);
+        if (!ev || ev.state !== "entry") return false;
+        return v3Plan({ entryPx: r.entry, atr: ev.atr }) != null;
       };
       const btcWithV3 = (row, desk) => {
-        if (!btcV3DeskOn[desk]) return row;
         const ev = btcV3EvalsByDesk[desk].get(row.symbol);
         if (!ev || ev.state !== "entry") return row;
         const plan = v3Plan({ entryPx: row.entry, atr: ev.atr });
@@ -2212,7 +2190,7 @@ export default async function (req) {
       const liveReady = live.conn && liveVerified && !isBackedOff(connRow);
       const liveGated = liveReady
         ? tradableLive
-            .filter((r) => qualifies(r, "live") && (v3DeskOn.live || r.side === "long" || liveShorts))
+            .filter((r) => qualifies(r, "live"))
             .map((r) => withV3(r, "live"))
         : [];
       // each source scans for itself and buys what it sees. With V3 on as well,
@@ -2258,7 +2236,6 @@ export default async function (req) {
             severity: "danger",
           });
       }
-      const gateReason = entryGate;
       const constraints = live.conn ? await fetchMarketConstraints(live.conn) : null;
       // trade from the live tape: refresh the wanted symbols' prices so real
       // order sizing and target placement use the current price, not the
@@ -2809,13 +2786,14 @@ export default async function (req) {
         // the five gates above are read before a scan. With all of them clear
         // the book can still be idle, and then the reason is in its own scan —
         // which the desk's card could not show, so the reader was left to guess.
-        // The three ways left are named here instead: nothing on the board,
-        // no V3 setup on a daily bar, or the scored gates with V3 off.
+        // The two ways left are named here instead: nothing on the board, or no
+        // V3 setup on a daily bar. V3 is the book's entry policy, so there is
+        // no scored gate left to explain an empty scan.
         if (!btcBlocked && !dryRun) {
           const onBoard = btcTradable.length + btcTradableLive.length;
           if (!onBoard) {
             btcBlocked =
-              "No Bitcoin-market setup on the board this scan — no BTC-quoted pair passed this desk's score bar and filters.";
+              "No Bitcoin-market setup on the board this scan — no BTC-quoted pair passed this desk's filters.";
           } else if (btcV3DeskOn.live || btcV3DeskOn.paper) {
             const summary = btcV3Summary;
             if (summary && summary.error) {
@@ -2837,12 +2815,6 @@ export default async function (req) {
                           : `No daily breakout or Keltner thrust on a Bitcoin market on the last closed bar (${count} setups).`;
               }
             }
-          } else {
-            // V3 is off for this Bitcoin book, so it trades the scored gates
-            const why = gateReasonShared(btcTradable[0] || btcTradableLive[0] || null, "live", btcRulesByDesk.live);
-            btcBlocked = why
-              ? `No Bitcoin-market setup met this desk's own gates this scan: ${why}.`
-              : "The desk found nothing to take on the Bitcoin markets this scan.";
           }
         }
         // the live connection must be the venue that lists these pairs, so a
@@ -3659,9 +3631,11 @@ export default async function (req) {
     // a desk showing the Bitcoin book shows these and never a dollar pick.
     // A Bitcoin book takes longs only, so only its longs are shown.
     const btcTopOf = (board, engine) => ((board && board.rows) || []).filter((r) => r.side !== "short").slice(0, 12).map((r) => {
-      const dist = (engine.marginOn ? 3 : 6) * Math.abs(r.entry - r.stop);
+      // the margin engine's 3R target on the pick's own side; V3 targets
+      // nothing, so its picks keep the scan's own level
+      const dist = 3 * Math.abs(r.entry - r.stop);
       const target =
-        (engine.marginOn || engine.comboOn) && r.entry > 0 && r.stop > 0 && r.entry !== r.stop
+        engine.marginOn && r.entry > 0 && r.stop > 0 && r.entry !== r.stop
           ? round(r.side === "long" ? r.entry + dist : r.entry - dist, 8)
           : r.target;
       return {
@@ -3737,9 +3711,9 @@ export default async function (req) {
       // list carries the best long and the best short of the board, so the
       // desk's pick card shows both sides of the tape.
       top: topWithBothSides(board.rows || []).map((r) => {
-        const dist = (paperEngine.marginOn ? 3 : 6) * Math.abs(r.entry - r.stop);
+        const dist = 3 * Math.abs(r.entry - r.stop);
         const target =
-          (paperEngine.marginOn || paperEngine.comboOn) && r.entry > 0 && r.stop > 0 && r.entry !== r.stop
+          paperEngine.marginOn && r.entry > 0 && r.stop > 0 && r.entry !== r.stop
             ? round(r.side === "long" ? r.entry + dist : r.entry - dist, 8)
             : r.target;
         return {

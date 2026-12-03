@@ -173,8 +173,10 @@ export function deskRuleWarnings(rules) {
   const w = [];
   if ((Number(rules.risk_per_trade_pct) || 0) > 15)
     w.push(`Risk per trade ${rules.risk_per_trade_pct}% is very high — a short run of stops can halve the desk.`);
+  // the score bar is the scan's ranking, not an entry gate: V3 decides the
+  // entries, so moving the bar cannot open a trade the gates would refuse
   if (rules.score_bar != null && Number(rules.score_bar) !== 70)
-    w.push(`Score bar ${Number(rules.score_bar)} differs from the tested optimum of 70: the measured entry stack (77.8% win rate, profit factor 23.6 over 6 months) only traded score-70+ setups. Lower bars take more trades with weaker setups.`);
+    w.push(`Score bar ${Number(rules.score_bar)} differs from the tested optimum of 70. It orders the setups the scan ranks; V3's daily gates decide which are taken.`);
   // the standalone harmonic tool no longer has a switch on this panel: a book
   // still carrying the old one is running a strategy that measured break-even
   // at best, so it is named here and the reset is the way out
@@ -325,6 +327,12 @@ export function scanEngineFields(form, setNum, setV, market = null) {
         </Field>
       </div>
       {market ? <DominanceNote market={market} /> : null}
+      <p className="rounded-xl border border-border/60 bg-secondary/20 p-3 text-[11px] leading-snug text-muted-foreground">
+        V3 decides this desk's entries: a 55-bar breakout or a Keltner thrust on a liquid pair, BTC above its 200-day
+        average, and a survivor candle formation behind it. Long only, and it exits on its own plan — a 2xATR stop and a
+        bar horizon. The score bar and the structure engine below order the board and explain a setup; they no longer open
+        or block a trade.
+      </p>
       <div className="grid gap-2.5 sm:grid-cols-2">
         <Toggle
           label="Structure engine v2"
@@ -339,19 +347,11 @@ export function scanEngineFields(form, setNum, setV, market = null) {
           onChange={setV('dominance')}
         />
         <Toggle
-          label="V3 algorithm"
-          hint="Replaces the score bar on this desk with the researched daily gates: a 55-bar breakout or a Keltner thrust on a liquid pair, BTC above its 200-day average, and a survivor candle formation behind it. Long only; it exits on the desk's one rule (its stop, the loss cap, and 15 bars)."
-          checked={form.v3_algo === true}
-          onChange={setV('v3_algo')}
+          label="Harmonic weight (V3)"
+          hint="A harmonic pattern (Gartley, Bat, Butterfly, Crab, Cypher, Shark, 5-0 or Three Drives) whose reversal zone the price is sitting in adds 5 points to a V3 setup's score, and one pointing the other way takes 5 away. It never opens a trade on its own."
+          checked={form.harmonics === true}
+          onChange={setV('harmonics')}
         />
-        {form.v3_algo === true ? (
-          <Toggle
-            label="Harmonic weight (V3)"
-            hint="A harmonic pattern (Gartley, Bat, Butterfly, Crab, Cypher, Shark, 5-0 or Three Drives) whose reversal zone the price is sitting in adds 5 points to a V3 setup's score, and one pointing the other way takes 5 away. It never opens a trade on its own."
-            checked={form.harmonics === true}
-            onChange={setV('harmonics')}
-          />
-        ) : null}
         {/* The standalone harmonic tool's own switch is gone: it was drawn here
             and again under "Ways to trade", which is the pair of identical rows
             the panel used to show, and it is measured break-even at best

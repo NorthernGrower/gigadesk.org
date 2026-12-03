@@ -134,7 +134,9 @@ export default async function (req) {
               {
               ownerId: conn.created_by_id,
               stopPct: rules ? Number(liveRule(rules.live_rules, "default_stop_pct", 2.5)) : undefined,
-              targetR: rules && (liveRule(rules.live_rules, "engine_v2", true)) !== false ? 2.5 : 0,
+              // V3 targets nothing, so an imported or synced holding carries
+              // no fixed R
+              targetR: 0,
             });
           } catch (e) {
             wallet_sync = { reason: (e && e.message) || 'sync failed' };
