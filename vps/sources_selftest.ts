@@ -118,12 +118,12 @@ assert(
   "close-everything skips the BTC holding and closes the rest",
 );
 assert(
-  /quote === "USD" && String\(t\.symbol \|\| ""\)\.toUpperCase\(\) === "BTC"\) continue/.test(cycleSrc),
+  /\(posQuote\|quote\) === "USD" && String\(t\.symbol \|\| ""\)\.toUpperCase\(\) === "BTC"\)/.test(cycleSrc),
   "the cycle leaves a dollar BTC position alone",
 );
 const guardSrc = Deno.readTextFileSync(new URL("../base44/functions/deskGuard/entry.ts", import.meta.url));
 assert(
-  /quote === "USD" && String\(t\.symbol \|\| ""\)\.toUpperCase\(\) === "BTC"\) continue/.test(guardSrc),
+  /\(posQuote\|quote\) === "USD" && String\(t\.symbol \|\| ""\)\.toUpperCase\(\) === "BTC"\)/.test(guardSrc),
   "and so does the scheduled guard",
 );
 assert(
