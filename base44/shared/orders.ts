@@ -1,7 +1,7 @@
 // Market order execution for the supported exchanges. Server-side only: this
 // module must never be imported from the frontend. Every request is bounded by
 // a 10s timeout and refusals are returned as values, never thrown.
-import { callJson, hmacHex, hmacB64, sha256Hex, b64ToBytes, enc, toBase64, kucoinAuthHeaders, krakenSign, krakenNonce, krakenSignedCall, withKrakenSlot, KRAKEN_MESSAGES, fetchMarketConstraints, readAccount } from "./exchanges.ts";
+import { callJson, hmacHex, hmacB64, sha256Hex, b64ToBytes, enc, toBase64, kucoinAuthHeaders, krakenSign, krakenNonce, krakenSignedCall, withKrakenSlot, KRAKEN_MESSAGES, fetchMarketConstraints, readAccount, everVerified } from "./exchanges.ts";
 import { decryptSecret } from "./crypto.ts";
 import { round, fetchLivePrices } from "./market.ts";
 import { refusesDollarBtcSell } from "./quotes.ts";
@@ -328,10 +328,12 @@ export async function resolveLiveConnection(base44, config, opts = {}) {
   // check failed: the flag is only a stale snapshot, and a close must be able
   // to attempt the real order — the exchange itself is the final gate. New
   // entries are gated separately and still require a verified connection.
-  // An edge refusal ('unreachable') is not a failed key either: the request
-  // never reached the exchange, nothing was sent and the key was never tried,
-  // so the desk keeps trading on it and the exchange answers the order.
-  if (stored.status !== "connected" && stored.status !== "unreachable" && !manage) {
+  // An edge refusal ('unreachable', or a row flagged by one before that state
+  // existed) is not a failed key either: the request never reached the
+  // exchange, nothing was sent and the key was never tried, so the desk keeps
+  // trading on it and the exchange answers the order — and everVerified is what
+  // lets that stranded row serve a cycle the read that lifts it rides on.
+  if (!everVerified(stored) && !manage) {
     return { conn: null, reason: `${info.label} is not verified and enabled for trading`, info };
   }
   return {

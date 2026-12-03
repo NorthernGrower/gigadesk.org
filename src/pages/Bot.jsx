@@ -30,7 +30,7 @@ export default function Bot() {
   // live-desk balance mechanism: the saved connection balance, re-read from
   // the exchange every minute — light bot cycles never refresh it themselves
   const connectionId = bot?.config?.real_connection_id || bot?.live?.connection?.id || null;
-  const savedBalance = useSavedBalance(connectionId, bot?.live?.connection?.status);
+  const savedBalance = useSavedBalance(connectionId, bot?.live?.connection);
 
   const loadProposed = async () => {
     const rows = pageItems(await base44.entities.Trade.filter({ status: 'proposed' }, { sort: '-created_date', limit: 30 }));

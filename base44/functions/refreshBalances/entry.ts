@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
-import { readAccount, accountValueUsd, isBackedOff, backoffUntil, balanceJustRead, keepBalances } from '../../shared/exchanges.ts';
+import { readAccount, accountValueUsd, isBackedOff, backoffUntil, balanceJustRead, keepBalances, everVerified } from '../../shared/exchanges.ts';
 import { decryptSecret } from '../../shared/crypto.ts';
 import { syncExchangePositions } from '../../shared/reconcile.ts';
 import { asArray } from '../../shared/market.ts';
@@ -48,9 +48,12 @@ export default async function (req) {
     // recently and retrying keeps the exchange-side lockout alive. Errored
     // connections that had worked before (a saved balance) are retried once
     // their backoff expires, so a temporary lockout self-heals instead of
-    // leaving the desk dark until a manual check.
+    // leaving the desk dark until a manual check. A row an edge refusal
+    // stranded counts as verified too (everVerified): its refusal never
+    // reached the exchange, so this saver is what lifts it back.
     const usable = (conns || []).filter(
-      (c) => c.api_key && !isBackedOff(c) && !balanceJustRead(c) && (c.status === 'connected' || c.balance_updated_at != null),
+      (c) => c.api_key && !isBackedOff(c) && !balanceJustRead(c) &&
+        (everVerified(c) || c.balance_updated_at != null),
     );
     // per-owner bot rules, so imported positions carry the desk's own risk
     // levels (stop and target)

@@ -1,5 +1,5 @@
 import { fetchMarkets, fetchBtcMarkets, fetchCandles, chunk, asArray, round, btcQuoteVenue } from "./market.ts";
-import { fetchListedSymbols } from "./exchanges.ts";
+import { fetchListedSymbols, everVerified } from "./exchanges.ts";
 import { analyzeCoin } from "./strategy.ts";
 
 const SCOPES = new Set(["all", "large", "mid", "small"]);
@@ -28,8 +28,8 @@ export async function resolveDeskVenue(base44, config) {
     // a key the exchange's edge refused the last read with is not a rejected
     // one: nothing was sent and the key was never tried, so the account the
     // desk chose still serves the scan while its next read decides everything
-    const usable = (c) =>
-      Boolean(c) && (c.status === "connected" || c.status === "unreachable") && c.allow_trading === true;
+    // (a row an old refusal stranded counts too — see everVerified)
+    const usable = (c) => Boolean(c) && everVerified(c) && c.allow_trading === true;
     if (!usable(conn)) {
       const rows = asArray(
         await base44.asServiceRole.entities.ExchangeConnection.filter(
@@ -39,7 +39,7 @@ export async function resolveDeskVenue(base44, config) {
       );
       conn = rows[0] || null;
     }
-    if (!conn || (conn.status !== "connected" && conn.status !== "unreachable")) return null;
+    if (!conn || !everVerified(conn)) return null;
     return {
       exchange: conn.exchange,
       testnet: Boolean(conn.testnet),

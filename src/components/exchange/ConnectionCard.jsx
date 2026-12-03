@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckCircle2, KeyRound, PauseCircle, RefreshCw, Trash2, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EXCHANGE_META } from './meta';
+import { edgeRefused, edgeRefusalWords } from '@/lib/live';
 
 const fmt = (n) => {
   const v = Number(n) || 0;
@@ -14,8 +15,12 @@ export default function ConnectionCard({ conn, busy, onCheck, onRemove, onConver
   const meta = EXCHANGE_META[conn.exchange] || { name: conn.exchange };
   const ok = conn.status === 'connected';
   // a refusal at the exchange's edge never reached the exchange: the key is not
-  // rejected, so it gets its own amber state rather than an error
-  const paused = conn.status === 'unreachable';
+  // rejected, so it gets its own amber state rather than an error — a row an
+  // old refusal stranded is read the same way
+  const paused = edgeRefused(conn);
+  // such a row still carries the edge's raw code in its message, which reads
+  // as a failure it never was: the desk's own plain sentence replaces it
+  const words = paused ? edgeRefusalWords(conn, meta.name) : conn.status_message;
   const balances = Array.isArray(conn.balances) ? conn.balances.slice(0, 5) : [];
   // cash held in a currency the bot cannot trade with — Kraken has no
   // fiat-to-fiat route, so it buys USD on the USD/fiat market
@@ -52,8 +57,8 @@ export default function ConnectionCard({ conn, busy, onCheck, onRemove, onConver
         </span>
       </div>
 
-      {conn.status_message && (
-        <p className={`mt-3 text-xs leading-relaxed ${ok ? 'text-muted-foreground' : paused ? 'text-amber-300/90' : 'text-destructive/90'}`}>{conn.status_message}</p>
+      {words && (
+        <p className={`mt-3 text-xs leading-relaxed ${ok ? 'text-muted-foreground' : paused ? 'text-amber-300/90' : 'text-destructive/90'}`}>{words}</p>
       )}
 
       <div className="mt-3 flex flex-wrap gap-2 text-[11px]">

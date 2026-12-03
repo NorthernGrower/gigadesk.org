@@ -1,7 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
 import { fetchLivePrices, asArray, round } from "../../shared/market.ts";
 import { placeMarketOrder, resolveLiveConnection } from "../../shared/orders.ts";
-import { readAccount, pickFundingQuote, fetchMarketConstraints, fetchListedSymbols, isBackedOff } from "../../shared/exchanges.ts";
+import { readAccount, pickFundingQuote, fetchMarketConstraints, fetchListedSymbols, isBackedOff, everVerified } from "../../shared/exchanges.ts";
 import { entryMinimum } from "../../shared/entryRules.ts";
 import { liveRule, liveRulesView } from "../../shared/deskRules.ts";
 import { riskPctAt, rulesSnapshot } from "../../shared/learn.ts";
@@ -52,7 +52,8 @@ export default async function (req) {
       !live.conn || !live.info ||
       // a refusal at the exchange's edge keeps the key verified: nothing was
       // sent and nothing was tried, so the user's own hand may still order
-      (live.info.status !== "connected" && live.info.status !== "unreachable") ||
+      // (a row an old refusal stranded counts too — see everVerified)
+      !everVerified(live.info) ||
       live.info.allow_trading !== true
     ) {
       return Response.json(

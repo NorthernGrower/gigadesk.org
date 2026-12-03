@@ -284,11 +284,11 @@ export default async function (req) {
     // it, but new live entries keep requiring a verified, trading-enabled
     // connection, so flagged keys never fire fresh buys. A key the exchange's
     // edge refused the last read with is still verified: nothing was sent and
-    // the key was never tried, so its 'unreachable' state keeps entries going
+    // the key was never tried, so its refusal keeps entries going (see
+    // everVerified — a row an old refusal stranded counts, which is how the
+    // cycle's own read gets to run and lift it)
     const liveVerified =
-      !!managed.info &&
-      (managed.info.status === "connected" || managed.info.status === "unreachable") &&
-      managed.info.allow_trading === true;
+      !!managed.info && everVerified(managed.info) && managed.info.allow_trading === true;
     // the connection row is read even while new live entries are paused: the
     // desk still shows the account's own Bitcoin, and a paused desk must never
     // read as an account that holds none

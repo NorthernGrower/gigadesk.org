@@ -1,26 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
 import { base44 } from '@/api/base44Client';
+import { edgeRefused } from '@/lib/live';
 
 // The desk-side balance mechanism, shared by the Live Desk and the Bot page:
 // the connection's saved balance is re-read from the exchange via
 // checkExchangeConnection every minute, so a figure stays on screen even when
-// a bot cycle skips (or fails) its own live read. An errored connection is
-// never re-polled — Kraken counts failed signed reads toward its lockout.
-export default function useSavedBalance(connectionId, status) {
+// a bot cycle skips (or fails) its own live read. A rejected key is never
+// re-polled — Kraken counts failed signed reads toward its lockout — but a key
+// the exchange's edge refused is: Cloudflare refuses for a minute at a time,
+// so the next read usually lands on another edge node and heals the connection,
+// and that read is the only thing that lifts a row an old refusal stranded.
+export default function useSavedBalance(connectionId, connection) {
   const [savedBalance, setSavedBalance] = useState(null);
-  const statusRef = useRef(status);
+  const statusRef = useRef(connection?.status);
+  const refusedRef = useRef(false);
   const backoffRef = useRef(0);
-  statusRef.current = status;
+  statusRef.current = connection?.status;
+  refusedRef.current = edgeRefused(connection);
 
   useEffect(() => {
     if (!connectionId) return undefined;
     let alive = true;
     const check = async () => {
-      // an edge refusal ('unreachable') is re-checked on the minute: Cloudflare
-      // refuses for a minute at a time, so the next read usually lands on
-      // another edge node and heals the status. A rejected key is never
-      // re-polled — Kraken counts failed signed reads toward its lockout.
-      if (statusRef.current && statusRef.current !== 'connected' && statusRef.current !== 'unreachable') return;
+      // the row's own state is read on every render above: a rejected key
+      // waits for a manual check, while an edge refusal is re-checked on the
+      // minute (see the note at the top of this file)
+      if (statusRef.current && statusRef.current !== 'connected' && !refusedRef.current) return;
       // a failed read backs the key off exchange-side; retrying during the
       // backoff keeps the lockout alive, so the desk waits it out
       if (backoffRef.current && Date.now() < backoffRef.current) return;

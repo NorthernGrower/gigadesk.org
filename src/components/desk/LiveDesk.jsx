@@ -38,6 +38,7 @@ import {
 import { base44 } from '@/api/base44Client';
 import useSavedBalance from '@/hooks/useSavedBalance';
 import { emitBotTick, runBot, tradeAction } from '@/lib/market';
+import { edgeRefused } from '@/lib/live';
 import { fmtPct, fmtUsd } from '@/lib/format';
 import { formatDistanceToNowStrict } from 'date-fns';
 
@@ -111,8 +112,9 @@ export default function LiveDesk({
   const staleScan = bot?.updated_at ? Date.now() - Date.parse(bot.updated_at) > 10 * 60000 : true;
   const connectionId = bot?.config?.real_connection_id || connection?.id || null;
   // a saved balance the desk keeps on the connection, refreshed every minute
-  // so a failed live read never blanks the figure
-  const savedBalance = useSavedBalance(connectionId, connection?.status);
+  // so a failed live read never blanks the figure — and so a row the edge's
+  // refusal stranded is re-checked and lifted instead of staying red
+  const savedBalance = useSavedBalance(connectionId, connection);
   const balanceUsd =
     live.balance_usd != null
       ? live.balance_usd
@@ -272,8 +274,10 @@ export default function LiveDesk({
     // a refusal at the exchange's edge never reached the exchange: the key is
     // not rejected and nothing is wrong with it, so the pill is amber and says
     // what happened in plain words — the exchange card under Settings carries
-    // the same sentence in full, with no raw code to decode
-    if (connection.status === 'unreachable')
+    // the same sentence in full, with no raw code to decode. A row an old
+    // refusal stranded is read the same way, or the desk would keep printing
+    // its raw code over a blip the exchange never even saw.
+    if (edgeRefused(connection))
       return (
         <span className="flex items-center gap-1.5 text-[11px] text-amber-300">
           <PauseCircle className="h-3.5 w-3.5" /> {connection.label}: edge unreachable — nothing sent, retrying

@@ -208,8 +208,15 @@ assert(
   "a row flagged by an edge refusal before this state existed is lifted",
 );
 assert(
+  everVerified({
+    status: "error",
+    status_message: "The edge refused the request before it reached Kraken (Cloudflare 526) — nothing was sent, retrying in a minute",
+  }),
+  "the sentence the deployed build wrote before this change still counts as a refusal",
+);
+assert(
   everVerified({ status: "error", status_message: pauseReason("Kraken", edgeOnly) }),
-  "as is one that already carries the plain words",
+  "as does one that already carries the plain words",
 );
 assert(
   !everVerified({
