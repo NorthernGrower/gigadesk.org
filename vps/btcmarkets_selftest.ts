@@ -331,8 +331,13 @@ assert(
 const venueSrc = Deno.readTextFileSync(new URL("../base44/shared/exchanges.ts", import.meta.url));
 assert(/export async function btcUsdRate\(exchange\)/.test(venueSrc), "the bitcoin rate has its own reader");
 assert(
-  /api\.kraken\.com\/0\/public\/Ticker\?pair=XBTUSD/.test(venueSrc),
-  "kraken's own XBTUSD book prices the account's bitcoin",
+  /\$\{KRAKEN_HOST\}\/0\/public\/Ticker\?pair=XBTUSD/.test(venueSrc),
+  "kraken's own XBTUSD book prices the account's bitcoin, through the relay every Kraken call goes through",
+);
+const hostSrc = Deno.readTextFileSync(new URL("../base44/shared/market.ts", import.meta.url));
+assert(
+  /export const KRAKEN_HOST = "https:\/\/[a-z0-9.-]+\/kraken"/.test(hostSrc),
+  "every Kraken call goes through the desk's own relay, not the address Kraken's edge refuses",
 );
 assert(/const venueBtcUsd = await btcUsdRate\(/.test(cycleSrc), "the cycle asks the venue for the rate");
 assert(
