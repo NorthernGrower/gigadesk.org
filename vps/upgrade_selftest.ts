@@ -61,7 +61,8 @@ assert(
 
 // ---- 5. the bench's own readers still work through the one module
 assert(Math.abs((percentileOf([1, 2, 3], 2) as number) - 100 / 3) < 1e-9, "the bench still ranks a value against its history");
-assert(Number.isFinite(rmsScale([1, 2, 3, 4], 3)), "and still scales an oscillator by its own swing");
+assert(Math.abs((rmsScale([1, 2, 3, 4], 3, 4) as number) - Math.sqrt(30 / 4)) < 1e-9, "and still scales an oscillator by its own swing");
+assert(rmsScale([1, 2, 3, 4], 3) === null, "with no full window there is no scale, and the read says so");
 
 // ---- 6. the switch: off by default, and nothing in production reads the bench
 assert(UPGRADE.default_on === false, "the structure switch ships off");
