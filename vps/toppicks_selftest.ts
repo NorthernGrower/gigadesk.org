@@ -2,7 +2,7 @@
 //   deno run vps/toppicks_selftest.ts
 // Pure function, synthetic rows, non-zero exit on the first failed assertion.
 
-import { entryReady, pickTopPicks } from "../base44/shared/topPicks.ts";
+import { entryReady, pickTopPicks, topPickRoom } from "../base44/shared/topPicks.ts";
 
 function assert(ok: boolean, label: string) {
   if (!ok) throw new Error(`FAILED: ${label}`);
@@ -153,5 +153,26 @@ for (const [name, src] of [["paper", paperPanel], ["live", livePanel]] as [strin
     `the ${name} panel shows this book's own count`,
   );
 }
+
+// ---- the number is the TOTAL open picks for that desk and book, not per cycle:
+// with its number already open a desk takes nothing, and one closing frees one
+assert(topPickRoom({ count: 2, open: 0 }) === 2, "a desk with nothing open may take its whole number");
+assert(topPickRoom({ count: 2, open: 1 }) === 1, "one closing frees exactly one place");
+assert(topPickRoom({ count: 2, open: 2 }) === 0, "and with its number already open it takes nothing");
+assert(topPickRoom({ count: 2, open: 5 }) === 0, "more open than the number never opens another");
+assert(topPickRoom({ count: 0, open: 0 }) === 0, "a count of zero takes nothing");
+assert(topPickRoom({}) === 0, "no arguments, no picks");
+assert(topPickRoom({ count: 50, open: 0 }) === 10, "the number is still clamped to ten");
+// every desk and book asks the room from its own open top picks, so the count
+// is a total and never a per-cycle number
+const cycleSrc = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts", import.meta.url));
+assert(
+  /count: topPickRoom\(\{ count, open: openTop \}\)/.test(cycleSrc),
+  "every desk and book caps its picks at what it already has open",
+);
+assert(
+  /t\.entry_source === "top_pick"/.test(cycleSrc),
+  "counting the picks the rule opened, never a hand buy or an import",
+);
 
 console.log("top-picks selftest passed");

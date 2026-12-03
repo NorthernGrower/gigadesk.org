@@ -3,6 +3,19 @@
 // how they are managed — the caller keeps its own stop, target, trailing, sizing,
 // cooldown, slot and risk rules.
 
+/**
+ * How many picks may open in this pass. The desk's number is the TOTAL open
+ * top picks for that desk and book, never a count per cycle: with its number
+ * already open a desk takes nothing, and one closing frees exactly one place
+ * for the next pass. Anything not closed counts — a proposal becomes a position
+ * when it is taken — so two proposals can never become a third position.
+ */
+export function topPickRoom(args: any): number {
+  const count = Math.max(0, Math.min(10, Number(args && args.count) || 0));
+  const open = Math.max(0, Math.round(Number((args && args.open) || 0)));
+  return Math.max(0, count - open);
+}
+
 export type TopPickOptions = {
   blocked: Set<string>;
   openSymbols: Set<string>;

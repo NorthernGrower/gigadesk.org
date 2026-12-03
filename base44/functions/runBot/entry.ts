@@ -2171,6 +2171,20 @@ export default async function (req) {
         // dollar position says nothing about the coin's Bitcoin market
         const openSymbols = new Set(openSetFor(desk, btc));
         if (exclude) for (const symbol of exclude) openSymbols.add(symbol);
+        // the number is the TOTAL open top picks for this desk and book, not a
+        // count per cycle: a desk with its number already open opens nothing
+        // this pass, and one closing frees exactly one place for the next.
+        // Anything not closed counts — a proposal becomes a position when it is
+        // taken — so two proposals can never become a third position.
+        const openBook = btc ? "BTC" : "USD";
+        const openTop = openTrades.filter(
+          (t) =>
+            t &&
+            String(t.status || "open") !== "closed" &&
+            t.entry_source === "top_pick" &&
+            ((t.mode || "paper") === "real" ? "live" : "paper") === desk &&
+            bookOf(t) === openBook,
+        ).length;
         return pickTopPicks(rows, {
           blocked,
           openSymbols,
@@ -2181,7 +2195,7 @@ export default async function (req) {
             : desk === "live"
               ? liveShorts && view.allow_shorts !== false
               : view.allow_shorts !== false,
-          count,
+          count: topPickRoom({ count, open: openTop }),
           // wait for a good entry into the pick rather than chasing it
           requireEntry: true,
         });
