@@ -17,7 +17,7 @@
 // which a study cannot afford); the per-bar classification mirrors
 // shared/moneyflow.ts exactly, and moneyflow_selftest.ts pins the two together.
 
-import { chaikinSeries, slopeSeries, rmsScale, profileFor } from "../base44/shared/moneyflow.ts";
+import { chaikinSeries, slopeSeries, rmsScale, profileFor, readAt } from "../base44/shared/moneyflow.ts";
 
 type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
 type Series = { name: string; tf: string; bars: Bar[] };
@@ -158,31 +158,17 @@ for (const s of series) {
   const hiddenAt = new Set(bullPairs.filter((p) => p.kind === "hidden").map((p) => p.at));
 
   for (let i = 120; i < n; i++) {
-    const cur = Number(cho[i]);
-    const s0 = slope[i];
-    const s1 = slope[i - 1];
-    if (!Number.isFinite(cur) || s0 == null || s1 == null) continue;
     const r = outcome(bars, i);
     push("all bars (baseline)", r, i);
 
-    const trough = s1 <= 0 && (s0 as number) > 0;
-    const scale = rmsScale(cho, i);
-    let depth = 0;
-    for (let j = i - 1; j >= 0 && Number.isFinite(cho[j] as number); j--) {
-      const v = Number(cho[j]);
-      if (v > 0) break;
-      depth = Math.max(depth, -v);
-    }
-    const depthRms = scale ? depth / scale : null;
-    const phase = (s0 as number) > 0
-      ? cur > 0 ? "inflow_accelerating" : "outflow_decelerating"
-      : cur > 0 ? "inflow_decelerating" : "outflow_accelerating";
-    push(`phase: ${phase}`, r, i);
-    if (trough) push("trough, no filter", r, i);
-    if (trough && cur < 0) push("trough + opposite side", r, i);
-    if (trough && cur < 0 && depthRms != null && depthRms >= 0.7) push("trough + side + 0.7 RMS", r, i);
-    if (trough && cur < 0 && depthRms != null && depthRms >= 1.2) push("trough + side + 1.2 RMS", r, i);
-    if (cur > 0 && cur > Number(cho[i - 1]) && (s0 as number) < 0) push("reversal up (jade)", r, i);
+    const read = readAt(cho, slope, i);
+    const strict = readAt(cho, slope, i, 1.2);
+    push(`phase: ${read.phase}`, r, i);
+    if (read.trough) push("trough, no filter", r, i);
+    if (read.trough && (read.chaikin as number) < 0) push("trough + opposite side", r, i);
+    if (read.signal === "buy") push("trough + side + 0.7 RMS", r, i);
+    if (strict.signal === "buy") push("trough + side + 1.2 RMS", r, i);
+    if (read.reversal === "up") push("reversal up (jade)", r, i);
     if (regularAt.has(i)) push("regular bull divergence", r, i);
     if (hiddenAt.has(i)) push("hidden bull divergence", r, i);
   }

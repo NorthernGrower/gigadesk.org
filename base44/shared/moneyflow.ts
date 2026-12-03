@@ -112,18 +112,26 @@ export function rmsScale(chaikin: (number | null)[], i: number, lookback = 100):
  * The reversal tone is reported separately: flow has turned up while its own
  * change is still negative — the earliest sign money has come back.
  */
-export function moneyFlowRead(
-  candles: any[],
-  timeframe = "1h",
-  opts: { minDepth?: number } = {},
+/**
+ * The per-bar read on precomputed series — what the live reader and the two
+ * studies share, so a study can never measure a rule the desk does not run.
+ */
+export function readAt(
+  cho: (number | null)[],
+  slope: (number | null)[],
+  i: number,
+  minDepth = 0.7,
 ) {
-  const cho = chaikinSeries(candles, timeframe);
-  const smooth = profileFor(timeframe).smooth;
-  const slope = slopeSeries(cho, smooth);
-  const n = Array.isArray(candles) ? candles.length : 0;
-  const empty = { signal: "none", phase: "unknown", reversal: null, depth_rms: null, chaikin: null, slope: null };
-  if (n < smooth + 2) return empty;
-  const i = n - 1;
+  const empty = {
+    signal: "none",
+    phase: "unknown",
+    reversal: null,
+    depth_rms: null,
+    chaikin: null,
+    slope: null,
+    trough: false,
+  };
+  if (i < 1) return empty;
   const cur = Number(cho[i]);
   const one = Number(cho[i - 1]);
   const s0 = slope[i];
@@ -141,15 +149,15 @@ export function moneyFlowRead(
     depth = Math.max(depth, -v);
   }
   const depthRms = scale ? depth / scale : null;
-  const minDepth = Number(opts.minDepth ?? 0.7) || 0;
+  const floor = Number(minDepth) || 0;
 
   const opposed = cur < 0; // money had really left, per the script's filter
-  const qualifies = trough && opposed && depthRms != null && depthRms >= minDepth;
+  const qualifies = trough && opposed && depthRms != null && depthRms >= floor;
 
   return {
-    signal: qualifies ? "buy" : peak && cur > 0 && depthRms != null && depthRms >= minDepth ? "sell" : "none",
+    signal: qualifies ? "buy" : peak && cur > 0 && depthRms != null && depthRms >= floor ? "sell" : "none",
     phase:
-      (s0 as number) > 0
+      s0 > 0
         ? cur > 0
           ? "inflow_accelerating"
           : "outflow_decelerating"
@@ -157,11 +165,35 @@ export function moneyFlowRead(
           ? "inflow_decelerating"
           : "outflow_accelerating",
     // flow turned the way of the trade before its own change did
-    reversal: cur > 0 && cur > one && (s0 as number) < 0 ? "up" : cur < 0 && cur < one && (s0 as number) > 0 ? "down" : null,
+    reversal: cur > 0 && cur > one && s0 < 0 ? "up" : cur < 0 && cur < one && s0 > 0 ? "down" : null,
     depth_rms: depthRms == null ? null : Math.round(depthRms * 1000) / 1000,
     chaikin: cur,
     slope: s0,
+    trough,
   };
+}
+
+/**
+ * The three things the script adds over a plain flow reading:
+ *  - the signal is a TROUGH in the oscillator (its change turning up), not a
+ *    zero-line cross of the oscillator itself;
+ *  - the oscillator must still be on the opposite side of zero, so a small
+ *    swing inside an established inflow is not called a turn;
+ *  - the wave that trough closes must have travelled at least `minDepth` RMS,
+ *    measured on that coin's own flow.
+ *
+ * The reversal tone is reported separately: flow has turned up while its own
+ * change is still negative — the earliest sign money has come back.
+ */
+export function moneyFlowRead(
+  candles: any[],
+  timeframe = "1h",
+  opts: { minDepth?: number } = {},
+) {
+  const cho = chaikinSeries(candles, timeframe);
+  const slope = slopeSeries(cho, profileFor(timeframe).smooth);
+  const n = Array.isArray(candles) ? candles.length : 0;
+  return readAt(cho, slope, n - 1, Number(opts.minDepth ?? 0.7));
 }
 
 export type Divergence = { kind: "regular" | "hidden"; side: "bull" | "bear"; bars: number } | null;
