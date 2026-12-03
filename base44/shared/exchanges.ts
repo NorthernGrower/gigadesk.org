@@ -50,7 +50,7 @@ export const edgeUnreached = (status) => EDGE_UNREACHED.has(Number(status));
 export const edgeFailed = (status) =>
   EDGE_UNREACHED.has(Number(status)) || EDGE_AMBIGUOUS.has(Number(status));
 
-async function callJsonOnce(url, init = {}, timeout = 10000) {
+export async function callJsonOnce(url, init = {}, timeout = 10000) {
   try {
     const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeout) });
     const text = await res.text();
@@ -115,10 +115,12 @@ export const backoffMinutes = (message) => {
   const said = String(message || "");
   if (/Temporary lockout|temporarily locked/i.test(said)) return 16;
   // the probe proved this app cannot reach the exchange at all — its keyless
-  // public feed is refused too — so no retry can clear it, and a pause of
-  // fifteen minutes stops the desk spending five seconds of every cycle on a
-  // refusal that will not change until the route to the exchange does
-  if (/refused at the edge from this app too/i.test(said)) return 15;
+  // public feed is refused too — so no retry can clear it, and every request
+  // only keeps the address as hot as the traffic that got it refused. An hour
+  // between attempts gives the edge the quiet it needs to lift the refusal,
+  // and the desk notices within the hour rather than knocking every fifteen
+  // minutes on a door that is closed.
+  if (/refused at the edge from this app too/i.test(said)) return 60;
   if (/error code: ?52[0-6]/i.test(said) || /Cloudflare/i.test(said)) return 1;
   return 3;
 };
@@ -143,8 +145,8 @@ export const pauseReason = (label, message) => {
   const wait =
     minutes <= 1
       ? "The desk is retrying in about a minute"
-      : minutes >= 15
-        ? "The desk keeps trying its exits and reads the account again once this app can reach the exchange"
+      : minutes >= 60
+        ? "The desk waits an hour before knocking again, and keeps trying its exits meanwhile"
         : `The desk is retrying in about ${minutes} minutes`;
   return `The edge in front of ${label || "the exchange"} could not be reached from this app — nothing was sent and your key was not tried. ${wait}.`;
 };
@@ -193,10 +195,11 @@ export const balanceJustRead = (conn) =>
  */
 export async function krakenReachable() {
   const started = Date.now();
-  // the probe waits its turn with every other Kraken call: a refused address
-  // is refused partly because its counters stay hot, and a probe that arrives
-  // as its own burst keeps them hot
-  const res = await withKrakenSlot(() => callJson(`${KRAKEN_HOST}/0/public/Time`));
+  // the probe waits its turn with every other Kraken call, and it is one
+  // request: a probe that retried was three requests every time the desk
+  // looked, at an address that is already refused for its traffic — and it
+  // only has to answer "is the route refused", which one request answers
+  const res = await withKrakenSlot(() => callJsonOnce(`${KRAKEN_HOST}/0/public/Time`));
   const ms = Date.now() - started;
   const edge = res.ray ? ` (Cloudflare ray ${res.ray})` : "";
   if (res.ok && res.data && Array.isArray(res.data.error) && res.data.error.length === 0)

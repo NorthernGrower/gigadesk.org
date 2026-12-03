@@ -174,11 +174,11 @@ const edgeButReachable =
   `${edgeOnly} — Kraken answers this app's public data (200 in 340ms) (Cloudflare ray 8f2a1b-KIX)`;
 assert(backoffMinutes(edgeOnly) === 1, "a refusal at the edge alone is worth a minute");
 assert(backoffMinutes(edgeButReachable) === 1, "a reachable exchange keeps the retry to a minute");
-assert(backoffMinutes(edgeAndBlocked) === 15, "an app that cannot reach the exchange pauses fifteen minutes");
+assert(backoffMinutes(edgeAndBlocked) === 60, "an app that cannot reach the exchange waits an hour");
 const blockedUntil = Date.parse(backoffUntil(edgeAndBlocked)) - Date.now();
 assert(
-  blockedUntil > 14 * 60 * 1000 && blockedUntil <= 16 * 60 * 1000,
-  "that pause leaves the desk alone for about fifteen minutes",
+  blockedUntil > 59 * 60 * 1000 && blockedUntil <= 61 * 60 * 1000,
+  "that pause leaves the desk quiet for about an hour, so the address can cool",
 );
 
 // ---- 12. the desk's words for an edge refusal: plain, with no raw code and
@@ -194,8 +194,8 @@ assert(/The edge in front of Kraken/.test(refusalWords), "it names the exchange 
 assert(/in about a minute/.test(refusalWords), "a refusal at the edge alone is retried in about a minute");
 const blockedWords = pauseReason("Kraken", edgeAndBlocked);
 assert(
-  /once this app can reach the exchange/.test(blockedWords),
-  "an app that cannot reach the exchange says the read waits for the route",
+  /waits an hour before knocking again/.test(blockedWords),
+  "an app that cannot reach the exchange says it stops knocking for an hour",
 );
 assert(/keeps trying its exits/.test(blockedWords), "and says its exits keep going meanwhile");
 assert(!/\(52[0-6]/.test(blockedWords) && !/Cloudflare \d/.test(blockedWords), "and still shows no raw code");

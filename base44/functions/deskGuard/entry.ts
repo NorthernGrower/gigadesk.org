@@ -1,7 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
 import { asArray, round, fetchLivePrices } from '../../shared/market.ts';
 import { placeMarketOrder, resolveLiveConnection } from '../../shared/orders.ts';
-import { isBackedOff, edgeRefused } from '../../shared/exchanges.ts';
+import { isBackedOff } from '../../shared/exchanges.ts';
 import { liveRule, liveRulesView, lockSettings } from '../../shared/deskRules.ts';
 import { btcBookView } from '../../shared/bookRules.ts';
 import { toUsd } from '../../shared/quotes.ts';
@@ -84,10 +84,13 @@ export default async function (req) {
         .get(live.conn.id)
         .catch(() => null);
       // a locked key needs silence to clear: a signed close attempt would
-      // count against the lockout and extend it, so this pass waits it out.
-      // An edge refusal never reached the exchange, so nothing was sent and
-      // nothing counts — a breached stop must never wait out that pause.
-      if (isBackedOff(connRow) && !edgeRefused(connRow)) {
+      // count against the lockout and extend it. A refusal at the exchange's
+      // edge behaves the same in practice: the request never reaches the
+      // exchange, so nothing is sent, but a close on every pass keeps the
+      // address as refused as the traffic that got it there. The pause is the
+      // door — when it expires this pass closes the position on its first
+      // attempt, beside the cycle's read.
+      if (isBackedOff(connRow)) {
         owners.push({ owner: config.created_by_id, skipped: "key lockout", closed: [] });
         continue;
       }
