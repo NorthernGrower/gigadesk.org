@@ -310,11 +310,6 @@ assert(refusesDollarBtcSell(null) === false && refusesDollarBtcSell({}) === fals
 // close-everything names the book it is for, and closes only that book's
 // positions: a call that named none closed both, each in its own book — so the
 // dollar desk's button sold the Bitcoin book's BTC-quoted positions
-assert(
-  /String\(\(body \|\| \{\}\)\.book \|\| ""\)\.toUpperCase\(\)/.test(actionSrc),
-  "close-everything asks which book the desk is showing",
-);
-assert(/bookOf\(t\) === closeBook/.test(actionSrc), "and closes no other book's position");
 const deskSrc = Deno.readTextFileSync(new URL("../src/pages/Dashboard.jsx", import.meta.url));
 assert(
   /tradeAction\('close_all', '', \{ book: bookMode \}\)/.test(deskSrc),
@@ -333,6 +328,11 @@ assert(
 );
 // the Bitcoin desk's own sale is the one action that may name book BTC
 const actionSrc = Deno.readTextFileSync(new URL("../base44/functions/tradeAction/entry.ts", import.meta.url));
+assert(
+  /String\(\(body \|\| \{\}\)\.book \|\| ""\)\.toUpperCase\(\)/.test(actionSrc),
+  "close-everything asks which book the desk is showing",
+);
+assert(/bookOf\(t\) === closeBook/.test(actionSrc), "and closes no other book's position");
 assert(/if \(action === "sell_btc"\)/.test(actionSrc), "the trade action can sell the Bitcoin desk's bitcoin");
 assert(/book: "BTC",/.test(actionSrc), "and it names the Bitcoin book, which is what allows it");
 assert(

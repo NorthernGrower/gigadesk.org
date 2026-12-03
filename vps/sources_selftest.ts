@@ -114,7 +114,7 @@ assert(
   "the single close refuses a dollar BTC sell before it prices it",
 );
 assert(
-  /const closeable = openTrades\.filter\([\s\S]{0,120}?!isDollarBtcTrade\(t\)/.test(tradeActionSrc),
+  /const closeable = inBook\.filter\([\s\S]{0,120}?!isDollarBtcTrade\(t\)/.test(tradeActionSrc),
   "close-everything skips the BTC holding and closes the rest",
 );
 assert(
