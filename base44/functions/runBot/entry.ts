@@ -3253,10 +3253,16 @@ export default async function (req) {
       };
     });
     // the live cap is the dollar book's, so only dollar positions count against
-    // it. The Bitcoin book's limit is the Bitcoin the account holds.
-    const liveExposure = livePositions
-      .filter((p) => quoteOf(p.quote_asset) === "USD")
-      .reduce((a, p) => a + p.size_usd, 0);
+    // it. The Bitcoin book's limit is the Bitcoin the account holds. A position
+    // opened in this cycle is already deployed, exactly as the paper figures
+    // count it — without it the live desk's deployed size lagged a cycle.
+    const liveExposure =
+      livePositions
+        .filter((p) => quoteOf(p.quote_asset) === "USD")
+        .reduce((a, p) => a + p.size_usd, 0) +
+      opened
+        .filter((o) => o.mode === "real" && quoteOf(o.quote) === "USD")
+        .reduce((a, o) => a + (Number(o.size_usd) || 0), 0);
     const liveBtcExposure = livePositions
       .filter((p) => quoteOf(p.quote_asset) === "BTC")
       .reduce((a, p) => a + p.size_usd, 0);
@@ -3269,11 +3275,17 @@ export default async function (req) {
       (t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "BTC",
     );
     const liveBtcRealizedToday = liveBtcTodays.reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0);
-    const liveUnrealized = livePositions.reduce((a, p) => a + p.pnl_usd, 0);
+    // the live dollar book's own open P&L: a Bitcoin-book position is the other
+    // desk's money, and summing every live row put the Bitcoin book's P&L in the
+    // dollar desk's unrealised figure and its equity. The Bitcoin book has its own
+    // below.
+    const liveUnrealized = livePositions
+      .filter((p) => quoteOf(p.quote_asset) === "USD")
+      .reduce((a, p) => a + (Number(p.pnl_usd) || 0), 0);
     // already fetched with the paper day's closes above: same status and same
     // time window, only the mode differs — no second read needed
     const liveRealized = todays
-      .filter((t) => (t.mode || "paper") === "real")
+      .filter((t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "USD")
       .reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0);
 
     // the exchange's own quote-currency balance, refreshed on full cycles only
@@ -3398,12 +3410,17 @@ export default async function (req) {
     // best and worst closed real trades of the day, so the desk can render
     // its progress and day movers without a second read
     const liveDayPct = Number(lrVal("daily_target_pct", 2)) || 2;
+    // the goal is a percent of the money THIS book trades with, never the
+    // account total: the Bitcoin the account holds is the other book's funding,
+    // and a percent of the total made the dollar desk's target include it
     const liveGoalBase =
-      exchangeBalance != null
-        ? exchangeBalance
-        : managed.info?.balance_usd != null
-          ? Number(managed.info.balance_usd)
-          : null;
+      liveTradingBalance > 0
+        ? liveTradingBalance
+        : exchangeBalance != null
+          ? exchangeBalance
+          : managed.info?.balance_usd != null
+            ? Number(managed.info.balance_usd)
+            : null;
     const liveGoal = liveGoalBase != null ? round((liveGoalBase * liveDayPct) / 100) : null;
     // the live dollar desk's own day movers. This was the one list without a
     // quote filter, so a Bitcoin-book close — same mode, other book — was shown

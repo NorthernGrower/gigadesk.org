@@ -217,6 +217,30 @@ assert(
   /const deployedTotal = \(deployedAgg\?\.rows\?\.\[0\]\?\.sum_size_usd \?\? 0\) - \(btcDeployedAgg/.test(cycleSrc),
   "cash is anchored from each book's own deployed size",
 );
+// the live dollar desk's figures are its own book's too: a Bitcoin-book position
+// must never reach its open P&L, its realised day, its deployed size, its goal or
+// its equity. Each line is read from the source, so losing one fails the suite.
+assert(
+  /const liveUnrealized = livePositions[\s\S]{0,120}quoteOf\(p\.quote_asset\) === "USD"/.test(cycleSrc),
+  "the live dollar book's open P&L counts its own positions only",
+);
+assert(
+  /const liveRealized = todays[\s\S]{0,160}quoteOf\(t\.quote_asset\) === "USD"/.test(cycleSrc),
+  "and so does its realised day",
+);
+assert(
+  /const liveExposure =[\s\S]{0,400}?opened[\s\S]{0,240}quoteOf\(o\.quote\) === "USD"/.test(cycleSrc),
+  "and its deployed size, positions opened this cycle included",
+);
+assert(
+  /const liveGoalBase =[\s\S]{0,200}?liveTradingBalance/.test(cycleSrc),
+  "and its daily goal is a percent of its own trading balance, not the account's",
+);
+const liveDesk = Deno.readTextFileSync(new URL("../src/components/desk/LiveDesk.jsx", import.meta.url));
+assert(
+  /const usdEquity =[\s\S]{0,200}?cashUsd/.test(liveDesk),
+  "the live desk's equity is its own cash plus its own P&L, never the account total",
+);
 
 // ---- 9. the desk page keeps the book it is showing. Re-applying the saved
 // book on every poll flipped the page's currency mid-scroll whenever a save

@@ -152,7 +152,16 @@ export default function LiveDesk({
       : savedBalance?.cashUsd != null
         ? Number(savedBalance.cashUsd)
         : null;
-  const usdEquity = balanceUsd != null ? (balanceUsd || 0) + (live.unrealized || 0) : null;
+  // the dollar book's own equity: its own cash plus its own open P&L. The
+  // account total leads the balance card — every holding priced — but it is not
+  // this book's equity: adding it here made the dollar desk's equity include the
+  // bitcoin the Bitcoin book holds. The Bitcoin book has its own ledger below.
+  const usdEquity =
+    cashUsd != null
+      ? (cashUsd || 0) + (Number(live.unrealized) || 0)
+      : balanceUsd != null
+        ? (balanceUsd || 0) + (Number(live.unrealized) || 0)
+        : null;
 
   const view = btcMode
     ? {
