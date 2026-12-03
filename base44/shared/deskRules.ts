@@ -31,8 +31,6 @@ export const LIVE_DEFAULTS = {
   sentiment_watch: true,
   confluence_v2: true,
   engine_v2: true,
-  champion_engine: true,
-  btc_gate: true,
   combo_engine: true,
   margin_engine: false,
   margin_leverage: 2,
@@ -42,7 +40,6 @@ export const LIVE_DEFAULTS = {
   // 30-bar horizon, from the exit study (+7.18% / +7.76% / +1.62% per trade
   // out of sample against the fixed target's +1.35% / +2.40% / -0.48%)
   v3_exit: false,
-  btc_gate_mode: "any",
   always_take_top: false,
   always_take_count: 5,
   // Bitcoin's share of the board as a score weight on alt entries

@@ -174,9 +174,7 @@ export function deskRuleWarnings(rules) {
   if ((Number(rules.risk_per_trade_pct) || 0) > 15)
     w.push(`Risk per trade ${rules.risk_per_trade_pct}% is very high — a short run of stops can halve the desk.`);
   if (rules.score_bar != null && Number(rules.score_bar) !== 70)
-    w.push(`Score bar ${Number(rules.score_bar)} differs from the tested optimum of 70: the backtested champion (77.8% win rate, profit factor 23.6 over 6 months) only traded score-70+ setups. Lower bars take more trades with weaker setups.`);
-  if (rules.champion_engine !== false && rules.btc_gate === false)
-    w.push('Warning: the BTC regime gate is off. It is part of the backtested champion stack, so turning it off can reduce profitability — longs will trade in any BTC tape, including risk-on ones the champion skipped.');
+    w.push(`Score bar ${Number(rules.score_bar)} differs from the tested optimum of 70: the measured entry stack (77.8% win rate, profit factor 23.6 over 6 months) only traded score-70+ setups. Lower bars take more trades with weaker setups.`);
   // the standalone harmonic tool no longer has a switch on this panel: a book
   // still carrying the old one is running a strategy that measured break-even
   // at best, so it is named here and the reset is the way out
@@ -334,20 +332,6 @@ export function scanEngineFields(form, setNum, setV, market = null) {
           checked={form.confluence_v2}
           onChange={setV('confluence_v2')}
         />
-        <Toggle
-          label="Champion rules"
-          hint="Keeps the champion's own layer: its target and break-even management, plus the BTC tape filter below. Turn it off and the V2 engine trades its own entries in any BTC tape, as it did before the champion."
-          checked={form.champion_engine}
-          onChange={setV('champion_engine')}
-        />
-        {form.champion_engine ? (
-          <Toggle
-            label="BTC regime gate"
-            hint="The champion engine's tested tape filter: longs only open while BTC's 24h move is risk-off (under -1%). Turn off to let longs trade in any tape."
-            checked={form.btc_gate}
-            onChange={setV('btc_gate')}
-          />
-        ) : null}
         <Toggle
           label="BTC dominance"
           hint="Bitcoin's share of the board, as a weight at most: while that share falls money is leaving Bitcoin for the alts, so a long gains 5 points and a short loses them — and the other way round while it climbs. It never opens a trade and never blocks one; the score only orders the setups the gates already accepted."

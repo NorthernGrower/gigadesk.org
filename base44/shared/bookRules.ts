@@ -29,8 +29,6 @@ export const BOOK_RULE_KEYS = [
   "sentiment_watch",
   "confluence_v2",
   "engine_v2",
-  "champion_engine",
-  "btc_gate",
   "combo_engine",
   "max_trade_loss_pct",
   // the correlation cap: how much of a book one cluster of positions that move
@@ -85,8 +83,6 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   sentiment_watch: true,
   confluence_v2: true,
   engine_v2: true,
-  champion_engine: true,
-  btc_gate: true,
   combo_engine: true,
   max_trade_loss_pct: 20,
   // the correlation cap: a cluster of positions that move together may take at

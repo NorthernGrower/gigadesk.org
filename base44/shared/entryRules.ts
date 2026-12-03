@@ -1,5 +1,5 @@
 // One managed entry policy for every desk, account and setup check.
-// The COMBO layer is the optimizer's round 25-28 champion: every independent
+// The COMBO layer is the optimizer's rounds 25-28 stack: every independent
 // winner from the optimization sessions stacked into one tested configuration.
 // A backtest of $10,000 returned +$1,419.13 (+14.19%) over 6 months on 1h
 // candles with 0.5% round-trip costs - 9 trades, 77.8% win rate, profit
@@ -10,11 +10,10 @@ export const MARGIN_UNIVERSE = new Set([
   "BTC", "ETH", "SOL", "XRP", "ADA", "DOT", "LINK", "LTC", "DOGE", "AVAX",
 ]);
 
-export function entryRulesFor(config = {}, desk = "paper", btcChange24h = null) {
+export function entryRulesFor(config = {}, desk = "paper") {
   const combo = config.combo_engine !== false;
   const margin = config.margin_engine === true;
   const engineV2 = config.engine_v2 !== false;
-  const champion = config.champion_engine !== false;
   const style = config.trading_style || "mild";
   // each view carries its own score bar at the top level: the dollar live view
   // is built from its live rules, and a Bitcoin book view from its own rules.
@@ -38,18 +37,17 @@ export function entryRulesFor(config = {}, desk = "paper", btcChange24h = null) 
     combo,
     margin,
     // each engine layer carries its own gate, and only its own: the V2
-    // structural gate answers to engine_v2 alone, the champion's tape filter
-    // answers to the champion (and its BTC switch). With the champion off the
-    // V2 engine trades every tape exactly as it did before the champion
-    // existed, instead of silently inheriting the champion's veto.
+    // structural gate answers to engine_v2 alone, the combo stack to
+    // combo_engine. The champion tape gate that used to sit here was measured
+    // inert at the setting it shipped with ("any" never vetoed, champion on and
+    // off gave the same trades) and inside the sampling noise at its original
+    // one, so it is gone: see vps/BACKTEST_RESULTS.md.
     engine_v2: engineV2,
-    champion,
-    btc_gate: config.btc_gate !== false && champion,
-    // carried through, otherwise the saved setting never reaches gateReason and
-    // the desk silently falls back to this default
-    btc_gate_mode: config.btc_gate_mode || "any",
-    target_r: margin ? 3 : combo ? 6 : engineV2 && champion ? 2.5 : null,
-    btc_change24h: btcChange24h,
+    combo,
+    // no fixed target outside the combo or margin stacks: the 2.5R placement
+    // belonged to the champion layer, and the V2 engine alone was measured
+    // without a target
+    target_r: margin ? 3 : combo ? 6 : null,
   };
 }
 
@@ -87,7 +85,7 @@ export function gateReason(row, desk, rules) {
     if (row.fib_phase === "chasing") return "entry is chasing";
   }
   if (rules.combo !== false) {
-    // ---- COMBO ENGINE gates (round 25-28 champion), layered on the managed gate
+    // ---- COMBO ENGINE gates (optimizer rounds 25-28), layered on the managed gate
     // margin engine: only the tested majors + AVAX universe is traded
     if (rules.margin && !MARGIN_UNIVERSE.has(String(row.symbol || "").toUpperCase()))
       return "margin engine trades the majors + AVAX only";
@@ -126,24 +124,11 @@ export function gateReason(row, desk, rules) {
     if ((Number(row.stop_pct) || 2) * (Number(rules.target_r) || 6) < 2)
       return "target move under the daily goal";
   }
-  // ---- CHAMPION ENGINE: its own tape filter, standing on its own layer.
-  // Longs only traded into a risk-off BTC tape - measured on BTC's 24h move
-  // (over +1% risk-on, under -1% risk-off). The shorts' flat-tape block is
-  // gone: it sat on BTC's 24h move too, and whenever BTC drifted between +-1%
-  // the desk could not trade at all. A missing BTC reading must also never
-  // masquerade as a flat tape and shut the desk silently.
-  // With the champion off this veto does not exist, so the V2 engine trades
-  // the tape it was tuned on rather than the champion's.
-  if (rules.champion !== false && rules.btc_gate !== false) {
-    const btcRaw = rules.btc_change24h;
-    // btc_gate_mode decides which tape longs may trade into. "risk_off_only"
-    // is the champion's original measured rule and blocks every long while BTC
-    // is above -1% on the day, which is precisely when bounces happen.
-    // "any" keeps the tape reading for alerts but stops vetoing longs.
-    const mode = rules.btc_gate_mode || "any";
-    if (mode !== "any" && long && btcRaw != null && Number.isFinite(Number(btcRaw)) && Number(btcRaw) > -1)
-      return "longs wait for a risk-off BTC tape";
-  }
+  // The champion's tape veto stood here and is gone. At the setting the desk
+  // shipped ("any") it never fired, so champion on and champion off produced
+  // identical trades; at its original risk-off setting it landed inside the −2% to
+  // −6% that the sampling phase alone moves a year's result by. Either way it
+  // was neither an edge nor a drag: see vps/BACKTEST_RESULTS.md.
   return null;
 }
 

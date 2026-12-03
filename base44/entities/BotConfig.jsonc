@@ -65,16 +65,6 @@
       "default": true,
       "description": "Structural entry rules: the higher timeframe must confirm the trade, ADX 25 with the DI pair owned, 3 confluences, no chasing and a 5% max stretch. Turn off to revert to score-only entries"
     },
-    "champion_engine": {
-      "type": "boolean",
-      "default": true,
-      "description": "The optimizer champion's refinements on top of the entry rules: 2.5R targets with break-even after +1.2R, 1.5x volume, and longs only while BTC's tape is risk-off. Turn off to trade the base V2 rules"
-    },
-    "btc_gate": {
-      "type": "boolean",
-      "default": true,
-      "description": "The champion engine's BTC regime gate: longs only trade while BTC's 24h tape is risk-off (under -1%). Turn off to let the desk take longs in any tape"
-    },
     "combo_engine": {
       "type": "boolean",
       "default": true,
@@ -213,15 +203,6 @@
     "allow_shorts": {
       "type": "boolean",
       "default": true
-    },
-    "btc_gate_mode": {
-      "type": "string",
-      "enum": [
-        "any",
-        "risk_off_only"
-      ],
-      "default": "any",
-      "description": "Which BTC tape longs may trade into. risk_off_only is the champion engine's original rule and blocks every long while BTC is up on the day; any keeps medium-term risk controls but stops vetoing longs in a bounce"
     },
     "v3_profile": {
       "type": "string",

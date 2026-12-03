@@ -23,7 +23,7 @@ const SOURCES = {
   gated: {
     label: 'Gated',
     tone: 'bg-secondary text-muted-foreground',
-    hint: 'Opened by the scored entry gates: the score bar, the engine stack and the champion rules all agreed.',
+    hint: 'Opened by the scored entry gates: the score bar, the engine stack and the combo stack all agreed.',
   },
   manual: {
     label: 'Manual',

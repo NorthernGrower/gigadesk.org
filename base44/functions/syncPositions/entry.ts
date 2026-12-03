@@ -62,7 +62,7 @@ export default async function (req) {
     const result = await syncExchangePositions(base44, managed.conn, balances, {
       ownerId: config.created_by_id || user.id,
       stopPct: Number(liveRule(config.live_rules, "default_stop_pct", 2.5)),
-      targetR: liveRule(config.live_rules, "engine_v2", true) !== false && liveRule(config.live_rules, "champion_engine", true) !== false ? 2.5 : 0,
+      targetR: liveRule(config.live_rules, "engine_v2", true) !== false ? 2.5 : 0,
     });
     return Response.json(result);
   } catch (error) {

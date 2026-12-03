@@ -118,7 +118,7 @@ assert(gateReason(quietVolume, "paper", atBar(60)) === null, "a lower bar accept
 
 // ---------------------------------------------------------------- engines
 
-const plain = { score_bar: 70, combo_engine: false, champion_engine: false };
+const plain = { score_bar: 70, combo_engine: false };
 const rulesOnlyV2 = entryRulesFor(plain, "paper");
 assert(gateReason({ ...longRow(), htf_trend: "down" }, "paper", rulesOnlyV2) === "higher timeframe opposes the trade", "engine_v2 enforces the higher-timeframe gate");
 const v2Off = entryRulesFor({ ...plain, engine_v2: false }, "paper");
@@ -132,7 +132,7 @@ assert(gateReason({ ...longRow(), body_ratio: 0.2 }, "paper", comboOff) === null
 
 // target placement follows the engine stack
 assert(entryRulesFor({ score_bar: 70 }, "paper").target_r === 6, "the combo stack targets 6R");
-assert(entryRulesFor({ score_bar: 70, combo_engine: false }, "paper").target_r === 2.5, "the V2 champion targets 2.5R");
+assert(entryRulesFor({ score_bar: 70, combo_engine: false }, "paper").target_r === null, "the V2 engine alone has no fixed target");
 assert(entryRulesFor({ score_bar: 70, combo_engine: false, engine_v2: false }, "paper").target_r === null, "score-only has no R target");
 
 // margin engine: its own target, its own universe, its own conviction bar
@@ -153,17 +153,24 @@ assert(gateReason(shortRow(), "paper", entryRulesFor({ score_bar: 70, allow_shor
 assert(gateReason(shortRow(), "live", entryRulesFor({ score_bar: 70 }, "live")) === "short setup (live desk takes longs only — margin engine off)", "the live desk cannot short without margin");
 assert(gateReason(shortRow(), "live", entryRulesFor({ score_bar: 70, margin_engine: true }, "live")) === null, "margin_engine lets the live desk short");
 
-// ------------------------------------------------------------- BTC tape gate
+// --------------------------------------------------- the champion layer is gone
 
-const riskOffOnly = entryRulesFor({ score_bar: 70, btc_gate_mode: "risk_off_only" }, "paper", 0.6);
-assert(gateReason(longRow(), "paper", riskOffOnly) === "longs wait for a risk-off BTC tape", "btc_gate_mode risk_off_only waits for a down tape");
-const anyTape = entryRulesFor({ score_bar: 70, btc_gate_mode: "any" }, "paper", 0.6);
-assert(gateReason(longRow(), "paper", anyTape) === null, "btc_gate_mode any never vetoes on the tape");
-assert(entryRulesFor({ score_bar: 70, btc_gate: false, btc_gate_mode: "risk_off_only" }, "paper", 0.6).btc_gate === false, "btc_gate switches the tape filter off");
-assert(gateReason(longRow(), "paper", entryRulesFor({ score_bar: 70, btc_gate: false, btc_gate_mode: "risk_off_only" }, "paper", 0.6)) === null, "btc_gate off leaves the tape alone");
-assert(gateReason(longRow(), "paper", entryRulesFor({ score_bar: 70, btc_gate_mode: "risk_off_only", champion_engine: false }, "paper", 0.6)) === null, "the tape gate belongs to the champion layer");
-const noTape = entryRulesFor({ score_bar: 70, btc_gate_mode: "risk_off_only" }, "paper", null);
-assert(gateReason(longRow(), "paper", noTape) === null, "a missing BTC reading never masquerades as a flat tape");
+// its tape veto never fired at the setting the desk shipped and landed inside
+// the sampling noise at its original one, so it was removed rather than left as a
+// switch that did nothing: the entry rules carry no champion and no tape gate
+const plainRules = entryRulesFor({ score_bar: 70 }, "paper");
+assert(!("champion" in plainRules), "the champion layer is gone from the entry rules");
+assert(!("btc_gate" in plainRules) && !("btc_gate_mode" in plainRules), "and so is its tape gate");
+assert(!("btc_change24h" in plainRules), "and the tape reading it gated on");
+// a saved row that still carries the old switches changes nothing: they are not read
+assert(
+  gateReason(longRow(), "paper", entryRulesFor({ score_bar: 70, champion_engine: true, btc_gate: false }, "paper")) === null,
+  "an old saved champion switch is inert, never a silent veto",
+);
+assert(
+  entryRulesFor({ score_bar: 70, btc_gate_mode: "risk_off_only" }, "paper").target_r === 6,
+  "and the combo stack still targets 6R, which is where the gate half went",
+);
 
 // ------------------------------------------------------------- trading style
 

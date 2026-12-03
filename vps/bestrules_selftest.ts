@@ -17,7 +17,6 @@ assert(BEST_RULES.v3_profile === "loose", "the best V3 profile is loose");
 assert(BEST_RULES.harmonic_algo === false && BEST_RULES.harmonics === false, "both harmonic strategies are off");
 assert(BEST_RULES.always_take_top === false, "top picks are off");
 assert(BEST_RULES.risk_per_trade_pct === 4 && BEST_RULES.max_open_positions === 8 && BEST_RULES.cooldown_minutes === 120, "risk, slots and cooldown are the replay's sizing");
-assert(BEST_RULES.btc_gate === true, "the BTC 200-day regime gate is on");
 
 // no reset touches money, connections or desk-level switches: those keys are
 // not in the rule set at all

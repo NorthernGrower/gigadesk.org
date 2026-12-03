@@ -42,8 +42,6 @@ export const BEST_RULES = {
   sentiment_watch: true,
   confluence_v2: true,
   engine_v2: true,
-  champion_engine: true,
-  btc_gate: true,
   margin_engine: false,
   margin_leverage: 2,
   max_trade_loss_pct: 20,

@@ -589,3 +589,11 @@ symbol, 695-746 were refused on `score under the managed minimum` and ~200 on
 `stretch over 5%`, with one pass. The score bar the champion is tuned to is a 1h
 reading; a daily setup rarely reaches it, so a daily champion backtest measures
 nothing.
+
+
+**The layer was removed from the app** on the strength of these numbers: the
+tape half did nothing at the setting the desk shipped and sat inside the sampling
+noise at its original one, so it was dead code a book could be told to trust. The
+gate half was not removed — it became the combo stack, which is the separate
+switch (`combo_engine`) that produced −4% against −61%. `vps/champion_backtest.ts`
+was deleted with the layer; the table above is its record.

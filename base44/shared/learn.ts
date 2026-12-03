@@ -106,7 +106,6 @@ export function rulesSnapshot({ desk, book = "USD", view = null, btcAbove200d = 
     harmonic_algo: v.harmonic_algo === true,
     always_take_top: v.always_take_top === true,
     engine_v2: v.engine_v2 !== false,
-    champion_engine: v.champion_engine !== false,
     combo_engine: v.combo_engine !== false,
     margin_engine: v.margin_engine === true,
     pyramid: v.pyramid === true,

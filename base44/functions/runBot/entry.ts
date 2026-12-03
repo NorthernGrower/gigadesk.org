@@ -59,7 +59,6 @@ const DEFAULT_CONFIG = {
   margin_engine: false,
   sentiment_watch: true,
   confluence_v2: true,
-  champion_engine: true,
   active_desk: "paper",
   v3_algo: false,
   v3_profile: "loose",
@@ -118,16 +117,17 @@ export default async function (req) {
     // trades by (3R margin, 6R combo, 2.5R old engine)
     const deskEngine = (v) => {
       const engineV2 = v.engine_v2 !== false;
-      const champion = v.champion_engine !== false;
       const comboOn = v.combo_engine !== false;
       const marginOn = v.margin_engine === true;
       return {
         engineV2,
-        champion,
         comboOn,
         marginOn,
         leverage: Math.max(1, Math.min(5, Number(v.margin_leverage) || 2)),
-        targetR: marginOn ? 3 : comboOn ? 6 : engineV2 && champion ? 2.5 : null,
+        // the champion's 2.5R placement is gone with its layer: outside the
+        // combo and margin stacks the V2 engine has no fixed target, exactly as
+        // it was measured on its own
+        targetR: marginOn ? 3 : comboOn ? 6 : null,
       };
     };
     const paperEngine = deskEngine(paperView);
@@ -1537,7 +1537,8 @@ export default async function (req) {
       // saved: timid waits for stronger setups with less at stake, aggressive
       // accepts more setups and stakes more to reach the goal faster
       const styleRiskFor = (style) => (style === "timid" ? 0.75 : style === "aggressive" ? 1.4 : 1);
-      // BTC's 24h tape drives the combo regime gate (risk-off longs, flat-tape skips)
+      // BTC's 24h move, kept as the tape a setup was born in for its
+      // context: it gates nothing now that the champion layer is gone
       const btcChange = (coins.find((c) => c.symbol === "BTC") || {}).change24h ?? null;
       // Bitcoin's share of the board, and which way it moved over the last day,
       // read from the market caps the scan already carries. The reading is kept
@@ -1545,13 +1546,13 @@ export default async function (req) {
       // run writes nothing, and a venue feed carries no caps at all.
       dominance = await readDominance(dryRun ? null : base44.asServiceRole, coins);
       const rulesByDesk = {
-        live: entryRulesFor(liveView, "live", btcChange),
-        paper: entryRulesFor(paperView, "paper", btcChange),
+        live: entryRulesFor(liveView, "live"),
+        paper: entryRulesFor(paperView, "paper"),
       };
       // the Bitcoin books' own entry rules, read from their own views
       const btcRulesByDesk = {
-        live: entryRulesFor(liveBtcView, "live", btcChange),
-        paper: entryRulesFor(paperBtcView, "paper", btcChange),
+        live: entryRulesFor(liveBtcView, "live"),
+        paper: entryRulesFor(paperBtcView, "paper"),
       };
       const entryGate = (r, desk) => gateReasonShared(r, desk, rulesByDesk[desk]);
       const liveSlots = Math.max(1, liveMaxOpen - liveOpenCount);
@@ -1736,7 +1737,7 @@ export default async function (req) {
         const dist = (eng.targetR || 2.5) * Math.abs(r.entry - r.stop);
         return round(r.side === "long" ? r.entry + dist : r.entry - dist, 8);
       };
-      const useEngineTargetFor = (eng) => eng.marginOn || eng.comboOn || (eng.engineV2 && eng.champion);
+      const useEngineTargetFor = (eng) => eng.marginOn || eng.comboOn || eng.engineV2;
       const paperEngineTarget = engineTargetFor(paperEngine);
       const liveEngineTarget = engineTargetFor(liveEngine);
       const paperUseEngine = useEngineTargetFor(paperEngine);

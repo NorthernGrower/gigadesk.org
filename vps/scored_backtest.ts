@@ -36,7 +36,7 @@ const fmt = (s: ReturnType<typeof stats>) => `n=${String(s.n).padStart(5)} win=$
 
 function replay(bars: Bar[], symbol: string): Trade[] {
   const out: Trade[] = [];
-  const rules = entryRulesFor({ combo_engine: true, engine_v2: true, champion_engine: true, score_bar: 70 }, "paper", null);
+  const rules = entryRulesFor({ combo_engine: true, engine_v2: true, score_bar: 70 }, "paper");
   let openIdx = -1, entry = 0, stop = 0, target = 0, side: "long" | "short" = "long";
   for (let i = 80; i < bars.length - STEP; i += STEP) {
     if (openIdx >= 0) {

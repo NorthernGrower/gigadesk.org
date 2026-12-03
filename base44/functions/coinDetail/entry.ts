@@ -119,9 +119,8 @@ export default async function (req) {
 
     const config = deskConfig;
     const desk = config?.active_desk === "live" ? "live" : "paper";
-    const btcChange = (coins.find((c) => c.symbol === "BTC") || {}).change24h ?? null;
     // the live desk gates by its own saved rules, never the paper config's
-    const rules = entryRulesFor(desk === "live" ? liveRulesView(config) : config, desk, btcChange);
+    const rules = entryRulesFor(desk === "live" ? liveRulesView(config) : config, desk);
     snapshot.entry_check = {
       desk,
       book: quote,
