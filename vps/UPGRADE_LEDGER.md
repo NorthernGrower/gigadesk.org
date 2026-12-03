@@ -1,0 +1,65 @@
+# Upgrade ledger — what is live, what is on the bench, what is rejected
+
+Every borrowed idea, its verdict and the evidence in one place, so nothing gets
+re-litigated and nothing reaches a desk before it is measured. Evidence lives in
+`BACKTEST_RESULTS.md`, one study per row unless named.
+
+## Live today
+
+| What | Where | Note |
+|---|---|---|
+| V3's daily gates (55-bar breakout / Keltner thrust, BTC above its 200d, survivor candle) | `shared/v3algo.ts` | V3 decides every entry; it is the desk's trader |
+| Elliott impulse rules (wave 3 beyond the start of 1, wave 2 never beyond it, wave 4 never beyond it, mirrored) | `shared/confluence.ts` | from the TradingView Elliott cheat sheet; the wave is named in the reason |
+| Chart-pattern vocabulary (18 names with family and direction) | `shared/analyst.ts` | the analyst may only use these names; invented ones are dropped |
+| Deployed/equity/P&L split per book, per desk | `runBot`, `LiveDesk`, `Dashboard` | each book's own cash, rows and P&L; the account total is a label, never a book's money |
+| Trade ownership (`owned`, `Trade.funded_from`), one-pool split | `shared/orders.ts`, `shared/holdings.ts`, `shared/reconcile.ts` | a close sells the quantity the trade bought, split out of the wallet against every claim on that coin |
+| Profit lock (arm 2%, keep 80%), one exit rule | `shared/risk.ts` | measured on our own tape |
+
+## On the bench (measured, kept as primitives, wired into nothing)
+
+| What | Where | Evidence | Why kept |
+|---|---|---|---|
+| ATR-normalised distance (`atrDistance`) | `shared/upgrade.ts` | all three studies below | every borrowed idea that failed did so in *percent of price*; ATR makes a distance comparable across coins and timeframes |
+| By-distance baseline (`byDistanceShare`) | `shared/upgrade.ts` | Wyckoff study | a binary event's chance share is `stop / (stop + target)`; a hit rate means nothing beside zero |
+| Percentile against the coin's own history (`percentileOf`) | `shared/divergence.ts` | divergence study | normalises a read across coins without fixed thresholds |
+| RMS scale of an oscillator (`rmsScale`) | `shared/moneyflow.ts` | money-flow study | "deep enough" against the coin's own swing, not a fixed number |
+| Wyckoff event vocabulary and levels (`wyckoffEvents`, `structureStop`) | `shared/wyckoff.ts`, `shared/upgrade.ts` | Wyckoff study | a spring's low and an upthrust's high are exact stop levels even though the events are not entries |
+
+## Rejected, with the evidence
+
+| Idea | Script / source | Verdict | Numbers |
+|---|---|---|---|
+| Wyckoff events as entry triggers | M-Alpha-Wyckoff Check (`roYPJeLT`) | rejected | 13 of 24 cells over chance on train, 11 under; nothing holds three segments |
+| Scored RSI divergence (percentile of magnitude) | Scored RSI Divergence (`pZ3VpufC`) | rejected as a rank | strong beat weak on train AND validation in 2 of 7 pairs, both tiny samples |
+| Money-flow trough as a timing signal | Money Flow Slope (`vfKJyphH`) | rejected | 1h and 4h negative in every segment; daily positive on train and validation, flat out of sample |
+| Trend Pulse Pullback Radar's trigger | `WJGcENTb` | rejected | its parts (trend, RSI, volume, volatility) are already in the score; no new measurable input |
+| Nine GitHub skill repositories | day-trader-skill, Algo-Trading-Skills, coinos-skills, trading-skills, Trading-Masters-Strategies, agent-trading-skills, price-action-skills, Stock-Price-Predictions, Pattern-Recognition | rejected | nothing measured better than what we run; no data or harness to reprice |
+
+## The agreed design of the structure upgrade (not built yet)
+
+From the owner's answers:
+
+1. **Authority.** The structure read votes on V3 entries: agreement improves the
+   setup's rank and its size, disagreement shrinks it. It never opens a trade.
+2. **Timeframes.** Daily and the desk's own (1h / 4h), with separate measured
+   weights per timeframe — never one set carried across.
+3. **Trust.** Both jobs: the forecast for ranking and sizing, and the structure
+   levels for the stop.
+4. **A switch, per book, off by default.** Off means the book's rows, stops,
+   sizes and ranking are exactly what it gets today — the switch is not a filter
+   over shared numbers, it is a separate code path, and a test must prove no
+   value reaches a desk while it is off.
+
+The weights are unmeasured, so nothing of this is in production. The bench
+primitives above are what the read will be built on; the first study must price
+each one against the by-distance baseline before a weight is written down.
+
+## The harness every future idea is held to
+
+- Our own tape, the desk's exit (2xATR stop, own horizon), entry at the next
+  open, 0.68% round trip.
+- Split 50/25/25 by bar; a label must be positive on train **and** validation
+  with at least 20-30 cases on each, then read once out of sample.
+- Beside what chance alone gives it: by-distance for a binary event, the coin's
+  own percentile or RMS for a continuous read.
+- A high hit rate beside a higher baseline is a loss.
