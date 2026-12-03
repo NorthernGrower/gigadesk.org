@@ -106,13 +106,19 @@ export async function placeMarketOrder(cfg, paramsIn) {
     if (!(want > 0))
       return { ok: false, message: `This position records no quantity, so there is nothing of its own to sell` };
   }
-  // quoteAsset is the funding asset resolved from the account's balances
-  // (USD or USDT on Kraken) — orders settle in the pair's quote currency. A
-  // caller may name the quote its own order settles in instead: a Bitcoin
-  // market, which Kraken spells XBT.
-  const namedQuote = String(params.quote || "").toUpperCase() === "BTC"
-    ? (cfg.exchange === "kraken" ? "XBT" : "BTC")
-    : "";
+  // The pair a sale goes out on is the pair the trade was OPENED on, never the
+  // account's quote at close time: the funding quote can change between the two
+  // (a CAD or EUR balance swapped into USD moves it), and a trade then closed on
+  // another pair — the wrong market, at the wrong size. Every caller passes the
+  // quote its own row recorded when it opened: BTC for a BTC-quoted market and
+  // USD for a dollar one. A caller that names neither keeps the old fallback.
+  const named = String(params.quote || "").toUpperCase();
+  const namedQuote =
+    named === "BTC"
+      ? (cfg.exchange === "kraken" ? "XBT" : "BTC")
+      : named === "USD" || named === "USDT" || named === "USDC"
+        ? named
+        : "";
   // Kraken names bitcoin's asset XBT and its pairs follow: a bitcoin sale there
   // is XBTUSD, never BTCUSD. Every other venue and every other coin is unchanged.
   const baseSymbol = String(params.symbol || "").toUpperCase();

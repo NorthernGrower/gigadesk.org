@@ -82,9 +82,15 @@ export function refusesDollarBtcSell(params: any): boolean {
   // desk never sells a dollar-quoted position. One pure rule, both directions,
   // and a sale that names no book is the dollar book's.
   const book = String(params.book || "USD").toUpperCase() === "BTC" ? "BTC" : "USD";
+  // the pair recorded on the order wins when it is given: a close sells on the
+  // pair the trade was opened on, and a pair quoted in bitcoin is the Bitcoin
+  // book's whatever the coin's own label says today
+  const pair = String(params.pair || "").toUpperCase();
   const btcMarket =
-    String(params.quote || "").toUpperCase() === "BTC" ||
-    /^(BTC|XBT|XXBT)$/.test(String(params.symbol || "").toUpperCase());
+    /^(?:[A-Z0-9]+)?(?:XBT|XXBT|BTC)$/.test(pair) && !/^BTC/.test(pair)
+      ? true
+      : String(params.quote || "").toUpperCase() === "BTC" ||
+        /^(BTC|XBT|XXBT)$/.test(String(params.symbol || "").toUpperCase());
   return btcMarket !== (book === "BTC");
 }
 

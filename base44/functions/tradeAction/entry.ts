@@ -252,9 +252,8 @@ export default async function (req) {
             side: shortClose ? "buy" : "sell",
             quantity: Number(openTrade.quantity) || 0,
             book: closeBook,
-            // a BTC-quoted position lives on its own market: the close must
-            // sell the pair it was bought on, never the dollar one
-            ...(openTrade.quote_asset === "BTC" ? { quote: "BTC" } : {}),
+            // the pair this position was opened on, from its own row
+            ...(openTrade.quote_asset === "BTC" ? { quote: "BTC" } : { quote: "USD" }),
             ...(shortClose
               ? { margin: true, leverage: Number(liveRule(config.live_rules, "margin_leverage", 2)) || 2 }
               : {}),
@@ -577,9 +576,9 @@ export default async function (req) {
           side: shortClose ? "buy" : "sell",
           quantity: Number(trade.quantity) || 0,
           book: closeBook,
-          // a BTC-quoted position lives on its own market: the close must
-          // sell the pair it was bought on, never the dollar one
-          ...(isBtcQuote ? { quote: "BTC" } : {}),
+          // the pair this position was opened on, from its own row: a BTC-quoted
+          // close sells its BTC market and a dollar one its dollar market
+          ...(trade.quote_asset === "BTC" ? { quote: "BTC" } : { quote: "USD" }),
           ...(shortClose
             ? { margin: true, leverage: Number(liveRule(config.live_rules, "margin_leverage", 2)) || 2 }
             : {}),

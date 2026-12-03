@@ -543,9 +543,11 @@ export default async function (req) {
               quantity: ownedQuantity(t),
               book: posBook,
               clientId,
-              // a BTC-quoted position lives on its own market: the close must sell
-              // the pair it was bought on, never the dollar one of the same coin
-              ...(t.quote_asset === "BTC" ? { quote: "BTC" } : {}),
+              // the pair the trade was opened on, recorded on its own row: a
+              // BTC-quoted position books out on its own BTC market, and a
+              // dollar one on the dollar market — never the account's quote,
+              // which can change between the open and this close
+              ...(t.quote_asset === "BTC" ? { quote: "BTC" } : t.quote_asset ? { quote: "USD" } : {}),
               ...(side === "short" ? { margin: true, leverage: liveEngine.leverage } : {}),
             }),
         );
@@ -699,8 +701,8 @@ export default async function (req) {
           side: side === "short" ? "buy" : "sell",
           quantity: halfQty,
           book: legBook,
-          // a BTC-quoted position books out on its own market
-          ...(t.quote_asset === "BTC" ? { quote: "BTC" } : {}),
+          // the pair the trade was opened on, from its own row
+          ...(t.quote_asset === "BTC" ? { quote: "BTC" } : t.quote_asset ? { quote: "USD" } : {}),
           ...(side === "short" ? { margin: true, leverage: liveEngine.leverage } : {}),
         });
         if (!sell.ok) return false;

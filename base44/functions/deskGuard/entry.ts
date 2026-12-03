@@ -233,7 +233,8 @@ export default async function (req) {
               quantity: ownedQuantity(t),
               book: quote,
               clientId,
-              ...(quote === "BTC" ? { quote: "BTC" } : {}),
+              // the pair the trade was opened on, from its own row
+              ...(quote === "BTC" ? { quote: "BTC" } : { quote: "USD" }),
               ...(side === "short" ? { margin: true, leverage } : {}),
             }),
         );
