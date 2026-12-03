@@ -8,6 +8,9 @@
 // frontend.
 import { asArray, round, fetchLivePrices } from "./market.ts";
 import { outcomeFields, recordLesson } from "./learn.ts";
+// the two books can hold one coin at once over one wallet: each book's own
+// quantity is what keeps a sync, a close or an import inside that book's coins
+import { bookOf, bookQuantity } from "./holdings.ts";
 import {
   callJson,
   hmacHex,
@@ -229,6 +232,11 @@ export async function syncExchangePositions(base44, conn, balances, opts = {}) {
     out.reason = "No desk owner for the sync";
     return out;
   }
+  // why a difference was left alone: the first such note is reported, so a
+  // holding both books share is explained rather than silently skipped
+  const note = (message) => {
+    if (!out.reason) out.reason = message;
+  };
 
   const holdings = (balances || [])
     .map((b) => ({ asset: String(b.asset || "").toUpperCase(), total: Number(b.total) || 0 }))
@@ -299,23 +307,28 @@ export async function syncExchangePositions(base44, conn, balances, opts = {}) {
     cursor = page && page.next_cursor;
   } while (cursor);
 
-  // one position per holding: a sync that re-imported the same holding left
-  // several rows for one asset — the desk then showed duplicate positions and
-  // booked the same result once per copy. Imported rows are folded into one:
+  // one position per holding per book: a sync that re-imported the same holding
+  // left several rows for one asset — the desk then showed duplicate positions
+  // and booked the same result once per copy. Imported rows are folded into one:
   // re-imports of the identical quantity keep the freshest row, genuinely
   // different sizes merge at their weighted average entry. Rows the bot
   // placed carry an exchange order id — each is a real order and never merges.
+  // The fold is per book: a Bitcoin-book row for a coin is never merged with, or
+  // deleted in favour of, a dollar one — they hold different money.
   const importedBySymbol = new Map();
   for (const t of desk) {
     if (t.status !== "open" || t.exchange_order_id) continue;
     const sym = String(t.symbol || "").toUpperCase();
     if (!sym) continue;
-    const rows = importedBySymbol.get(sym) || [];
+    const key = `${sym}|${bookOf(t)}`;
+    const rows = importedBySymbol.get(key) || [];
     rows.push(t);
-    importedBySymbol.set(sym, rows);
+    importedBySymbol.set(key, rows);
   }
-  for (const [sym, rows] of importedBySymbol) {
+  for (const [key, rows] of importedBySymbol) {
     if (rows.length < 2) continue;
+    const book = bookOf(rows[0]);
+    const sym = String(rows[0].symbol || "").toUpperCase();
     const newest = rows
       .slice()
       .sort((a, b) => String(b.created_date || "").localeCompare(String(a.created_date || "")))[0];
@@ -338,8 +351,9 @@ export async function syncExchangePositions(base44, conn, balances, opts = {}) {
     for (const dup of rows) if (dup.id !== newest.id) await base44.entities.Trade.delete(dup.id);
     for (let i = desk.length - 1; i >= 0; i--)
       if (desk[i].id !== newest.id && !desk[i].exchange_order_id &&
-          String(desk[i].symbol || "").toUpperCase() === sym) desk.splice(i, 1);
-    out.adjusted.push({ symbol: sym, quantity: round(Number(newest.quantity) || 0, 8) });
+          String(desk[i].symbol || "").toUpperCase() === sym && bookOf(desk[i]) === book)
+        desk.splice(i, 1);
+    out.adjusted.push({ symbol: sym, book, quantity: round(Number(newest.quantity) || 0, 8) });
   }
 
   // a symbol the desk tracks but the wallet no longer holds (sold off, or
@@ -418,7 +432,13 @@ export async function syncExchangePositions(base44, conn, balances, opts = {}) {
   for (const h of valued) {
     const openRows = desk.filter((t) => String(t.symbol).toUpperCase() === h.asset && t.status === "open");
     const proposedRows = desk.filter((t) => String(t.symbol).toUpperCase() === h.asset && t.status === "proposed");
-    const deskQty = openRows.reduce((a, t) => a + (Number(t.quantity) || 0), 0);
+    // the same coin can be open in both books at once — the dollar book bought it
+    // with dollars, the Bitcoin book with bitcoin — and the wallet holds one pool
+    // of it. Each book's own quantity is read before the wallet's, so nothing
+    // below can ever hand one book's coins to the other.
+    const usdQty = bookQuantity(openRows, { desk: "live", book: "USD", symbol: h.asset });
+    const btcQty = bookQuantity(openRows, { desk: "live", book: "BTC", symbol: h.asset });
+    const deskQty = round(usdQty + btcQty, 8);
     const aggRow = agg.get(h.asset) || null;
     const avgEntry = aggRow && aggRow.qty > 0 && aggRow.cost > 0 ? aggRow.cost / aggRow.qty : null;
     const entry = avgEntry || h.price;
@@ -436,6 +456,16 @@ export async function syncExchangePositions(base44, conn, balances, opts = {}) {
       // with). A BTC/USD position is a tracked row, matched by quantity
       // above, so this never touches one.
       if (h.asset === "BTC") continue;
+      // a coin the Bitcoin book holds is not the dollar book's to import: with
+      // that row open, a surplus over both books' claims is a fee rounding or a
+      // partial fill, and importing it would hand the dollar desk coins the
+      // Bitcoin desk bought — and let the dollar desk sell them later
+      if (btcQty > 0) {
+        note(
+          `${h.asset} is also open in the Bitcoin book, so the ${round(diff, 8)} the wallet holds beyond both books was not imported — it is not attributable to either book`,
+        );
+        continue;
+      }
       const openedAt = aggRow && aggRow.first ? new Date(aggRow.first).toISOString() : new Date().toISOString();
       const stopPct = Number(opts.stopPct) > 0 ? Number(opts.stopPct) : 2.5;
       const targetR = Number(opts.targetR) > 0 ? Number(opts.targetR) : 2.5;
@@ -472,6 +502,9 @@ export async function syncExchangePositions(base44, conn, balances, opts = {}) {
           stop_pct: stopPct,
           target_r: targetR,
         },
+        // the dollars are what funds an import: it is the dollar book's position,
+        // and only its own coins go back when it closes
+        funded_from: "USD",
         rationale: `Imported from the ${conn.label} wallet: the account holds ${round(diff, 8)} ${h.asset} the desk was not tracking. The bot now manages it like any other position.`,
         opened_at: openedAt,
         created_by_id: ownerId,
@@ -530,6 +563,16 @@ export async function syncExchangePositions(base44, conn, balances, opts = {}) {
     }
 
     // partial difference: shrink the newest row so the desk matches the wallet
+    // With the coin open in both books, a shortfall cannot be attributed to one
+    // of them: shrinking either row would take coins from a book that did not
+    // sell them, and that row would then sell the other book's coins to stay
+    // whole. Report the difference and leave both books' rows as they are.
+    if (usdQty > 0 && btcQty > 0) {
+      note(
+        `${h.asset} is open in both books while the wallet holds ${round(qty, 8)} — the difference was reported rather than taken from either book's position`,
+      );
+      continue;
+    }
     const newest = openRows
       .slice()
       .sort((a, b) => String(b.created_date || "").localeCompare(String(a.created_date || "")))[0];
@@ -541,7 +584,7 @@ export async function syncExchangePositions(base44, conn, balances, opts = {}) {
       quantity: round(newQty, 8),
       size_usd: round(newQty * e),
     });
-    out.adjusted.push({ symbol: h.asset, quantity: round(newQty, 8) });
+    out.adjusted.push({ symbol: h.asset, book: bookOf(newest), quantity: round(newQty, 8) });
     await base44.entities.Alert.create({
       symbol: h.asset,
       title: `${h.asset} position reconciled with ${conn.label}`,

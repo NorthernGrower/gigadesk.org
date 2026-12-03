@@ -1,0 +1,69 @@
+// Whose coins a sale may take. The dollar book and the Bitcoin book can hold the
+// same coin at the same time — two markets, two bankrolls, one wallet — so a
+// close must sell the quantity its own trade bought and never reach into the
+// other book's holding. The wallet, though, is one pool: when it holds less than
+// the books together claim, each trade gets its own share of what is actually
+// there instead of the first close taking coins another trade bought.
+//
+// Pure and dependency-free, so a self-test can prove every case offline.
+
+export type Book = "USD" | "BTC";
+
+const to8 = (n: any) => Math.round((Number(n) || 0) * 1e8) / 1e8;
+
+/** The book a quote funds: bitcoin-quoted markets are the Bitcoin book's. */
+export function fundingBook(quote: any): Book {
+  return String(quote || "").toUpperCase() === "BTC" ? "BTC" : "USD";
+}
+
+/**
+ * The book that paid for a trade: the funding recorded on the row, else the book
+ * its quote names. Rows written before funding was recorded carry none, and read
+ * exactly as they always did.
+ */
+export function bookOf(trade: any): Book {
+  const funded = String((trade && trade.funded_from) || "").toUpperCase();
+  if (funded === "BTC" || funded === "USD") return funded;
+  return fundingBook(trade && trade.quote_asset);
+}
+
+/** The exact quantity a trade bought: the most its close may ever sell. */
+export function ownedQuantity(trade: any): number {
+  return Math.max(0, to8(trade && trade.quantity));
+}
+
+/**
+ * How much of one coin one book holds, from that book's own open trades: never
+ * the other book's and never another desk's. `desk` is "paper" or "live".
+ */
+export function bookQuantity(trades: any[], opts: any = {}): number {
+  const desk = String(opts.desk || "paper") === "live" ? "real" : "paper";
+  const book = fundingBook(opts.book);
+  const symbol = String(opts.symbol || "").toUpperCase();
+  if (!symbol) return 0;
+  let sum = 0;
+  for (const t of trades || []) {
+    if (!t) continue;
+    if (String(t.status || "open") !== "open") continue;
+    if (((t.mode || "paper") === "real" ? "real" : "paper") !== desk) continue;
+    if (String(t.symbol || "").toUpperCase() !== symbol) continue;
+    if (bookOf(t) !== book) continue;
+    sum += ownedQuantity(t);
+  }
+  return to8(sum);
+}
+
+/**
+ * What one trade may sell right now: its own quantity, and — when the wallet
+ * holds less than its book claims — only its share of what the book's claim is
+ * covered by. A trade never sells a coin it did not buy, and a book never sells
+ * the other book's coins to make up its own.
+ */
+export function sellAllowance(args: any): number {
+  const own = Math.max(0, to8(args && args.own));
+  if (!(own > 0)) return 0;
+  const held = Math.max(0, Number((args && args.held) || 0));
+  if (!(held > 0)) return 0;
+  const claim = Math.max(own, Math.max(0, Number((args && args.bookQty) || 0)));
+  return to8(Math.min(own, held * (own / claim)));
+}

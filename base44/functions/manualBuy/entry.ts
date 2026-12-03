@@ -110,6 +110,9 @@ export default async function (req) {
       side: "buy",
       usd: round(usd, 2),
       price: entry,
+      // a scanner ticket settles in dollars: the dollar book funds it, and its
+      // close may only ever sell the coins this buy returns
+      book: "USD",
     });
     if (!buy.ok) return Response.json({ error: `The exchange refused the order: ${buy.message}` }, { status: 502 });
 
@@ -143,6 +146,8 @@ export default async function (req) {
       // user's hand, but its stop and target came from those rules, so the
       // copy says which ones the desk was running
       rules_snapshot: rulesSnapshot({ desk: "live", book: "USD", view: liveRulesView(config) }),
+      // the dollars paid for it
+      funded_from: "USD",
       // the risk the buy carries, from the fill to the stop set above
       risk_pct: round(riskPctAt(avg, stop), 2),
       exchange: live.conn.exchange,

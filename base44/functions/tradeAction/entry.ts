@@ -9,6 +9,9 @@ import { btcBookView, btcSpendLimit } from "../../shared/bookRules.ts";
 import { toUsd } from "../../shared/quotes.ts";
 import { sendWithIntent } from "../../shared/intents.ts";
 import { isDollarBtcTrade } from "../../shared/sources.ts";
+// whose coins a close may sell: each trade sells only what it bought, and a book
+// never reaches into the other book's holding of the same coin
+import { bookOf, ownedQuantity, bookQuantity } from "../../shared/holdings.ts";
 
 /**
  * Exit maths shared by the single close and the close-everything action.
@@ -119,6 +122,9 @@ export default async function (req) {
         symbol: "BTC",
         side: "sell",
         quantity: round(amountBtc, 8),
+        // the Bitcoin desk's own cash, and only as much of it as this sale asked
+        // for: `owned` is the ceiling the order path holds the sale to
+        owned: round(amountBtc, 8),
         price,
         // the Bitcoin desk's own sale: the order path refuses this one from the
         // dollar book, and this is what says which book is asking
@@ -232,10 +238,16 @@ export default async function (req) {
           // a short closes by buying the base quantity back through the venue's
           // margin route, a long by selling what it holds
           const shortClose = openTrade.side === "short";
+          const closeBook = bookOf(openTrade);
           const sell = await placeMarketOrder(live.conn, {
             symbol: openTrade.symbol,
             side: shortClose ? "buy" : "sell",
             quantity: Number(openTrade.quantity) || 0,
+            // this position's own coins: the same coin may be open in the other
+            // book, so the account's total is never what this close spends
+            owned: ownedQuantity(openTrade),
+            bookQty: bookQuantity(openTrades, { desk: "live", book: closeBook, symbol: openTrade.symbol }),
+            book: closeBook,
             // a BTC-quoted position lives on its own market: the close must
             // sell the pair it was bought on, never the dollar one
             ...(openTrade.quote_asset === "BTC" ? { quote: "BTC" } : {}),
@@ -268,7 +280,8 @@ export default async function (req) {
         }
         await base44.entities.Trade.update(openTrade.id, closed.update);
         if ((openTrade.mode || "paper") === "paper") {
-          if (openTrade.quote_asset === "BTC") btcCashDelta += closed.size + closed.pnl;
+          // the money goes back to the book that funded the trade
+          if (bookOf(openTrade) === "BTC") btcCashDelta += closed.size + closed.pnl;
           else cashDelta += closed.size + closed.pnl;
         }
         pnlTotal += closed.pnl;
@@ -434,6 +447,8 @@ export default async function (req) {
                     price: entry,
                     quantity: round(sizeQuote / entry, 8),
                     clientId,
+                    // which book is buying: the Bitcoin book funds from bitcoin
+                    book: isBtcQuote ? "BTC" : "USD",
                     ...(isBtcQuote ? { quote: "BTC" } : {}),
                   }),
               )
@@ -460,6 +475,9 @@ export default async function (req) {
       await base44.entities.Trade.update(tradeId, {
         status: "open",
         rules_snapshot: rulesSnapshot({ desk: "live", book: snapshotBook, view: snapshotView }),
+        // the book that funds this position, recorded on it: its close returns
+        // the money there and may only sell the coins this book bought
+        funded_from: snapshotBook,
         // the risk the position is opened with, measured from the fill to the
         // stop it carries: fixed here so its R divides by what it risked
         risk_pct: round(
@@ -511,6 +529,21 @@ export default async function (req) {
       // for that. The position's own symbol and the rate are read from the live
       // feed as well, and the close only fails when neither source prices it.
       const isBtcQuote = trade.quote_asset === "BTC";
+      // whose coins this close may take: this position's own quantity, out of its
+      // own book's claim on the coin. The same coin can be open in the other book
+      // at the same time, and those coins are not this close's to sell.
+      const closeBook = bookOf(trade);
+      const closeDesk = (trade.mode || "paper") === "real" ? "live" : "paper";
+      const closeMates = asArray(
+        await base44.entities.Trade.filter(
+          { created_by_id: user.id, status: "open", symbol: trade.symbol },
+          { limit: 100 },
+        ),
+      );
+      const closeBookQty = bookQuantity(
+        closeMates.some((m) => m.id === trade.id) ? closeMates : [...closeMates, trade],
+        { desk: closeDesk, book: closeBook, symbol: trade.symbol },
+      );
       const freshPx = await fetchLivePrices([String(trade.symbol || "").toUpperCase(), "BTC"]).catch(
         () => new Map(),
       );
@@ -549,6 +582,10 @@ export default async function (req) {
           symbol: trade.symbol,
           side: shortClose ? "buy" : "sell",
           quantity: Number(trade.quantity) || 0,
+          // only the quantity this position bought, out of its own book's claim
+          owned: ownedQuantity(trade),
+          bookQty: closeBookQty,
+          book: closeBook,
           // a BTC-quoted position lives on its own market: the close must
           // sell the pair it was bought on, never the dollar one
           ...(isBtcQuote ? { quote: "BTC" } : {}),
@@ -573,10 +610,12 @@ export default async function (req) {
         closed.alert.severity = "warning";
       }
       await base44.entities.Trade.update(tradeId, closed.update);
-      if (isPaper && config && isBtcQuote) {
+      // the money goes back to the book that funded the trade, not the one its
+      // prices happen to be quoted in
+      if (isPaper && config && closeBook === "BTC") {
         await base44.entities.BotConfig.update(config.id, { btc_cash_balance: round((Number(config.btc_cash_balance) || 0) + closed.size + closed.pnl) });
       }
-      if (isPaper && config && !isBtcQuote) {
+      if (isPaper && config && closeBook !== "BTC") {
         await base44.entities.BotConfig.update(config.id, {
           cash_balance: round(cash + closed.size + closed.pnl),
         });

@@ -200,6 +200,14 @@
       "default": "USD",
       "description": "The currency this trade's prices are recorded in. USD trades price in dollars; a BTC-quoted trade prices on its Bitcoin market, e.g. SOL/XBT, and carries the rate that was used so its dollar figures can be read back"
     },
+    "funded_from": {
+      "type": "string",
+      "enum": [
+        "USD",
+        "BTC"
+      ],
+      "description": "The book whose cash paid for this trade: the dollar book's dollars, or the Bitcoin book's bitcoin. Its close returns the money there, and it may only sell the quantity this trade bought — the same coin can be open in the other book at the same time, and those coins are not this trade's to sell. Rows written before this was recorded read their book from quote_asset"
+    },
     "fx_usd": {
       "type": "number",
       "description": "The USD value of one unit of quote_asset when the trade opened — 1 for USD trades, BTC's dollar price for BTC-quoted ones"

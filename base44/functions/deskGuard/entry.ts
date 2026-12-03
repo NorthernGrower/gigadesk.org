@@ -7,6 +7,9 @@ import { btcBookView } from '../../shared/bookRules.ts';
 import { toUsd } from '../../shared/quotes.ts';
 import { singleExit, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from '../../shared/risk.ts';
 import { sendWithIntent } from '../../shared/intents.ts';
+// whose coins a close may sell: each trade sells only what it bought, and a book
+// never reaches into the other book's holding of the same coin
+import { ownedQuantity, bookQuantity } from '../../shared/holdings.ts';
 import { excursionOf, outcomeFields, recordLesson } from '../../shared/learn.ts';
 
 // The desk's safety net, on a schedule. Until now a live position's stop was
@@ -225,7 +228,13 @@ export default async function (req) {
             placeMarketOrder(live.conn, {
               symbol: t.symbol,
               side: side === "short" ? "buy" : "sell",
-              quantity: Number(t.quantity) || 0,
+              quantity: ownedQuantity(t),
+              // only the quantity this position bought, out of its own book's
+              // claim: the same coin may be open in the other book, and these
+              // coins are not this close's to sell
+              owned: ownedQuantity(t),
+              bookQty: bookQuantity(open, { desk: "live", book: quote, symbol: t.symbol }),
+              book: quote,
               clientId,
               ...(quote === "BTC" ? { quote: "BTC" } : {}),
               ...(side === "short" ? { margin: true, leverage } : {}),

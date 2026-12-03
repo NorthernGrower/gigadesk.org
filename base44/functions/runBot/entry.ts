@@ -22,6 +22,9 @@ import { sendWithIntent } from "../../shared/intents.ts";
 import { correlationCap } from "../../shared/correlation.ts";
 import { pickTopPicks } from "../../shared/topPicks.ts";
 import { mergeCandidates, openSymbolsFor, isDollarBtcTrade } from "../../shared/sources.ts";
+// whose coins a close may sell: each trade sells only what it bought, and a book
+// never reaches into the other book's holding of the same coin
+import { bookOf, ownedQuantity, bookQuantity } from "../../shared/holdings.ts";
 import { toUsd, toQuote } from "../../shared/quotes.ts";
 import { btcBookView, seedBookRules, btcSpendLimit } from "../../shared/bookRules.ts";
 
@@ -437,6 +440,9 @@ export default async function (req) {
      * and remembers the lesson. Returns false when the exchange refused.
      */
     async function closeOut(t, side, exitPrice, reason, extraUpdates = {}, alertFor) {
+      // the book that funded this trade: its close returns the money there, and
+      // its sell may only take the coins that book bought
+      const posBook = bookOf(t);
       // only a real position places a sell order, but the dust note below is
       // built for every close — paper ones included. Declared out here so a
       // paper close reads null instead of throwing "sell is not defined".
@@ -504,17 +510,21 @@ export default async function (req) {
           return false;
         }
         // a margin short closes by buying the base quantity back, not selling —
-        // through the venue's margin route so the debt is repaid with it
+        // through the venue's margin route so the debt is repaid with it.
+        // Whose coins this close may sell: this trade's own quantity, and — when
+        // the wallet holds less than this book claims — only its share of it.
+        // The same coin can be open in the other book at the same time, so the
+        // account's total is never what a close spends.
         sell = await sendWithIntent(
           base44,
           {
             desk: "live",
-            book: t.quote_asset === "BTC" ? "BTC" : "USD",
+            book: posBook,
             symbol: t.symbol,
             side: side === "short" ? "buy" : "sell",
             purpose: "close",
             identity: `close:${t.id}`,
-            amount: Number(t.quantity) || 0,
+            amount: ownedQuantity(t),
             trade_id: t.id,
             exchange: managed.conn.exchange,
             created_by_id: t.created_by_id,
@@ -523,7 +533,11 @@ export default async function (req) {
             placeMarketOrder(managed.conn, {
               symbol: t.symbol,
               side: side === "short" ? "buy" : "sell",
-              quantity: Number(t.quantity) || 0,
+              quantity: ownedQuantity(t),
+              // only what this trade bought, out of this book's own claim
+              owned: ownedQuantity(t),
+              bookQty: bookQuantity(openTrades, { desk: "live", book: posBook, symbol: t.symbol }),
+              book: posBook,
               clientId,
               // a BTC-quoted position lives on its own market: the close must sell
               // the pair it was bought on, never the dollar one of the same coin
@@ -601,8 +615,11 @@ export default async function (req) {
         exit_reason: reason,
       });
       if ((t.mode || "paper") === "paper") {
-        // a Bitcoin paper close books into the Bitcoin book's cash, never the dollar cash
-        if (closedQuote === "BTC")
+        // the money goes back to the book that paid for it — the Bitcoin book's
+        // cash for a bitcoin-funded trade, the dollar cash for a dollar one. The
+        // funding recorded on the row decides, so a trade can never be repaid out
+        // of the other book's balance
+        if (posBook === "BTC")
           btcCash += (paperBtcView.profit_mode || "compound") === "stack" ? Math.min(pnl, 0) : size + pnl;
         else cash += (config.profit_mode || "compound") === "stack" ? Math.min(pnl, 0) : size + pnl;
       }
@@ -645,6 +662,9 @@ export default async function (req) {
       const qty = Number(t.quantity) || 0;
       const size = Number(t.size_usd) || 0;
       const halfQty = qty / 2;
+      // the book that funded the position: the booked leg belongs to it, and
+      // half of what it bought is all this sale may take
+      const legBook = bookOf(t);
       if (!(entry > 0) || !(halfQty > 0)) return false;
       if (t.mode === "real") {
         if (!managed.conn || isBackedOff(connRow)) return false;
@@ -660,6 +680,10 @@ export default async function (req) {
           symbol: t.symbol,
           side: side === "short" ? "buy" : "sell",
           quantity: halfQty,
+          // half of what this trade bought, out of this book's own claim only
+          owned: round(halfQty, 8),
+          bookQty: bookQuantity(openTrades, { desk: "live", book: legBook, symbol: t.symbol }),
+          book: legBook,
           // a BTC-quoted position books out on its own market
           ...(t.quote_asset === "BTC" ? { quote: "BTC" } : {}),
           ...(side === "short" ? { margin: true, leverage: liveEngine.leverage } : {}),
@@ -697,6 +721,11 @@ export default async function (req) {
         score: t.score,
         pattern: t.pattern,
         exchange: t.exchange,
+        // the booked leg belongs to the same book as the position it halves,
+        // and is priced in the same quote: without them it read as a dollar
+        // trade of whichever desk happened to list it
+        quote_asset: legQuote,
+        funded_from: legBook,
         pnl_usd: round(pnl),
         pnl_pct: round(pnlPct),
         ...outcomeFields({ ...t, risk_pct: legRisk }, pnlPct),
@@ -707,7 +736,7 @@ export default async function (req) {
         rationale: "Scale-out: half booked at +3R, the runner's stop sits at break-even",
       });
       if ((t.mode || "paper") === "paper") {
-        if (legQuote === "BTC")
+        if (legBook === "BTC")
           btcCash += (paperBtcView.profit_mode || "compound") === "stack" ? Math.min(pnl, 0) : legSize + pnl;
         else cash += (config.profit_mode || "compound") === "stack" ? Math.min(pnl, 0) : legSize + pnl;
       }
@@ -2469,6 +2498,9 @@ export default async function (req) {
             // the live desk's rules as they stood at the entry, copied onto
             // the trade: a closed row is then read against what opened it
             rules_snapshot: rulesSnapshot({ desk: "live", book: "USD", view: liveView, btcAbove200d }),
+            // the dollars that paid for it: this trade's close returns there, and
+            // its sell may only take the coins this book bought
+            funded_from: "USD",
             // what the scan saw on this setup, copied with it
             entry_context: entryContext({
               row: r,
@@ -2548,6 +2580,7 @@ export default async function (req) {
           entry_source: r.v3 ? "v3" : r.harmonic ? "harmonic" : r.top_pick ? "top_pick" : "gated",
           // the paper desk's rules as they stood at the entry
           rules_snapshot: rulesSnapshot({ desk: "paper", book: "USD", view: paperView, btcAbove200d }),
+          funded_from: "USD",
           entry_context: entryContext({
             row: r,
             btcChange24h: btcChange,
@@ -2695,6 +2728,8 @@ export default async function (req) {
             entry_source: btcRow.v3 ? "v3" : btcRow.harmonic ? "harmonic" : btcRow.top_pick ? "top_pick" : "gated",
             // the paper Bitcoin book's own rules, never the dollar desk's
             rules_snapshot: rulesSnapshot({ desk: "paper", book: "BTC", view: paperBtcView, btcAbove200d }),
+            // the bitcoin that paid for it: the Bitcoin book's own cash
+            funded_from: "BTC",
             entry_context: entryContext({
               row: btcRow,
               btcChange24h: btcChange,
@@ -2940,6 +2975,8 @@ export default async function (req) {
                 entry_source: btcLiveRow.v3 ? "v3" : btcLiveRow.harmonic ? "harmonic" : btcLiveRow.top_pick ? "top_pick" : "gated",
                 // the live Bitcoin book's own rules, copied at the proposal
                 rules_snapshot: rulesSnapshot({ desk: "live", book: "BTC", view: liveBtcView, btcAbove200d }),
+                // the account's bitcoin funds it, never the dollar quote's cash
+                funded_from: "BTC",
                 entry_context: entryContext({
                   row: btcLiveRow,
                   btcChange24h: btcChange,
@@ -3039,6 +3076,8 @@ export default async function (req) {
               entry_source: btcLiveRow.v3 ? "v3" : btcLiveRow.harmonic ? "harmonic" : btcLiveRow.top_pick ? "top_pick" : "gated",
               // the live Bitcoin book's own rules, copied at the fill
               rules_snapshot: rulesSnapshot({ desk: "live", book: "BTC", view: liveBtcView, btcAbove200d }),
+              // funded from the account's bitcoin, never the dollar quote's cash
+              funded_from: "BTC",
               entry_context: entryContext({
                 row: btcLiveRow,
                 btcChange24h: btcChange,
