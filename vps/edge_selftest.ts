@@ -161,4 +161,21 @@ assert(
 );
 assert(/52[0-6]/.test(reachEdge), "the probe reports the edge's own status");
 
+// ---- 11. the pause follows the probe: an app that cannot reach the exchange
+// at all is left alone until the route changes, not retried every cycle
+const edgeOnly =
+  "The edge refused the request before it reached Kraken (Cloudflare 526) — nothing was sent, and the desk retries on a later cycle";
+const edgeAndBlocked =
+  `${edgeOnly} — Kraken's public data is refused at the edge from this app too (526 in 4701ms) (Cloudflare ray a640fecd38b2cb73-PDX) — the request never reaches the exchange, so the key was never tried`;
+const edgeButReachable =
+  `${edgeOnly} — Kraken answers this app's public data (200 in 340ms) (Cloudflare ray 8f2a1b-KIX)`;
+assert(backoffMinutes(edgeOnly) === 1, "a refusal at the edge alone is worth a minute");
+assert(backoffMinutes(edgeButReachable) === 1, "a reachable exchange keeps the retry to a minute");
+assert(backoffMinutes(edgeAndBlocked) === 15, "an app that cannot reach the exchange pauses fifteen minutes");
+const blockedUntil = Date.parse(backoffUntil(edgeAndBlocked)) - Date.now();
+assert(
+  blockedUntil > 14 * 60 * 1000 && blockedUntil <= 16 * 60 * 1000,
+  "that pause leaves the desk alone for about fifteen minutes",
+);
+
 console.log(`edge self-test: ${passed} assertions passed`);

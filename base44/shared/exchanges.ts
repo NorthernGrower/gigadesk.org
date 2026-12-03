@@ -114,6 +114,11 @@ export const EXCHANGES = {
 export const backoffMinutes = (message) => {
   const said = String(message || "");
   if (/Temporary lockout|temporarily locked/i.test(said)) return 16;
+  // the probe proved this app cannot reach the exchange at all — its keyless
+  // public feed is refused too — so no retry can clear it, and a pause of
+  // fifteen minutes stops the desk spending five seconds of every cycle on a
+  // refusal that will not change until the route to the exchange does
+  if (/refused at the edge from this app too/i.test(said)) return 15;
   if (/error code: ?52[0-6]/i.test(said) || /Cloudflare/i.test(said)) return 1;
   return 3;
 };
@@ -666,7 +671,7 @@ async function krakenAccount(cfg) {
       transient: true,
       canTrade: null,
       message:
-        `The edge refused the request before it reached Kraken (Cloudflare ${res.status}) — nothing was sent, retrying in a minute`,
+        `The edge refused the request before it reached Kraken (Cloudflare ${res.status}) — nothing was sent, and the desk retries on a later cycle`,
       balances: [],
     };
   }

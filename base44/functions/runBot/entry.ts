@@ -3354,7 +3354,10 @@ export default async function (req) {
           // that followed a success must replace it — otherwise the page keeps
           // reporting whatever the previous failure said
           status_message: reason.slice(0, 600),
-          backoff_until: backoffUntil(acct.message),
+          // the pause follows the probe's verdict, not only the refusal: when
+          // the app cannot reach the exchange at all, retrying every cycle
+          // spends seconds on a refusal that cannot change
+          backoff_until: backoffUntil(reason),
         });
         // but the last saved balance still beats a blank figure
         if (managed.conn.balance_usd != null) {

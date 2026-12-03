@@ -112,7 +112,10 @@ export default async function(req) {
             backoff_until: null,
           }
         : {
-            backoff_until: backoffUntil(account.message),
+            // the pause follows the probe's verdict: a refusal at the edge is
+            // worth a minute, but an app that cannot reach the exchange at all
+            // is left alone until the route changes
+            backoff_until: backoffUntil(statusMessage),
           }),
     };
     await base44.entities.ExchangeConnection.update(id, patch);
