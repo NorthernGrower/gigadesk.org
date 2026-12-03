@@ -48,7 +48,13 @@ export default async function (req) {
     // a user-initiated order, so it works even while the bot's real orders
     // are paused — the pause gates the bot's own entries, never the user's hand
     const live = await resolveLiveConnection(base44, config, { manage: true });
-    if (!live.conn || !live.info || live.info.status !== "connected" || live.info.allow_trading !== true) {
+    if (
+      !live.conn || !live.info ||
+      // a refusal at the exchange's edge keeps the key verified: nothing was
+      // sent and nothing was tried, so the user's own hand may still order
+      (live.info.status !== "connected" && live.info.status !== "unreachable") ||
+      live.info.allow_trading !== true
+    ) {
       return Response.json(
         { error: live.reason || "No verified exchange account with trading enabled" },
         { status: 409 },

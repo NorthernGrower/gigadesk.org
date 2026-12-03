@@ -269,6 +269,16 @@ export default function LiveDesk({
           <XCircle className="h-3.5 w-3.5" /> No verified exchange — connect one in Settings
         </Link>
       );
+    // a refusal at the exchange's edge never reached the exchange: the key is
+    // not rejected and nothing is wrong with it, so the pill is amber and says
+    // what happened in plain words — the exchange card under Settings carries
+    // the same sentence in full, with no raw code to decode
+    if (connection.status === 'unreachable')
+      return (
+        <span className="flex items-center gap-1.5 text-[11px] text-amber-300">
+          <PauseCircle className="h-3.5 w-3.5" /> {connection.label}: edge unreachable — nothing sent, retrying
+        </span>
+      );
     if (connection.status !== 'connected')
       return (
         <span className="flex items-center gap-1.5 text-[11px] text-rose-300">

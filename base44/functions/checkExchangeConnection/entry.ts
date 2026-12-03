@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
-import { readAccount, accountValueUsd, backoffUntil, isBackedOff, keepBalances, krakenReachable } from '../../shared/exchanges.ts';
+import { readAccount, accountValueUsd, backoffUntil, isBackedOff, keepBalances, krakenReachable, pauseReason } from '../../shared/exchanges.ts';
 import { encryptSecret, decryptSecret } from '../../shared/crypto.ts';
 
 const SAFE_FIELDS = [
@@ -60,19 +60,30 @@ export default async function(req) {
     };
     const account = await readAccount(cfg);
 
-    // A failed read is ambiguous on screen: the exchange's edge refusing the
-    // request and the exchange rejecting the key read the same, and the two need
-    // opposite fixes — wait and retry, or replace the key. The public Time feed
-    // needs no key, so its answer is recorded beside the failure and the desk
-    // says which of the two it is. Diagnostic only: it never changes the result.
-    let statusMessage = account.message;
+    // A failed read is ambiguous: the exchange's edge refusing the request and
+    // the exchange rejecting the key look the same, and the two need opposite
+    // fixes — wait and retry, or replace the key. The public Time feed needs no
+    // key, so its answer is read beside the failure and decides the pause's
+    // length. Diagnostic only: it never changes what the read itself found.
+    let detail = account.message;
     if (!account.ok) {
       try {
-        statusMessage = `${account.message} — ${await krakenReachable()}`;
+        detail = `${account.message} — ${await krakenReachable()}`;
       } catch (e) {
         // a failed probe must never change what the check reports
       }
     }
+    // A refusal at the exchange's edge never reached the exchange: nothing was
+    // sent and the key was never tried, so it is neither a verified key nor a
+    // rejected one. Flipping the row to 'error' over that blip stopped every
+    // new live entry, and the edge's raw code on the desk told a user nothing
+    // but that something had gone wrong. It gets plain words instead.
+    const transient = !account.ok && account.transient === true;
+    // a refusal says nothing about a key nothing has verified yet either: it
+    // waits for a read that reaches the exchange rather than trading on a
+    // guess, while a key that was verified keeps its standing
+    const verified = conn.status === 'connected' || conn.status === 'unreachable';
+    const statusMessage = transient ? pauseReason(conn.label || conn.exchange, detail) : account.message;
 
     const patch = {
       // upgrade credentials stored before encryption existed (legacy rows)
@@ -86,12 +97,12 @@ export default async function(req) {
               : {}),
           }),
       // an edge refusal (Cloudflare) never reached the exchange, so it says
-      // nothing about the key: a connection that was verified keeps its status
-      // and only the message records the blip. Flipping it to 'error' stopped
-      // every new live entry over a hiccup the exchange never even saw.
-      status: account.ok || (account.transient && conn.status === 'connected') ? 'connected' : 'error',
-      // room for the failure plus the probe's verdict: the code alone named
-      // nothing, and the two possible causes need opposite responses
+      // nothing about the key: a verified key is recorded as its own state
+      // and keeps trading instead of flipping to 'error' — which stopped
+      // every new live entry over a hiccup the exchange never even saw
+      status: account.ok ? 'connected' : transient && verified ? 'unreachable' : 'error',
+      // the plain words the desk shows: the diagnostic (the edge's code and the
+      // probe's verdict) is folded into the pause below, never shown to a user
       status_message: statusMessage.slice(0, 600),
       can_trade: account.canTrade,
       last_checked_at: new Date().toISOString(),
@@ -115,7 +126,7 @@ export default async function(req) {
             // the pause follows the probe's verdict: a refusal at the edge is
             // worth a minute, but an app that cannot reach the exchange at all
             // is left alone until the route changes
-            backoff_until: backoffUntil(statusMessage),
+            backoff_until: backoffUntil(detail),
           }),
     };
     await base44.entities.ExchangeConnection.update(id, patch);

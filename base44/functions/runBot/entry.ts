@@ -3,7 +3,7 @@ import { fetchMarkets, fetchBtcMarkets, fetchCandles, fetchLivePrices, chunk, as
 import { analyzeCoin } from "../../shared/strategy.ts";
 import { scanBoard, resolveDeskVenue, resolveBtcVenue, resolveBtcSymbols } from "../../shared/scan.ts";
 import { QUOTE_ASSET, placeMarketOrder, resolveLiveConnection } from "../../shared/orders.ts";
-import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, btcUsdRate, keepBalances, isBackedOff, backoffUntil, balanceJustRead, krakenReachable, SHORT_VENUES } from "../../shared/exchanges.ts";
+import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, btcUsdRate, keepBalances, isBackedOff, backoffUntil, balanceJustRead, krakenReachable, pauseReason, SHORT_VENUES } from "../../shared/exchanges.ts";
 import { entryContext, excursionOf, loadLessons, outcomeFields, recordLesson, riskPctAt, rulesSnapshot } from "../../shared/learn.ts";
 import { entryMinimum, liveEntrySize } from "../../shared/entryRules.ts";
 import { loadSmartBias } from "../../shared/smartmoney.ts";
@@ -282,9 +282,13 @@ export default async function (req) {
     // a check can flag a key (temporary lockout, a revoked permission) without
     // the key being unusable — management still attempts real orders through
     // it, but new live entries keep requiring a verified, trading-enabled
-    // connection, so flagged keys never fire fresh buys
+    // connection, so flagged keys never fire fresh buys. A key the exchange's
+    // edge refused the last read with is still verified: nothing was sent and
+    // the key was never tried, so its 'unreachable' state keeps entries going
     const liveVerified =
-      !!managed.info && managed.info.status === "connected" && managed.info.allow_trading === true;
+      !!managed.info &&
+      (managed.info.status === "connected" || managed.info.status === "unreachable") &&
+      managed.info.allow_trading === true;
     // the connection row is read even while new live entries are paused: the
     // desk still shows the account's own Bitcoin, and a paused desk must never
     // read as an account that holds none
@@ -3340,24 +3344,34 @@ export default async function (req) {
       } else {
         // never treat a failed read as current: the desk shows the failure
         balanceStale = true;
-        // a failed read is ambiguous on screen — the exchange's edge refusing
-        // the request and the exchange rejecting the key look the same. The
-        // public Time feed needs no key, so its answer is recorded beside it
-        // and the desk says which of the two it is. Diagnostic only.
+        // a failed read is ambiguous — the exchange's edge refusing the
+        // request and the exchange rejecting the key look the same. The public
+        // Time feed needs no key, so its answer is read beside the failure and
+        // decides the pause's length. Diagnostic only.
         const probe = await krakenReachable().catch(() => "");
-        const reason = probe ? `${acct.message} — ${probe}` : acct.message;
-        balanceError = reason;
+        const detail = probe ? `${acct.message} — ${probe}` : acct.message;
+        // a refusal at the edge never reached the exchange: nothing was sent
+        // and the key was never tried, so the desk hears that in plain words
+        // and the key keeps its standing rather than reading as rejected
+        balanceError = acct.transient ? pauseReason(managed.conn.label, detail) : acct.message;
         // and every background reader backs the key off, so a failed read is
         // never retried straight into an exchange-side lockout
         await base44.asServiceRole.entities.ExchangeConnection.update(managed.conn.id, {
+          // a transient refusal says nothing about the key: one whose read was
+          // already verified keeps trading on its own state, while a key
+          // nothing has verified yet is never lifted by a refusal either way
+          ...(acct.transient &&
+          (managed.info.status === "connected" || managed.info.status === "unreachable")
+            ? { status: "unreachable" }
+            : {}),
           // the desk shows this connection's own last message, so a failure
           // that followed a success must replace it — otherwise the page keeps
           // reporting whatever the previous failure said
-          status_message: reason.slice(0, 600),
+          status_message: balanceError.slice(0, 600),
           // the pause follows the probe's verdict, not only the refusal: when
           // the app cannot reach the exchange at all, retrying every cycle
           // spends seconds on a refusal that cannot change
-          backoff_until: backoffUntil(reason),
+          backoff_until: backoffUntil(detail),
         });
         // but the last saved balance still beats a blank figure
         if (managed.conn.balance_usd != null) {

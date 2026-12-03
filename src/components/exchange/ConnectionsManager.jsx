@@ -42,9 +42,15 @@ export default function ConnectionsManager({ showSafety = false }) {
       const res = await base44.functions.invoke('checkExchangeConnection', { id: conn.id, force: true });
       const data = res && res.data ? res.data : res;
       upsert(data.connection);
+      // a refusal at the exchange's edge is not a failed check: the request
+      // never reached the exchange and the key was never tried, so it reads as
+      // a pause with plain words rather than a red failure
+      const okNow = Boolean(data.account && data.account.ok);
+      const refused = Boolean(data.connection && data.connection.status === 'unreachable');
       toast({
-        title: data.account && data.account.ok ? 'Connection verified' : 'Check failed',
+        title: okNow ? 'Connection verified' : refused ? 'The exchange\u2019s edge is unreachable' : 'Check failed',
         description: (data.account && data.account.message) || '',
+        variant: okNow || refused ? undefined : 'destructive',
       });
     } catch (e) {
       toast({ title: 'Check failed', description: (e && e.message) || '', variant: 'destructive' });

@@ -25,7 +25,12 @@ export async function resolveDeskVenue(base44, config) {
     let conn = id
       ? await base44.asServiceRole.entities.ExchangeConnection.get(id).catch(() => null)
       : null;
-    if (!conn || conn.status !== "connected" || conn.allow_trading !== true) {
+    // a key the exchange's edge refused the last read with is not a rejected
+    // one: nothing was sent and the key was never tried, so the account the
+    // desk chose still serves the scan while its next read decides everything
+    const usable = (c) =>
+      Boolean(c) && (c.status === "connected" || c.status === "unreachable") && c.allow_trading === true;
+    if (!usable(conn)) {
       const rows = asArray(
         await base44.asServiceRole.entities.ExchangeConnection.filter(
           { created_by_id: owner, status: "connected", allow_trading: true },
@@ -34,7 +39,7 @@ export async function resolveDeskVenue(base44, config) {
       );
       conn = rows[0] || null;
     }
-    if (!conn || conn.status !== "connected") return null;
+    if (!conn || (conn.status !== "connected" && conn.status !== "unreachable")) return null;
     return {
       exchange: conn.exchange,
       testnet: Boolean(conn.testnet),

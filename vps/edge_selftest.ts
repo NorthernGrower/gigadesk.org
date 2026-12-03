@@ -17,6 +17,7 @@ import {
   edgeFailed,
   isBackedOff,
   krakenReachable,
+  pauseReason,
 } from "../base44/shared/exchanges.ts";
 
 let passed = 0;
@@ -177,5 +178,24 @@ assert(
   blockedUntil > 14 * 60 * 1000 && blockedUntil <= 16 * 60 * 1000,
   "that pause leaves the desk alone for about fifteen minutes",
 );
+
+// ---- 12. the desk's words for an edge refusal: plain, with no raw code and
+// the wait the probe's verdict gives it — the desk used to show "(526 in 12ms)
+// (Cloudflare ray …)", which a user read as a key that had failed
+const refusalWords = pauseReason("Kraken", edgeOnly);
+assert(
+  !/\(52[0-6]/.test(refusalWords) && !/Cloudflare \d/.test(refusalWords) && !/in \d+m?s\)/.test(refusalWords),
+  "the desk shows no raw edge code and no edge timing",
+);
+assert(/nothing was sent and your key was not tried/.test(refusalWords), "it says the key was never tried");
+assert(/The edge in front of Kraken/.test(refusalWords), "it names the exchange the account is on");
+assert(/in about a minute/.test(refusalWords), "a refusal at the edge alone is retried in about a minute");
+const blockedWords = pauseReason("Kraken", edgeAndBlocked);
+assert(
+  /not retrying until this app can reach the exchange again/.test(blockedWords),
+  "an app that cannot reach the exchange says the retry waits for the route",
+);
+assert(!/\(52[0-6]/.test(blockedWords) && !/Cloudflare \d/.test(blockedWords), "and still shows no raw code");
+assert(/The edge in front of the exchange/.test(pauseReason("", edgeOnly)), "a connection with no label names the exchange instead");
 
 console.log(`edge self-test: ${passed} assertions passed`);

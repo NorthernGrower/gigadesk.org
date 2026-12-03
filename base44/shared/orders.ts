@@ -328,7 +328,10 @@ export async function resolveLiveConnection(base44, config, opts = {}) {
   // check failed: the flag is only a stale snapshot, and a close must be able
   // to attempt the real order — the exchange itself is the final gate. New
   // entries are gated separately and still require a verified connection.
-  if (stored.status !== "connected" && !manage) {
+  // An edge refusal ('unreachable') is not a failed key either: the request
+  // never reached the exchange, nothing was sent and the key was never tried,
+  // so the desk keeps trading on it and the exchange answers the order.
+  if (stored.status !== "connected" && stored.status !== "unreachable" && !manage) {
     return { conn: null, reason: `${info.label} is not verified and enabled for trading`, info };
   }
   return {

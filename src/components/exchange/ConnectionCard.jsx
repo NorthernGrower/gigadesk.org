@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, KeyRound, RefreshCw, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, KeyRound, PauseCircle, RefreshCw, Trash2, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EXCHANGE_META } from './meta';
 
@@ -13,6 +13,9 @@ export default function ConnectionCard({ conn, busy, onCheck, onRemove, onConver
   const [confirmConvert, setConfirmConvert] = useState(false);
   const meta = EXCHANGE_META[conn.exchange] || { name: conn.exchange };
   const ok = conn.status === 'connected';
+  // a refusal at the exchange's edge never reached the exchange: the key is not
+  // rejected, so it gets its own amber state rather than an error
+  const paused = conn.status === 'unreachable';
   const balances = Array.isArray(conn.balances) ? conn.balances.slice(0, 5) : [];
   // cash held in a currency the bot cannot trade with — Kraken has no
   // fiat-to-fiat route, so it buys USD on the USD/fiat market
@@ -41,16 +44,16 @@ export default function ConnectionCard({ conn, busy, onCheck, onRemove, onConver
         </div>
         <span
           className={`flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium ${
-            ok ? 'bg-primary/10 text-primary' : 'bg-destructive/10 text-destructive'
+            ok ? 'bg-primary/10 text-primary' : paused ? 'bg-amber-400/10 text-amber-300' : 'bg-destructive/10 text-destructive'
           }`}
         >
-          {ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
-          {ok ? 'Connected' : 'Error'}
+          {ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : paused ? <PauseCircle className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
+          {ok ? 'Connected' : paused ? 'Edge unreachable' : 'Error'}
         </span>
       </div>
 
       {conn.status_message && (
-        <p className={`mt-3 text-xs leading-relaxed ${ok ? 'text-muted-foreground' : 'text-destructive/90'}`}>{conn.status_message}</p>
+        <p className={`mt-3 text-xs leading-relaxed ${ok ? 'text-muted-foreground' : paused ? 'text-amber-300/90' : 'text-destructive/90'}`}>{conn.status_message}</p>
       )}
 
       <div className="mt-3 flex flex-wrap gap-2 text-[11px]">

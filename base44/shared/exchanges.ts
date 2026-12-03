@@ -126,6 +126,26 @@ export const isBackedOff = (conn) =>
   Boolean(conn && conn.backoff_until && Date.parse(conn.backoff_until) > Date.now());
 export const backoffUntil = (message) =>
   new Date(Date.now() + backoffMinutes(message) * 60000).toISOString();
+
+/**
+ * What the desk says about a read the exchange's edge refused (Cloudflare's 526
+ * and its neighbours), in plain words: nothing was sent, the key was never
+ * tried, and the wait the probe's verdict gives it. The refusal says nothing
+ * about the key, so the desk must never read it as a rejected one — and the
+ * edge's own code and timing are diagnostics, never the words a user has to
+ * decode ("(526 in 12ms) (Cloudflare ray …)" told them only that something
+ * had gone wrong). Callers pass the diagnostic message, which decides the wait.
+ */
+export const pauseReason = (label, message) => {
+  const minutes = backoffMinutes(message);
+  const wait =
+    minutes <= 1
+      ? "retrying in about a minute"
+      : minutes >= 15
+        ? "not retrying until this app can reach the exchange again"
+        : `retrying in about ${minutes} minutes`;
+  return `The edge in front of ${label || "the exchange"} could not be reached from this app — nothing was sent and your key was not tried. The desk is ${wait}.`;
+};
 // Two readers hitting the same key within seconds can trip the exchange's
 // rate limiter, so a balance read that just happened is good enough
 export const balanceJustRead = (conn) =>

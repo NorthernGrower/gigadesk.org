@@ -16,7 +16,11 @@ export default function useSavedBalance(connectionId, status) {
     if (!connectionId) return undefined;
     let alive = true;
     const check = async () => {
-      if (statusRef.current && statusRef.current !== 'connected') return;
+      // an edge refusal ('unreachable') is re-checked on the minute: Cloudflare
+      // refuses for a minute at a time, so the next read usually lands on
+      // another edge node and heals the status. A rejected key is never
+      // re-polled — Kraken counts failed signed reads toward its lockout.
+      if (statusRef.current && statusRef.current !== 'connected' && statusRef.current !== 'unreachable') return;
       // a failed read backs the key off exchange-side; retrying during the
       // backoff keeps the lockout alive, so the desk waits it out
       if (backoffRef.current && Date.now() < backoffRef.current) return;

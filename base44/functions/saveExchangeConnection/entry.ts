@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
-import { EXCHANGES, readAccount, keepBalances, krakenReachable } from '../../shared/exchanges.ts';
+import { EXCHANGES, readAccount, keepBalances, krakenReachable, pauseReason } from '../../shared/exchanges.ts';
 import { encryptSecret } from '../../shared/crypto.ts';
 
 const SAFE_FIELDS = [
@@ -41,14 +41,15 @@ export default async function(req) {
 
     const account = await readAccount({ exchange, testnet, api_key: apiKey, api_secret: apiSecret, passphrase });
 
-    // A failed read is ambiguous on screen: the exchange's edge refusing the
-    // request and the exchange rejecting the key read the same, and the two need
-    // opposite fixes — wait and retry, or paste a different key. The public Time
-    // feed needs no key, so its answer is recorded beside the failure.
-    let statusMessage = account.message;
+    // A failed read is ambiguous: the exchange's edge refusing the request and
+    // the exchange rejecting the key read the same, and the two need opposite
+    // fixes — wait and retry, or paste a different key. The public Time feed
+    // needs no key, so its answer is read beside the failure and decides the
+    // pause's length. Diagnostic only: it never changes what the read found.
+    let detail = account.message;
     if (!account.ok) {
       try {
-        statusMessage = `${account.message} — ${await krakenReachable()}`;
+        detail = `${account.message} — ${await krakenReachable()}`;
       } catch (e) {
         // a failed probe must never change what the save reports
       }
@@ -59,21 +60,26 @@ export default async function(req) {
     const existing = await base44.entities.ExchangeConnection.filter({ exchange }, { limit: 10 });
     const mine = (existing.items || []).find((c) => c.created_by_id === user.id) || null;
 
+    const label = (String(body.label || '').trim() || meta.name).slice(0, 60);
+    // a refusal at the exchange's edge never reached the exchange: nothing was
+    // sent and the key was never tried, so it is saved with plain words — one
+    // Cloudflare blip during a re-save must not read as a rejected key, and
+    // its raw code is no explanation a user can use. A key that was verified
+    // keeps its standing; a key nothing has verified yet stays unverified,
+    // because the refusal says nothing about it either way.
+    const transient = !account.ok && account.transient === true;
+    const verified = Boolean(mine && (mine.status === 'connected' || mine.status === 'unreachable'));
+
     const patch = {
       exchange,
       api_key: await encryptSecret(apiKey),
       api_secret: await encryptSecret(apiSecret),
       passphrase: await encryptSecret(passphrase),
-      label: (String(body.label || '').trim() || meta.name).slice(0, 60),
+      label,
       testnet,
       allow_trading: allowTrading,
-      // a refused request at the exchange's edge never reached the exchange, so
-      // a key that was already verified stays verified — one Cloudflare blip
-      // during a re-save must not stop the desk from trading
-      status: account.ok || (account.transient && mine && mine.status === 'connected') ? 'connected' : 'error',
-      // room for the failure plus the probe's verdict: the code alone named
-      // nothing, and the two possible causes need opposite responses
-      status_message: statusMessage.slice(0, 600),
+      status: account.ok ? 'connected' : transient && verified ? 'unreachable' : 'error',
+      status_message: (transient ? pauseReason(label, detail) : account.message).slice(0, 600),
       can_trade: account.canTrade,
       key_hint: apiKey.length > 6 ? `••••${apiKey.slice(-4)}` : '••••',
       last_checked_at: new Date().toISOString(),

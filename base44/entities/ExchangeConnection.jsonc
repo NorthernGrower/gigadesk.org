@@ -51,9 +51,11 @@
       "type": "string",
       "enum": [
         "connected",
+        "unreachable",
         "error"
       ],
-      "default": "error"
+      "default": "error",
+      "description": "connected: a live read just verified the key. unreachable: the exchange's own edge (Cloudflare, 526 and its neighbours) refused the request, so nothing was sent and the key was never tried \u2014 the desk keeps trading on it and retries on its own. error: the exchange or the key refused the read, so new live entries wait for a manual check."
     },
     "status_message": {
       "type": "string"

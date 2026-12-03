@@ -31,10 +31,14 @@ export default function ConnectionForm({ onSaved }) {
       if (data.account && data.account.ok) {
         toast({ title: `${conn.label} connected`, description: 'The key was verified against a live account read.' });
       } else {
+        // a refusal at the exchange's edge never reached the exchange: the key
+        // was never tried, so it is saved with a plain note instead of a
+        // rejection it is not
+        const refused = Boolean(conn && conn.status === 'unreachable');
         toast({
-          title: 'Saved, but the exchange rejected this key',
+          title: refused ? 'Saved \u2014 the exchange\u2019s edge is unreachable' : 'Saved, but the exchange rejected this key',
           description: (data.account && data.account.message) || 'Check the connection card for details.',
-          variant: 'destructive',
+          variant: refused ? undefined : 'destructive',
         });
       }
       setForm({ ...EMPTY, exchange: form.exchange });
