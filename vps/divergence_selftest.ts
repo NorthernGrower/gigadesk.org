@@ -45,7 +45,7 @@ const firstBear = bears[0];
 assert(firstBear.idx === firstBear.pivot + SCORED_DIVERGENCE.look, "a pivot is confirmed only after the right lookback");
 assert(firstBear.score === SCORED_DIVERGENCE.neutral && firstBear.thin, "the first one has nothing to rank against and reads neutral");
 assert(!firstBear.strong, "and a neutral score is not strong");
-assert(firstBear.priceDiffAtr > 0 && firstBear.rsiDiff < 0, "the price pushed higher while the RSI fell");
+assert(firstBear.priceDiffAtr > 0 && firstBear.rsiDiff > 0, "the price pushed higher while the RSI fell, both measured as sizes");
 // the first of every kind is thin: the flag is what the desk shows as unreliable
 assert(found.filter((d) => d.thin).length >= 1, "a thin score is marked, not hidden");
 

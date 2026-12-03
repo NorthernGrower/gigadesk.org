@@ -113,9 +113,12 @@ export function scoredDivergences(bars: any[], opts: Partial<typeof SCORED_DIVER
     const gap = b - a;
     if (gap < cfg.min_range || gap > cfg.max_range) return;
     // the price distance is divided by ATR so it is comparable across symbols
-    // and timeframes, then multiplied by the RSI points
-    const priceDiffAtr = (priceB - priceA) / aAtr;
-    const rsiDiff = rsiB - rsiA;
+    // and timeframes, then multiplied by the RSI points. Both are taken as sizes:
+    // the pair's type already says which way each one moved — a regular bearish
+    // pair is price higher and RSI lower, so a signed distance would multiply
+    // two opposite signs and lose every bearish divergence.
+    const priceDiffAtr = Math.abs(priceB - priceA) / aAtr;
+    const rsiDiff = Math.abs(rsiB - rsiA);
     const raw = divergenceRaw({ priceDiffAtr, rsiDiff });
     if (raw == null) return;
     // a pivot is confirmed only once the right lookback has passed
