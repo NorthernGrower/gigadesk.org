@@ -99,4 +99,44 @@ assert(/<SourceBadge trade=\{trade\} \/>/.test(journal), "every journal row show
 const closes = Deno.readTextFileSync(new URL("../src/components/desk/RecentCloses.jsx", import.meta.url));
 assert(/sourceLabel\(t\)/.test(closes), "the recent closes name the rule too");
 
+// ---- NEVER: the dollar desk can never sell bitcoin. Every path that could is
+// guarded, and this test reads each one from the source, so dropping a guard
+// breaks the suite instead of the account. A dollar BTC holding is left open by
+// the cycle, the scheduled guard, the close button, close-everything and the
+// order path alike — and the desk never opens one in the first place.
+const tradeActionSrc = Deno.readTextFileSync(new URL("../base44/functions/tradeAction/entry.ts", import.meta.url));
+assert(
+  /action === "approve" && isDollarBtcTrade\(trade\)/.test(tradeActionSrc),
+  "an approval cannot buy bitcoin for the dollar desk",
+);
+assert(
+  /action === "close"[\s\S]{0,400}?isDollarBtcTrade\(trade\)/.test(tradeActionSrc),
+  "the single close refuses a dollar BTC sell before it prices it",
+);
+assert(
+  /const closeable = openTrades\.filter\([\s\S]{0,120}?!isDollarBtcTrade\(t\)/.test(tradeActionSrc),
+  "close-everything skips the BTC holding and closes the rest",
+);
+assert(
+  /quote === "USD" && String\(t\.symbol \|\| ""\)\.toUpperCase\(\) === "BTC"\) continue/.test(cycleSrc),
+  "the cycle leaves a dollar BTC position alone",
+);
+const guardSrc = Deno.readTextFileSync(new URL("../base44/functions/deskGuard/entry.ts", import.meta.url));
+assert(
+  /quote === "USD" && String\(t\.symbol \|\| ""\)\.toUpperCase\(\) === "BTC"\) continue/.test(guardSrc),
+  "and so does the scheduled guard",
+);
+assert(
+  /isDollarBtcTrade\(\{ symbol: r\.symbol, quote_asset: "USD" \}\) return false/.test(cycleSrc),
+  "and the cycle never opens one",
+);
+const buySrc = Deno.readTextFileSync(new URL("../base44/functions/manualBuy/entry.ts", import.meta.url));
+assert(/isDollarBtcTrade\(\{ symbol, quote_asset: "USD" \}\)/.test(buySrc), "nor can a manual buy");
+const ordersSrc = Deno.readTextFileSync(new URL("../base44/shared/orders.ts", import.meta.url));
+assert(/if \(refusesDollarBtcSell\(paramsIn\)\)/.test(ordersSrc), "and the order path refuses it last");
+assert(
+  /The dollar desk does not sell bitcoin/.test(ordersSrc) && /The dollar desk does not sell bitcoin/.test(tradeActionSrc),
+  "the refusal says so in words on both paths",
+);
+
 console.log(`\nsources selftest passed: ${checks} checks`);

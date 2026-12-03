@@ -176,10 +176,28 @@ export default async function (req) {
         const fx = exitFxOf(t, btcUsd);
         return fx > 0 ? (Number(priceUsd) || 0) / fx : 0;
       };
+      // bitcoin itself is never sold from the dollar book: this button closes
+      // every open position, so a BTC holding is skipped and left for the
+      // Bitcoin desk — the rest of the close still runs. Nothing is sold here
+      // that the desk could not sell from its own close button.
+      const btcSkipped = openTrades.filter((t) => isDollarBtcTrade(t)).length;
       const closeable = openTrades.filter(
-        (t) => Number(priceOf(t.symbol)) > 0 && inQuote(t, priceOf(t.symbol)) > 0,
+        (t) =>
+          !isDollarBtcTrade(t) &&
+          Number(priceOf(t.symbol)) > 0 &&
+          inQuote(t, priceOf(t.symbol)) > 0,
       );
       if (!closeable.length) {
+        if (btcSkipped === openTrades.length) {
+          return Response.json({
+            ok: true,
+            closed: 0,
+            skipped: btcSkipped,
+            pnl_usd: 0,
+            cash: round(cash),
+            note: "Only bitcoin was open, and it belongs to the Bitcoin book — nothing was sold from the dollar desk.",
+          });
+        }
         const first = String(openTrades[0]?.symbol || "your position");
         return Response.json(
           { error: `No live price for ${first} right now — nothing was closed, try again in a moment` },
@@ -476,6 +494,16 @@ export default async function (req) {
     if (action === "close") {
       if (trade.status !== "open") {
         return Response.json({ error: "Only an open position can be closed" }, { status: 409 });
+      }
+      // bitcoin itself is never sold from the dollar book, and this button is one
+      // of the paths that would. It is refused here as well as at the order, so a
+      // paper close cannot book the sale the exchange would refuse, and a real
+      // one never reaches the venue. The Bitcoin desk closes its own BTC holding.
+      if (isDollarBtcTrade(trade)) {
+        return Response.json(
+          { error: "The dollar desk does not sell bitcoin — close it from the Bitcoin desk, or on the exchange itself." },
+          { status: 409 },
+        );
       }
       const { coins } = await fetchMarkets(base44.asServiceRole);
       // a desk scans its own venue's board, so a coin it trades can be one the

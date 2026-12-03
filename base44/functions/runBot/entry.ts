@@ -21,7 +21,7 @@ import { sendWithIntent } from "../../shared/intents.ts";
 // the correlation cap: eight positions that move together are one wager
 import { correlationCap } from "../../shared/correlation.ts";
 import { pickTopPicks } from "../../shared/topPicks.ts";
-import { mergeCandidates, openSymbolsFor } from "../../shared/sources.ts";
+import { mergeCandidates, openSymbolsFor, isDollarBtcTrade } from "../../shared/sources.ts";
 import { toUsd, toQuote } from "../../shared/quotes.ts";
 import { btcBookView, seedBookRules, btcSpendLimit } from "../../shared/bookRules.ts";
 
@@ -2046,6 +2046,10 @@ export default async function (req) {
         return withHarmonic(next, harmonicHits.get(row.symbol), (desk === "live" ? liveView : paperView).harmonics === true);
       };
       const qualifies = (r, desk) => {
+        // bitcoin itself is never a dollar-book trade: this desk never buys it,
+        // so it never has one to sell either. A row the board lists as BTC/USD
+        // is refused before V3, a slot, a brake or anything else touches it.
+        if (isDollarBtcTrade({ symbol: r.symbol, quote_asset: "USD" })) return false;
         const blocked = desk === "live" ? blockedLive : blockedPaper;
         if (blocked.has(r.symbol)) return false;
         // the paper desk's risk brakes come before any setup is considered
