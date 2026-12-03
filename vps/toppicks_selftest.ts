@@ -165,7 +165,6 @@ assert(topPickRoom({}) === 0, "no arguments, no picks");
 assert(topPickRoom({ count: 50, open: 0 }) === 10, "the number is still clamped to ten");
 // every desk and book asks the room from its own open top picks, so the count
 // is a total and never a per-cycle number
-const cycleSrc = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts", import.meta.url));
 assert(
   /count: topPickRoom\(\{ count, open: openTop \}\)/.test(cycleSrc),
   "every desk and book caps its picks at what it already has open",
