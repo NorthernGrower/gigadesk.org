@@ -238,8 +238,24 @@ assert(
 );
 const liveDesk = Deno.readTextFileSync(new URL("../src/components/desk/LiveDesk.jsx", import.meta.url));
 assert(
-  /const usdEquity =[\s\S]{0,200}?cashUsd/.test(liveDesk),
+  /const usdEquity =[\s\S]{0,260}?cashUsd/.test(liveDesk),
   "the live desk's equity is its own cash plus its own P&L, never the account total",
+);
+// equity shows what is deployed as well: a position's cost was spent out of this
+// book's cash and is still its money, so counting only the cash left made
+// equity drop by the size of every position the desk opened.
+assert(
+  /const usdExposure = Number\(live\.exposure\) \|\| 0/.test(liveDesk) &&
+    /const usdEquity =[\s\S]{0,260}?usdExposure/.test(liveDesk),
+  "and includes what that book has deployed, so opening a position never drops it",
+);
+assert(
+  /equity: Number\(btcBook\.equity_usd\) \|\|[\s\S]{0,120}?live_exposure/.test(liveDesk),
+  "the Bitcoin book's equity fallback counts its deployed capital too",
+);
+assert(
+  /equity_usd: round\(btcHeld \* btcUsdNow \+ liveBtcExposure \+ liveBtcUnrealized/.test(cycleSrc),
+  "and the cycle's own Bitcoin equity is its holding, its deployed capital and their P&L",
 );
 
 // ---- 9. the desk page keeps the book it is showing. Re-applying the saved

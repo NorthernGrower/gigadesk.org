@@ -3675,7 +3675,11 @@ export default async function (req) {
       // the live BTC book is only written when the account's bitcoin was read:
       // a stale holding must never become candle history
       if (btcHeld > 0) {
-        const liveBtcEquityBtc = btcHeld + liveBtcUnrealized / btcUsdNow;
+        // the account's own Bitcoin, the capital this book has deployed in its
+        // positions, and their open P&L: what the position spent is still the
+        // account's money, and leaving it out made equity fall by the size of
+        // every position opened
+        const liveBtcEquityBtc = btcHeld + (liveBtcExposure + liveBtcUnrealized) / btcUsdNow;
         const liveBtcOpen = existingLiveBtc
           ? Number(existingLiveBtc.open)
           : prevLiveBtcCandles.length
@@ -3894,7 +3898,10 @@ export default async function (req) {
           use_pct: btcUsePct,
           cap_btc: round(btcCapBtc, 8),
           usable_btc: round(btcSpendLimit(btcHeld, btcUsePct, btcCapBtc), 8),
-          equity_usd: round(btcHeld * btcUsdNow + liveBtcUnrealized, 2),
+          // the holding, the capital this book has deployed and the open P&L:
+          // a position's cost is still the account's money, so counting only
+          // the cash left made equity drop by every position opened
+          equity_usd: round(btcHeld * btcUsdNow + liveBtcExposure + liveBtcUnrealized, 2),
           day_best: btcPaperDay.length ? btcDayRow(btcPaperDay[0]) : null,
           day_worst: btcPaperDay.length > 1 ? btcDayRow(btcPaperDay[btcPaperDay.length - 1]) : null,
           live_day_best: liveBtcDay.length ? btcDayRow(liveBtcDay[0]) : null,

@@ -162,15 +162,19 @@ export default function LiveDesk({
       : savedBalance?.cashUsd != null
         ? Number(savedBalance.cashUsd)
         : null;
-  // the dollar book's own equity: its own cash plus its own open P&L. The
-  // account total leads the balance card — every holding priced — but it is not
-  // this book's equity: adding it here made the dollar desk's equity include the
-  // bitcoin the Bitcoin book holds. The Bitcoin book has its own ledger below.
+  // the dollar book's own equity: its cash, the capital it has deployed in its
+  // own positions, and their open P&L. The account total leads the balance
+  // card — every holding priced — but it is not this book's equity: adding it
+  // here made the dollar desk's equity include the bitcoin the Bitcoin book
+  // holds. The deployed capital is this book's own, though: it was spent out of
+  // this book's cash and is still its money, so leaving it out made equity
+  // fall by the size of every position the desk opened.
+  const usdExposure = Number(live.exposure) || 0;
   const usdEquity =
     cashUsd != null
-      ? (cashUsd || 0) + (Number(live.unrealized) || 0)
+      ? (cashUsd || 0) + usdExposure + (Number(live.unrealized) || 0)
       : balanceUsd != null
-        ? (balanceUsd || 0) + (Number(live.unrealized) || 0)
+        ? (balanceUsd || 0) + usdExposure + (Number(live.unrealized) || 0)
         : null;
 
   const view = btcMode
@@ -187,7 +191,12 @@ export default function LiveDesk({
               // that rather than print a confident $0.00
               ? 'dollar value unavailable — the BTC rate is missing this cycle'
               : 'no Bitcoin on the account yet',
-        equity: Number(btcBook.equity_usd) || btcBalanceUsd + (Number(btcBook.live_unrealized) || 0),
+        // the holding with what this book has deployed and their open P&L: the
+        // deployed capital is still the account's money, so counting only the
+        // cash left made equity drop by every position opened
+        equity:
+          Number(btcBook.equity_usd) ||
+          btcBalanceUsd + (Number(btcBook.live_exposure) || 0) + (Number(btcBook.live_unrealized) || 0),
         realizedToday: Number(btcBook.live_realized_today) || 0,
         openCount: Number(btcBook.open_live) || 0,
         unrealized: Number(btcBook.live_unrealized) || 0,
@@ -387,7 +396,7 @@ export default function LiveDesk({
         <StatCard
           label="Equity"
           value={view.equity == null ? '—' : fmtUsd(view.equity)}
-          sub={btcMode ? 'Bitcoin value plus unrealised' : 'exchange balance plus unrealised'}
+          sub={btcMode ? 'holding, deployed and unrealised' : 'cash, deployed and unrealised'}
           icon={Wallet}
         />
         {/* the balance the desk is trading with, and where it started: cash
@@ -552,7 +561,8 @@ export default function LiveDesk({
               startingBalance={btcBalance}
               liveEquity={
                 btcRate > 0
-                  ? btcBalance + (Number(btcBook.live_unrealized) || 0) / btcRate
+                  ? btcBalance +
+                    ((Number(btcBook.live_exposure) || 0) + (Number(btcBook.live_unrealized) || 0)) / btcRate
                   : btcBalance
               }
               dailyTargetPct={btcDayPct}
