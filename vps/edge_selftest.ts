@@ -98,7 +98,10 @@ res = await callJson("https://api.kraken.com/0/private/Balance", { method: "POST
 assert(!res.ok && res.status === 0 && calls.length === 1, "an offline read is not retried");
 stub([KRAKEN_BAD_KEY]);
 res = await callJson("https://api.kraken.com/0/private/Balance", { method: "POST" });
-assert(!res.ok && calls.length === 1, "a rejection the exchange answered is never retried");
+assert(
+  res.status === 200 && res.data.error[0] === "EAPI:Invalid key" && calls.length === 1,
+  "a rejection the exchange answered is never retried",
+);
 
 // ---- 5. the account read names an edge refusal plainly and marks it transient
 stub([EDGE_526]);
