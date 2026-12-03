@@ -88,4 +88,70 @@ assert(timed.length === 1 && timed[0].symbol === "K", "requireEntry skips the ex
 assert(pickTopPicks(extended, { blocked: new Set(), openSymbols: new Set(), count: 2 }).length === 2,
   "without requireEntry both rows are taken");
 
+// ---- the count is the count: a board full of eligible rows never returns more
+const many = Array.from({ length: 12 }, (_, i) => row(`M${i}`, 50 + i));
+for (const count of [1, 2, 3, 5, 10]) {
+  const got = pickTopPicks(many, { blocked: new Set(), openSymbols: new Set(), count });
+  assert(got.length === count, `count ${count} of twelve eligible rows returns ${count}`);
+  assert(got.every((r: any) => r.top_pick === true), `count ${count}: every row returned is a pick`);
+}
+// ... and the two-sided fill can never add one beyond it either
+const oneSided = [...many.slice(0, 6).map((r: any) => r), row("SHORT1", 49, { side: "short" })];
+for (const count of [1, 2, 3]) {
+  const got = pickTopPicks(oneSided, { blocked: new Set(), openSymbols: new Set(), count, allowShorts: true });
+  assert(got.length === count, `count ${count} with a short available still returns ${count}`);
+  // one slot has no room for both sides: the swap only happens with two or more
+  if (count > 1) assert(got.some((r: any) => r.side === "short"), `count ${count} with a short available keeps the other side`);
+}
+// a count above ten is clamped to ten, like the panel and the cycle both clamp it
+assert(pickTopPicks(many, { blocked: new Set(), openSymbols: new Set(), count: 40 }).length === 10,
+  "the count is never more than ten, however many are asked for");
+
+// ---- each of the four books reads its own count. Read from the source, so a
+// book wired to another's setting breaks the suite instead of the desk.
+const cycleSrc = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts", import.meta.url));
+assert(
+  /const topCount = \(view\) => Math\.max\(1, Math\.min\(10, Number\(view\.always_take_count\) \|\| 5\)\)/.test(cycleSrc),
+  "the cycle clamps the count it reads, one to ten",
+);
+for (const [view, where] of [
+  ["liveView", "the live dollar book"],
+  ["paperView", "the paper dollar book"],
+  ["paperBtcView", "the paper Bitcoin book"],
+  ["liveBtcView", "the live Bitcoin book"],
+] as [string, string][]) {
+  assert(new RegExp(`topCount\\(${view}\\)`).test(cycleSrc), `${where} takes its own top-picks count`);
+}
+assert(
+  /topPicksFor\(tradableLive, "live", topCount\(liveView\)\)/.test(cycleSrc),
+  "the live dollar picks are its own list, its own desk and its own count",
+);
+assert(
+  /topPicksFor\(tradable, "paper", topCount\(paperView\), liveSymbols\)/.test(cycleSrc),
+  "the paper dollar picks are its own",
+);
+assert(
+  /topPicksFor\(btcTradable, "paper", topCount\(paperBtcView\), undefined, true\)/.test(cycleSrc),
+  "the paper Bitcoin picks are its own",
+);
+assert(
+  /topPicksFor\(btcTradableLive, "live", topCount\(liveBtcView\), undefined, true\)/.test(cycleSrc),
+  "the live Bitcoin picks are its own",
+);
+// the panels save the count into the book being edited, never into the other
+const bookRulesSrc = Deno.readTextFileSync(new URL("../src/lib/bookRules.js", import.meta.url));
+assert(/always_take_count/.test(bookRulesSrc), "the count is one of a book's own saved rules");
+const paperPanel = Deno.readTextFileSync(new URL("../src/components/bot/PaperRules.jsx", import.meta.url));
+const livePanel = Deno.readTextFileSync(new URL("../src/components/bot/LiveRules.jsx", import.meta.url));
+for (const [name, src] of [["paper", paperPanel], ["live", livePanel]] as [string, string][]) {
+  assert(
+    /always_take_count: Math\.max\(1, Math\.min\(10, Math\.round\(Number\((?:paper|live)\.always_take_count\) \|\| 5\)\)\)/.test(src),
+    `the ${name} panel saves the count it shows, clamped one to ten`,
+  );
+  assert(
+    /always_take_count: (?:view|lr)\.always_take_count \?\? 5/.test(src),
+    `the ${name} panel shows this book's own count`,
+  );
+}
+
 console.log("top-picks selftest passed");

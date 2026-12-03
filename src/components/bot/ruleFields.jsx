@@ -214,12 +214,15 @@ export function entryFields(form, setNum, setV) {
       <ScoreBarField form={form} setNum={setNum} />
       <Toggle
         label="Always take the top picks"
-        hint={`Buys the ${Number(form.always_take_count) || 5} highest scoring coins each cycle even when they miss the entry gates. Stops, targets, trailing and risk sizing are unchanged — it changes what is bought, not how it is managed.`}
+        hint={`Buys this book's ${Number(form.always_take_count) || 5} highest scoring coins each cycle even when they miss the V3 gates. This is how many picks are added — V3 keeps finding its own setups beside them and the harmonic tool its own, so one cycle can open more than this number; the book's slots are the ceiling. Stops, targets, trailing and risk sizing are unchanged — it changes what is bought, not how it is managed.`}
         checked={form.always_take_top === true}
         onChange={setV('always_take_top')}
       />
       {form.always_take_top === true ? (
-        <Field label="How many top picks" hint="1 to 10. Still limited by free slots and the desk's risk brakes.">
+        <Field
+          label="How many top picks"
+          hint="1 to 10, and this book's own number — the other book and the other desk keep theirs. The picks only: V3 and the harmonic tool are counted separately, and the book's free slots and risk brakes still apply."
+        >
           <Input className="num" inputMode="numeric" value={form.always_take_count} onChange={setNum('always_take_count')} />
         </Field>
       ) : null}
