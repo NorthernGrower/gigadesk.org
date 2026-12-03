@@ -11,6 +11,7 @@ import {
   fundingBook,
   ownedQuantity,
   bookQuantity,
+  oppositeBook,
   sellAllowance,
 } from "../base44/shared/holdings.ts";
 
@@ -34,6 +35,8 @@ assert(
 );
 assert(bookOf({ funded_from: "btc" }) === "BTC", "the recorded funding is read in any case");
 assert(bookOf(null) === "USD", "no trade is no book");
+assert(oppositeBook("BTC") === "USD", "the other book to the Bitcoin book is the dollar book");
+assert(oppositeBook("USD") === "BTC", "and the other way round");
 
 // ---- the quantity a trade bought is its own ceiling
 assert(ownedQuantity({ quantity: 5 }) === 5, "a trade owns the quantity it bought");
@@ -87,22 +90,35 @@ const btcTrade = { symbol: "SOL", mode: "real", status: "open", quote_asset: "BT
 const both = [usdTrade, btcTrade];
 const usdClaim = bookQuantity(both, { desk: "live", book: "USD", symbol: "SOL" });
 const btcClaim = bookQuantity(both, { desk: "live", book: "BTC", symbol: "SOL" });
-const usdSell = sellAllowance({ own: ownedQuantity(usdTrade), bookQty: usdClaim, held: 10 });
-const btcSell = sellAllowance({ own: ownedQuantity(btcTrade), bookQty: btcClaim, held: 10 });
+const usdSell = sellAllowance({ own: ownedQuantity(usdTrade), bookQty: usdClaim, otherQty: btcClaim, held: 10 });
+const btcSell = sellAllowance({ own: ownedQuantity(btcTrade), bookQty: btcClaim, otherQty: usdClaim, held: 10 });
 assert(usdSell === 5 && btcSell === 5, "each book sells its own five and no more of the ten held");
 assert(usdSell + btcSell === 10, "together they take the wallet, never more than it holds");
 assert(usdSell <= ownedQuantity(usdTrade) && btcSell <= ownedQuantity(btcTrade), "and neither ever exceeds what it bought");
 
-// a dollar trade and a bitcoin trade of the same coin, one wallet, short by 4
-const usdShort = sellAllowance({ own: 5, bookQty: 5, held: 3 });
-const btcShort = sellAllowance({ own: 5, bookQty: 5, held: 3 });
-assert(usdShort === 3 && btcShort === 3, "each book gets its own share of a short pool, not its whole claim");
+// the wallet holds 3 across two books claiming 5 each: half each, not the whole
+// claim, so the first close cannot empty the pool the other book's coins are in
+assert(
+  sellAllowance({ own: 5, bookQty: 5, otherQty: 5, held: 3 }) === 1.5,
+  "a short shared pool is split between the books",
+);
+
+// a row that overstates its own quantity cannot take the other book's coins:
+// both rows claim the whole wallet, so each may take half of it and no more
+const inflated = sellAllowance({ own: 10, bookQty: 10, otherQty: 10, held: 10 });
+assert(inflated === 5, "an overstated claim sells half the pool, never all of it");
 
 // ---- the sale can never exceed what the trade bought, whatever is asked for
 for (const held of [0.5, 3, 5, 10, 1000]) {
   for (const bookQty of [5, 10, 40]) {
-    const allowance = sellAllowance({ own: 5, bookQty, held });
-    assert(allowance <= 5 + 1e-9, `held ${held}, claim ${bookQty}: the sale stays inside what the trade bought`);
+    for (const otherQty of [0, 5, 40]) {
+      const allowance = sellAllowance({ own: 5, bookQty, otherQty, held });
+      assert(
+        allowance <= 5 + 1e-9,
+        `held ${held}, claim ${bookQty}, other ${otherQty}: the sale stays inside what the trade bought`,
+      );
+      assert(allowance <= held + 1e-9, `held ${held}, claim ${bookQty}, other ${otherQty}: and inside the wallet`);
+    }
   }
 }
 
@@ -120,10 +136,11 @@ for (const [name, src] of [
 ] as [string, string][]) {
   assert(/owned: ownedQuantity\(/.test(src), `${name} sell only what the position bought`);
   assert(/bookQty: bookQuantity\(/.test(src), `${name} hold the sale to its own book's claim`);
+  assert(/otherQty: bookQuantity\(/.test(src), `${name} leave the other book's claim on the coin alone`);
   assert(/book: (?:posBook|closeBook|legBook|quote)\b/.test(src), `${name} say which book is selling`);
 }
 assert(
-  /sellAllowance\(\{ own: want, bookQty: params\.bookQty, held: total \}\)/.test(ordersSrc),
+  /sellAllowance\(\{ own: want, bookQty: params\.bookQty, otherQty: params\.otherQty, held: total \}\)/.test(ordersSrc),
   "the order path works the allowance out from the trade's own quantity",
 );
 assert(

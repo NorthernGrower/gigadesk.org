@@ -222,7 +222,7 @@ async function kucoinFills(cfg) {
  * the imported positions' risk levels with the desk's own rules.
  */
 export async function syncExchangePositions(base44, conn, balances, opts = {}) {
-  const out = { imported: [], closed: [], adjusted: [], reason: null };
+  const out = { imported: [], closed: [], adjusted: [], reason: null as string | null };
   if (!conn || !conn.exchange) {
     out.reason = "No exchange connection";
     return out;

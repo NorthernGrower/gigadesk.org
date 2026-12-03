@@ -53,11 +53,16 @@ export function bookQuantity(trades: any[], opts: any = {}): number {
   return to8(sum);
 }
 
+/** The other book: a coin open in one is what a sale in the other must leave alone. */
+export function oppositeBook(book: any): Book {
+  return fundingBook(book) === "BTC" ? "USD" : "BTC";
+}
+
 /**
- * What one trade may sell right now: its own quantity, and — when the wallet
- * holds less than its book claims — only its share of what the book's claim is
- * covered by. A trade never sells a coin it did not buy, and a book never sells
- * the other book's coins to make up its own.
+ * What one trade may sell right now. Its own quantity, shared out of what the
+ * wallet actually holds between every claim on it — this book's and the other
+ * book's together — so one close can never take a coin another trade bought. A
+ * wallet that holds at least what both books claim never cuts a sale.
  */
 export function sellAllowance(args: any): number {
   const own = Math.max(0, to8(args && args.own));
@@ -65,5 +70,6 @@ export function sellAllowance(args: any): number {
   const held = Math.max(0, Number((args && args.held) || 0));
   if (!(held > 0)) return 0;
   const claim = Math.max(own, Math.max(0, Number((args && args.bookQty) || 0)));
-  return to8(Math.min(own, held * (own / claim)));
+  const rivals = Math.max(0, Number((args && args.otherQty) || 0));
+  return to8(Math.min(own, held * (own / (claim + rivals))));
 }
