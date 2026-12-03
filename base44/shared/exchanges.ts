@@ -34,7 +34,23 @@ export const hmacB64 = async (secret, msg, hash = "SHA-256") => toBase64(await h
 
 export const sha256Hex = async (msg) => toHex(await crypto.subtle.digest("SHA-256", enc.encode(msg)));
 
-export async function callJson(url, init = {}) {
+// Cloudflare sits in front of Kraken and answers a request that never reached
+// the exchange with a plain-text body ("error code: 526"). 526 means its edge
+// could not validate the exchange's origin certificate; 520-523 and 525 are the
+// same kind of edge refusal. None of those ever reached the account: no order
+// was placed, no key was tried, and none of them counts toward the exchange's
+// rate limiter — so one retry a moment later is safe and usually lands on a
+// different edge node. 504 and 524 are the opposite: the edge gave up after
+// forwarding, so the exchange may have acted, and a retried order would be a
+// second order — those are reported, never retried. A network error (status 0)
+// is likewise never retried: the request may have arrived with the answer lost.
+const EDGE_UNREACHED = new Set([520, 521, 522, 523, 525, 526]);
+const EDGE_AMBIGUOUS = new Set([504, 524]);
+export const edgeUnreached = (status) => EDGE_UNREACHED.has(Number(status));
+export const edgeFailed = (status) =>
+  EDGE_UNREACHED.has(Number(status)) || EDGE_AMBIGUOUS.has(Number(status));
+
+async function callJsonOnce(url, init = {}) {
   try {
     const res = await fetch(url, { ...init, signal: AbortSignal.timeout(10000) });
     const text = await res.text();
@@ -48,6 +64,17 @@ export async function callJson(url, init = {}) {
   } catch (e) {
     return { ok: false, status: 0, data: null, text: (e && e.message) || "network error" };
   }
+}
+
+// One retry for an edge refusal, and nothing else: the request never reached
+// the exchange, so the retry is the first one it sees — it costs no rate-limit
+// slot and cannot duplicate an order. A refused read then usually succeeds on
+// the retry, and a blip no longer reaches the desk as a failed balance read.
+export async function callJson(url, init = {}) {
+  const first = await callJsonOnce(url, init);
+  if (first.ok || !edgeUnreached(first.status)) return first;
+  await new Promise((r) => setTimeout(r, 1200));
+  return callJsonOnce(url, init);
 }
 
 export const EXCHANGES = {
@@ -66,9 +93,16 @@ export const EXCHANGES = {
 // after a failure instead of retrying it into a longer lock
 // Kraken's raw code ("EGeneral:Temporary lockout") has usually been mapped to
 // plain English by the time it reaches here ("temporarily locked") — match
-// both, so a locked key really pauses long enough for the lock to clear
-export const backoffMinutes = (message) =>
-  /Temporary lockout|temporarily locked/i.test(String(message || "")) ? 16 : 3;
+// both, so a locked key really pauses long enough for the lock to clear.
+// An edge refusal (Cloudflare) is a different animal: the exchange never saw
+// the request and never tried the key, so there is nothing to lock and a minute
+// is enough for the next attempt to land on a different edge node.
+export const backoffMinutes = (message) => {
+  const said = String(message || "");
+  if (/Temporary lockout|temporarily locked/i.test(said)) return 16;
+  if (/error code: ?52[0-6]/i.test(said) || /Cloudflare/i.test(said)) return 1;
+  return 3;
+};
 export const isBackedOff = (conn) =>
   Boolean(conn && conn.backoff_until && Date.parse(conn.backoff_until) > Date.now());
 export const backoffUntil = (message) =>
@@ -588,6 +622,20 @@ async function krakenAccount(cfg) {
     };
   }
   const code = failed[0] || "";
+  // The exchange's own edge refused the request before it ever reached Kraken:
+  // the key was never tried and nothing was sent or changed, so this is not a
+  // rejected key and must never pause the desk's trading. Named plainly, with
+  // no raw code, and marked transient so a caller keeps the verified status.
+  if (!code && edgeFailed(res.status)) {
+    return {
+      ok: false,
+      transient: true,
+      canTrade: null,
+      message:
+        `The edge refused the request before it reached Kraken (Cloudflare ${res.status}) — nothing was sent, retrying in a minute`,
+      balances: [],
+    };
+  }
   return {
     ok: false,
     canTrade: null,

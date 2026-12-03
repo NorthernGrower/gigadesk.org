@@ -1,0 +1,138 @@
+// Self-test for the exchange-edge handling in base44/shared/exchanges.ts.
+//
+// Cloudflare sits in front of Kraken. When its edge cannot reach the exchange
+// it answers with a plain-text body ("error code: 526") instead of Kraken's
+// JSON. That request never reached the account: no key was tried, no order was
+// placed, and nothing counts toward Kraken's rate limiter. The desk treated it
+// as a failed read, flipped the connection to "error" and showed the raw code,
+// which stopped every new live entry over a blip the exchange never even saw.
+//
+// Run: deno run --allow-env vps/edge_selftest.ts
+import {
+  callJson,
+  readAccount,
+  backoffMinutes,
+  backoffUntil,
+  edgeUnreached,
+  edgeFailed,
+  isBackedOff,
+} from "../base44/shared/exchanges.ts";
+
+let passed = 0;
+const assert = (cond, label) => {
+  if (!cond) {
+    console.error(`FAILED: ${label}`);
+    Deno.exit(1);
+  }
+  passed++;
+};
+
+// ---- a stubbed fetch: the real callJson / readAccount paths run offline
+let calls = [];
+let reply = [];
+const stub = (responses) => {
+  calls = [];
+  reply = responses.slice();
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    // the last response repeats, so a persistent outage stays persistent
+    const r = reply.length > 1 ? reply.shift() : reply[0];
+    return new Response(r.body, { status: r.status });
+  };
+};
+const stubOffline = () => {
+  calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    throw new TypeError("error sending request for url");
+  };
+};
+
+const EDGE_526 = { status: 526, body: "error code: 526" };
+const EDGE_504 = { status: 504, body: "error code: 504" };
+const KRAKEN_LOCKOUT = {
+  status: 200,
+  body: JSON.stringify({ error: ["EGeneral:Temporary lockout"], result: {} }),
+};
+const KRAKEN_BALANCE = {
+  status: 200,
+  body: JSON.stringify({ error: [], result: { ZUSD: "65.39", XXBT: "0.00117086" } }),
+};
+const KRAKEN_BAD_KEY = {
+  status: 200,
+  body: JSON.stringify({ error: ["EAPI:Invalid key"], result: {} }),
+};
+
+const KRAKEN_CFG = {
+  exchange: "kraken",
+  testnet: false,
+  api_key: "testkey",
+  api_secret: btoa("0123456789abcdef0123456789abcdef"),
+  passphrase: "",
+};
+
+// ---- 1. the edge status sets: what is retried, what is only reported
+assert(edgeUnreached(526), "526 is an edge refusal that never reached the exchange");
+assert(edgeUnreached(520) && edgeUnreached(525), "520 and 525 are the same edge refusal");
+assert(!edgeUnreached(504), "504 is not retried: the edge forwarded it, the exchange may have acted");
+assert(!edgeUnreached(524), "524 is not retried for the same reason");
+assert(!edgeUnreached(0), "a network error is never retried: the answer may have been lost");
+assert(!edgeUnreached(200), "a served request is never retried");
+assert(edgeFailed(526) && edgeFailed(504), "the edge's own page is recognised for the message");
+assert(!edgeFailed(0) && !edgeFailed(200), "an offline fetch and a served request are not edge pages");
+
+// ---- 2. a refused read is retried once and then succeeds
+stub([EDGE_526, { status: 200, body: '{"error":[],"result":{}}' }]);
+let res = await callJson("https://api.kraken.com/0/public/Time");
+assert(res.ok, "a retried read succeeds on the second attempt");
+assert(calls.length === 2, "exactly one retry, not a loop");
+
+// ---- 3. an ambiguous edge page is never retried (no second order)
+stub([EDGE_504]);
+res = await callJson("https://api.kraken.com/0/private/AddOrder", { method: "POST" });
+assert(!res.ok && calls.length === 1, "a 504 is reported without a retry, so no order is placed twice");
+
+// ---- 4. a network error, a served error and a Kraken rejection: no retry
+stubOffline();
+res = await callJson("https://api.kraken.com/0/private/Balance", { method: "POST" });
+assert(!res.ok && res.status === 0 && calls.length === 1, "an offline read is not retried");
+stub([KRAKEN_BAD_KEY]);
+res = await callJson("https://api.kraken.com/0/private/Balance", { method: "POST" });
+assert(!res.ok && calls.length === 1, "a rejection the exchange answered is never retried");
+
+// ---- 5. the account read names an edge refusal plainly and marks it transient
+stub([EDGE_526]);
+const acct = await readAccount(KRAKEN_CFG);
+assert(acct.ok === false, "a refused read is not a successful read");
+assert(acct.transient === true, "the refusal is transient, so a verified key keeps its status");
+assert(/Cloudflare 526/.test(acct.message), "the message names the edge and its code");
+assert(!/^Kraken error:/.test(acct.message), "an edge refusal is never shown as a rejected key");
+assert(Array.isArray(acct.balances) && acct.balances.length === 0, "no holdings are reported by a refusal");
+
+// ---- 6. the backoff for a refusal is a minute, not the three a failure gets
+assert(backoffMinutes(acct.message) === 1, "an edge refusal pauses one minute, not three");
+const until = Date.parse(backoffUntil(acct.message));
+assert(
+  until - Date.now() > 30 * 1000 && until - Date.now() <= 61 * 1000,
+  "the retry lands in about a minute",
+);
+assert(isBackedOff({ backoff_until: backoffUntil(acct.message) }), "the desk honours that pause");
+
+// ---- 7. a lockout still pauses long enough for Kraken's lock to clear
+stub([KRAKEN_LOCKOUT]);
+const locked = await readAccount(KRAKEN_CFG);
+assert(locked.ok === false && !locked.transient, "a lockout is not an edge refusal");
+assert(/temporarily locked/i.test(locked.message), "the lockout is still named in plain English");
+assert(backoffMinutes(locked.message) === 16, "a lockout still pauses sixteen minutes");
+
+// ---- 8. a served account read is unchanged: balances, Bitcoin included
+stub([KRAKEN_BALANCE]);
+const good = await readAccount(KRAKEN_CFG);
+assert(good.ok === true, "a served read still verifies the key");
+assert(
+  good.balances.some((b) => b.asset === "BTC" && b.total > 0),
+  "the Bitcoin holding still arrives as BTC",
+);
+assert(backoffMinutes(good.message) === 3, "a served read never names a pause");
+
+console.log(`edge self-test: ${passed} assertions passed`);

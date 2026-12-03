@@ -41,6 +41,11 @@ export default async function(req) {
 
     const account = await readAccount({ exchange, testnet, api_key: apiKey, api_secret: apiSecret, passphrase });
 
+    // the row this save replaces, read before the patch: a re-saved key keeps
+    // the status and the saved holdings it already had when the read fails
+    const existing = await base44.entities.ExchangeConnection.filter({ exchange }, { limit: 10 });
+    const mine = (existing.items || []).find((c) => c.created_by_id === user.id) || null;
+
     const patch = {
       exchange,
       api_key: await encryptSecret(apiKey),
@@ -49,16 +54,21 @@ export default async function(req) {
       label: (String(body.label || '').trim() || meta.name).slice(0, 60),
       testnet,
       allow_trading: allowTrading,
-      status: account.ok ? 'connected' : 'error',
+      // a refused request at the exchange's edge never reached the exchange, so
+      // a key that was already verified stays verified — one Cloudflare blip
+      // during a re-save must not stop the desk from trading
+      status: account.ok || (account.transient && mine && mine.status === 'connected') ? 'connected' : 'error',
       status_message: account.message.slice(0, 300),
       can_trade: account.canTrade,
       key_hint: apiKey.length > 6 ? `••••${apiKey.slice(-4)}` : '••••',
       last_checked_at: new Date().toISOString(),
-      balances: keepBalances(account.balances),
+      // a failed read reports no holdings at all, and writing that empty list
+      // over the saved one erased the exchange's Bitcoin from the connection,
+      // so the desk then read a wiped balance. Only a successful read replaces
+      // the saved holdings.
+      ...(account.ok ? { balances: keepBalances(account.balances) } : {}),
     };
 
-    const existing = await base44.entities.ExchangeConnection.filter({ exchange }, { limit: 10 });
-    const mine = (existing.items || []).find((c) => c.created_by_id === user.id) || null;
     const record = mine
       ? await base44.entities.ExchangeConnection.update(mine.id, patch)
       : await base44.entities.ExchangeConnection.create(patch);

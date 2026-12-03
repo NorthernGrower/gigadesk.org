@@ -345,7 +345,7 @@ export default function LiveDesk({
         </div>
       </div>
 
-      {!btcMode && live.balance_stale ? (
+      {live.balance_stale ? (
         <div className="rounded-xl border border-rose-400/30 bg-rose-400/5 p-3 text-[12px] text-rose-300">
           The last balance read failed — showing the saved balance
           {balanceAsOf ? ` from ${ago(balanceAsOf)}` : ''}

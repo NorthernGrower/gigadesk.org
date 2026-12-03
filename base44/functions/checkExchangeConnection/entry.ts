@@ -71,7 +71,11 @@ export default async function(req) {
               ? { passphrase: await encryptSecret(await decryptSecret(conn.passphrase)) }
               : {}),
           }),
-      status: account.ok ? 'connected' : 'error',
+      // an edge refusal (Cloudflare) never reached the exchange, so it says
+      // nothing about the key: a connection that was verified keeps its status
+      // and only the message records the blip. Flipping it to 'error' stopped
+      // every new live entry over a hiccup the exchange never even saw.
+      status: account.ok || (account.transient && conn.status === 'connected') ? 'connected' : 'error',
       status_message: account.message.slice(0, 300),
       can_trade: account.canTrade,
       last_checked_at: new Date().toISOString(),
