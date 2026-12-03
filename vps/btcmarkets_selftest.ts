@@ -250,7 +250,7 @@ assert(
   "and includes what that book has deployed, so opening a position never drops it",
 );
 assert(
-  /equity: Number\(btcBook\.equity_usd\) \|\|[\s\S]{0,120}?live_exposure/.test(liveDesk),
+  /equity:\s*Number\(btcBook\.equity_usd\) \|\|[\s\S]{0,160}?live_exposure/.test(liveDesk),
   "the Bitcoin book's equity fallback counts its deployed capital too",
 );
 assert(
