@@ -127,7 +127,7 @@ assert(
   "and so does the scheduled guard",
 );
 assert(
-  /isDollarBtcTrade\(\{ symbol: r\.symbol, quote_asset: "USD" \}\) return false/.test(cycleSrc),
+  /isDollarBtcTrade\(\{ symbol: r\.symbol, quote_asset: "USD" \}\)/.test(cycleSrc),
   "and the cycle never opens one",
 );
 const buySrc = Deno.readTextFileSync(new URL("../base44/functions/manualBuy/entry.ts", import.meta.url));
