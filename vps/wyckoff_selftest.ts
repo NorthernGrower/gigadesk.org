@@ -44,8 +44,7 @@ const nullTable = [
   oneCase(9, 1),
 ];
 const nullRead = reachedShare(nullTable);
-assert(nullRead != null && nullRead.n === 4, "four cases are not enough to say a share");
-assert(nullRead === null, "under twenty cases a share says nothing");
+assert(nullRead === null, "four cases are not enough to say a share");
 const twenty = Array.from({ length: 20 }, (_, i) => oneCase(i % 2 ? 2 : 8, i % 2 ? 8 : 2));
 const each = reachedShare(twenty);
 assert(each != null && each.n === 20, "twenty cases is the measured floor");
