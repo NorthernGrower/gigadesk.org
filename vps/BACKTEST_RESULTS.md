@@ -607,3 +607,88 @@ gate stayed only as a check. V3's own record, measured out of sample over 29
 trades: **+5.51% a trade at 68 bps** and +4.89% at 130 bps (see
 `candlestick/docs/V3_RESULTS.md`), long only, on daily bars, with a 2xATR stop
 and a 15-bar horizon — the one strategy that cleared the promotion bar.
+
+
+
+## Money-flow timing (the published ChSlope script), measured
+
+The idea, from a TradingView indicator ("Money Flow Slope"): the Chaikin
+oscillator's *change* rather than its level, with a buy being a trough in that
+change while the oscillator is still below zero, and the wave it closes at least
+0.7 RMS deep on that coin's own flow — plus regular and hidden divergences on the
+oscillator's own pivots, filtered by zero-side and line-of-sight.
+
+Implemented in `base44/shared/moneyflow.ts`, priced by `vps/moneyflow_study.ts`
+(every bar) and `vps/moneyflow_v3_study.ts` (V3's own entries). Same rules
+throughout: a 2xATR stop, entry at the next bar's open, the 0.68% round trip
+charged, 50/25/25 train/validation/out-of-sample. Returns are **R per trade**, so
+the figure is comparable with every other study here, and the baseline is a label
+that trades *every* bar — a candidate has to beat that, not zero.
+
+### Every bar, by label
+
+| Series | Label | n | train R | val R | oos R | win% |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1d | all bars (baseline) | 31,538 | 0.26 | 0.13 | 0.01 | 38.3 |
+| 1d | trough + opposite side + 1.2 RMS | 386 | 0.43 | 0.38 | 0.03 | 42.5 |
+| 1d | trough + opposite side + 0.7 RMS | 592 | 0.41 | 0.25 | −0.12 | 39.7 |
+| 1d | trough + opposite side | 922 | 0.45 | 0.12 | −0.09 | 39.6 |
+| 1d | trough, no filter | 2,096 | 0.29 | 0.15 | 0.13 | 38.9 |
+| 1d | inflow accelerating | 10,905 | 0.22 | 0.25 | 0.17 | 36.6 |
+| 1d | reversal up (jade) | 2,198 | 0.20 | 0.07 | 0.07 | 37.9 |
+| 1d | regular bull divergence | 2 | 0.23 | – | −1.05 | 50.0 |
+| 4h | all bars (baseline) | 194,093 | −0.03 | −0.17 | −0.14 | 36.5 |
+| 4h | inflow accelerating | 60,809 | 0.06 | −0.11 | −0.07 | 37.4 |
+| 4h | trough + side + 0.7 RMS | 4,295 | −0.05 | −0.22 | −0.18 | 38.0 |
+| 4h | regular bull divergence | 62 | −0.72 | −0.52 | −0.33 | 25.8 |
+| 1h | all bars (baseline) | 158,590 | −0.35 | −0.52 | −0.50 | 30.8 |
+| 1h | trough + side + 1.2 RMS | 4,143 | −0.28 | −0.45 | −0.41 | 33.3 |
+| 1h | trough + side + 0.7 RMS | 6,255 | −0.33 | −0.45 | −0.44 | 32.1 |
+
+### V3's own entries, split by what flow was doing on the signal bar
+
+418 entries, one position at a time, as the cycle runs.
+
+| Group | n | train R | val R | oos R | win% |
+| --- | --- | --- | --- | --- | --- |
+| all V3 entries | 418 | 0.71 | 0.64 | 0.71 | 34.2 |
+| inflow accelerating | 353 | 0.56 | 0.58 | 1.06 | 34.8 |
+| inflow decelerating | 27 | 1.84 | 2.46 | −0.41 | 33.3 |
+| outflow | 34 | 1.19 | −0.59 | −0.70 | 26.5 |
+| reversal up | 0 | – | – | – | – |
+| flow turned (1.2 RMS) | 4 | – | – | 0.14 | 50.0 |
+
+**Read: nothing here is promotable, and one thing is unusable.**
+
+On intraday bars the whole family is negative in every segment — 1h loses
+0.35-0.52R a trade even before the depth filter, and the filter improves it only
+to −0.28/−0.45/−0.41. Money-flow timing does not pay at 1h or 4h on this tape.
+
+On daily bars the strictest form is the only label that beats the all-bars
+baseline on **both** train (0.43 against 0.26) and validation (0.38 against 0.13),
+and it is flat out of sample (0.03 against 0.01) on roughly 100 trades a segment.
+That is a hint, not an edge: the optimistic segments are the two that were
+selected on, and the untouched one says zero.
+
+**It cannot be layered on V3.** V3 buys a breakout — price at new highs, flow
+positive — while the read needs flow still *below* zero. In 418 entries the two
+coincide 4 times. The phase split shows no filter either: the 353 entries where
+inflow was accelerating did slightly *worse* than the average on train and
+validation, and the groups that looked better are 27 and 34 trades with the sign
+flipping out of sample.
+
+**The divergence part cannot even be measured.** With the zero-side and
+line-of-sight quality rules, a regular bullish divergence fires **twice** across
+11 daily pairs and 1,700-odd bars; 62 times on 4h, where it loses 0.72R a trade on
+train and −0.33 out of sample. The setup the author calls strongest is the one
+this data almost never produces.
+
+The genuinely reusable parts are engineering, not signals: the gap-aware close
+location value (the true range includes the previous close, so a gap is counted
+as pressure instead of ignored) and RMS normalisation, which makes a "deep
+enough" threshold comparable across coins and timeframes — the same defect the
+structure engine still has in its fixed percentage bands.
+
+`moneyflow.ts` is therefore measured but **not wired into the score**: no book
+reads it, `confluence_v2` doesn't touch it, and `moneyflow_selftest.ts` pins the
+live reader to the per-bar reader the studies call.
