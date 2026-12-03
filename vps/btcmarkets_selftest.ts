@@ -307,6 +307,24 @@ assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell", quote: "BTC" }) === t
 assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell", quote: "BTC", book: "BTC" }) === false, "and the Bitcoin desk's own sale is allowed");
 assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell", quote: "USD", book: "BTC" }) === false, "the Bitcoin desk may still sell its bitcoin for dollars");
 assert(refusesDollarBtcSell(null) === false && refusesDollarBtcSell({}) === false, "nothing is never a refusal");
+// close-everything names the book it is for, and closes only that book's
+// positions: a call that named none closed both, each in its own book — so the
+// dollar desk's button sold the Bitcoin book's BTC-quoted positions
+assert(
+  /String\(\(body \|\| \{\}\)\.book \|\| ""\)\.toUpperCase\(\)/.test(actionSrc),
+  "close-everything asks which book the desk is showing",
+);
+assert(/bookOf\(t\) === closeBook/.test(actionSrc), "and closes no other book's position");
+const deskSrc = Deno.readTextFileSync(new URL("../src/pages/Dashboard.jsx", import.meta.url));
+assert(
+  /tradeAction\('close_all', '', \{ book: bookMode \}\)/.test(deskSrc),
+  "the desk's close-everything names the book it shows",
+);
+const botSrc = Deno.readTextFileSync(new URL("../src/pages/Bot.jsx", import.meta.url));
+assert(
+  /tradeAction\('close_all', '', \{ book: isBtc \? 'BTC' : 'USD' \}\)/.test(botSrc),
+  "and the bot page's names its own book",
+);
 const ordersSrc = Deno.readTextFileSync(new URL("../base44/shared/orders.ts", import.meta.url));
 assert(/if \(refusesDollarBtcSell\(paramsIn\)\)/.test(ordersSrc), "the order path asks that rule before every order");
 assert(

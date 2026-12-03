@@ -148,6 +148,18 @@ export default async function (req) {
     }
 
     if (action === "close_all") {
+      // close-everything closes THIS user's open positions in ONE book: the book
+      // the desk is showing. A call that named no book closed both books, and
+      // each position closed in its own — so the dollar desk's button sold the
+      // Bitcoin book's BTC-quoted positions. Nothing is closed now until the
+      // request says which book it is for.
+      const closeBook = String((body || {}).book || "").toUpperCase() === "BTC" ? "BTC" : String((body || {}).book || "").toUpperCase() === "USD" ? "USD" : "";
+      if (!closeBook) {
+        return Response.json(
+          { error: "Say which book to close — the dollar book and the Bitcoin book never close each other's positions." },
+          { status: 400 },
+        );
+      }
       // close-everything closes THIS user's open positions only — a shared
       // read here once closed another user's paper desk with it
       const openTrades = asArray(
@@ -156,8 +168,9 @@ export default async function (req) {
           { limit: 500 },
         ),
       );
-      if (!openTrades.length) {
-        return Response.json({ ok: true, closed: 0, skipped: 0, pnl_usd: 0, cash: round(cash) });
+      const inBook = openTrades.filter((t) => bookOf(t) === closeBook);
+      if (!inBook.length) {
+        return Response.json({ ok: true, closed: 0, skipped: 0, pnl_usd: 0, cash: round(cash), note: `No open ${closeBook === "BTC" ? "Bitcoin-book" : "dollar-book"} positions.` });
       }
 
       const { coins } = await fetchMarkets(base44.asServiceRole);
@@ -165,7 +178,7 @@ export default async function (req) {
       // can be one the public board no longer lists — closing it must not be
       // refused for that. Every open symbol is priced from the live feed as
       // well, and only a symbol neither source prices is skipped.
-      const symbols = [...new Set(openTrades.map((t) => String(t.symbol || "").toUpperCase()))];
+      const symbols = [...new Set(inBook.map((t) => String(t.symbol || "").toUpperCase()))];
       const freshPx = await fetchLivePrices([...symbols, "BTC"]).catch(() => new Map());
       const btcUsd = Number(coins.find((c) => c.symbol === "BTC")?.price) || Number(freshPx.get("BTC")) || 0;
       const priceOf = (symbol) =>
@@ -178,19 +191,18 @@ export default async function (req) {
         const fx = exitFxOf(t, btcUsd);
         return fx > 0 ? (Number(priceUsd) || 0) / fx : 0;
       };
-      // bitcoin itself is never sold from the dollar book: this button closes
-      // every open position, so a BTC holding is skipped and left for the
-      // Bitcoin desk — the rest of the close still runs. Nothing is sold here
-      // that the desk could not sell from its own close button.
-      const btcSkipped = openTrades.filter((t) => isDollarBtcTrade(t)).length;
-      const closeable = openTrades.filter(
+      // bitcoin itself is never sold from the dollar book, and this button only
+      // ever closes the book it names — a BTC holding is skipped as well, so
+      // neither book sells the other's position.
+      const btcSkipped = inBook.filter((t) => isDollarBtcTrade(t)).length;
+      const closeable = inBook.filter(
         (t) =>
           !isDollarBtcTrade(t) &&
           Number(priceOf(t.symbol)) > 0 &&
           inQuote(t, priceOf(t.symbol)) > 0,
       );
       if (!closeable.length) {
-        if (btcSkipped === openTrades.length) {
+        if (btcSkipped === inBook.length) {
           return Response.json({
             ok: true,
             closed: 0,
@@ -200,7 +212,7 @@ export default async function (req) {
             note: "Only bitcoin was open, and it belongs to the Bitcoin book — nothing was sold from the dollar desk.",
           });
         }
-        const first = String(openTrades[0]?.symbol || "your position");
+        const first = String(inBook[0]?.symbol || "your position");
         return Response.json(
           { error: `No live price for ${first} right now — nothing was closed, try again in a moment` },
           { status: 502 },

@@ -236,7 +236,9 @@ export default function Dashboard() {
   const closeAll = async () => {
     setClosingAll(true);
     try {
-      const result = await tradeAction('close_all');
+      // close-everything closes the book this desk is showing, never both: a
+      // call that named none closed the Bitcoin book's positions from here
+      const result = await tradeAction('close_all', '', { book: bookMode });
       const fresh = await runBot(true);
       setBot(fresh);
       emitBotTick(fresh);

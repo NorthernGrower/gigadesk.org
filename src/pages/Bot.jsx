@@ -154,7 +154,8 @@ export default function Bot() {
   const closeAll = async () => {
     setClosingAll(true);
     try {
-      const result = await tradeAction('close_all');
+      // close-everything closes the book this desk is showing, never both
+      const result = await tradeAction('close_all', '', { book: isBtc ? 'BTC' : 'USD' });
       toast({
         title: result.closed ? `Closed ${result.closed} position${result.closed === 1 ? '' : 's'}` : 'Nothing to close',
         description: result.closed ? `${fmtUsd(result.pnl_usd)} booked into your journal` : undefined,
