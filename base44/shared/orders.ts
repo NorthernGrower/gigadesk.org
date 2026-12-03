@@ -20,10 +20,9 @@ const trunc = (n, d) => {
  * {ok, order_id, filled_qty, avg_price, message} — ok:false on any refusal.
  *
  * A close names whose coins it is selling: `owned` is the quantity this trade
- * bought (its hard ceiling), `bookQty` its book's whole claim on the coin,
- * `otherQty` the other book's claim, and `book` which book is asking. The other
- * book may hold the same coin in the same wallet, so a sale never spends the
- * account's total — see holdings.ts.
+ * bought (its hard ceiling), and `book` which book is asking. A close sends
+ * exactly that quantity — the amount bought is the amount sold — capped only at
+ * what the wallet holds.
  */
 /**
  * Fallback client order id for a caller that owns no intent: a retried or

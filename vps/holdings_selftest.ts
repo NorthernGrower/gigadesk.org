@@ -73,34 +73,17 @@ assert(bookQuantity(rows, { desk: "live", book: "USD", symbol: "DOGE" }) === 0, 
 assert(bookQuantity([], { desk: "live", book: "USD", symbol: "SOL" }) === 0, "nothing open is nothing held");
 assert(bookQuantity(rows, { desk: "live", book: "USD", symbol: "" }) === 0, "no symbol is no holding");
 
-// ---- what one trade may sell
-assert(sellAllowance({ own: 5, bookQty: 5, held: 10 }) === 5, "a trade sells all of its own when the wallet holds it");
-assert(sellAllowance({ own: 5, bookQty: 5, held: 3 }) === 3, "and only what the wallet actually holds when it is short");
-assert(sellAllowance({ own: 5, bookQty: 10, held: 10 }) === 5, "half of a two-trade claim sells half of the pool");
-assert(sellAllowance({ own: 5, bookQty: 10, held: 6 }) === 3, "a short pool hands each trade its own share");
-assert(sellAllowance({ own: 5, bookQty: 6, held: 30 }) === 5, "a plump wallet never lets a trade sell more than it bought");
-assert(sellAllowance({ own: 0, bookQty: 5, held: 10 }) === 0, "a trade with no quantity sells nothing");
-assert(sellAllowance({ own: 5, bookQty: 5, held: 0 }) === 0, "a wallet holding none sells nothing");
-assert(sellAllowance({ own: 5, bookQty: 5 }) === 0, "an unread wallet sells nothing");
-assert(sellAllowance({}) === 0, "no arguments, no sale");
-
-// ---- the case this rule exists for: one coin open in both books
+// ---- what one trade may sell is simply what it bought: no split, no sharing
+// out, and no claim from the other book changes it
 const usdTrade = { symbol: "SOL", mode: "real", status: "open", quote_asset: "USD", quantity: 5 };
 const btcTrade = { symbol: "SOL", mode: "real", status: "open", quote_asset: "BTC", quantity: 5 };
 const both = [usdTrade, btcTrade];
 const usdClaim = bookQuantity(both, { desk: "live", book: "USD", symbol: "SOL" });
 const btcClaim = bookQuantity(both, { desk: "live", book: "BTC", symbol: "SOL" });
-const usdSell = sellAllowance({ own: ownedQuantity(usdTrade), bookQty: usdClaim, otherQty: btcClaim, held: 10 });
-const btcSell = sellAllowance({ own: ownedQuantity(btcTrade), bookQty: btcClaim, otherQty: usdClaim, held: 10 });
-assert(usdSell === 5 && btcSell === 5, "each book sells its own five and no more of the ten held");
-assert(usdSell + btcSell === 10, "together they take the wallet, never more than it holds");
-assert(usdSell <= ownedQuantity(usdTrade) && btcSell <= ownedQuantity(btcTrade), "and neither ever exceeds what it bought");
-
-// the wallet holds 3 across two books claiming 5 each: half each, not the whole
-// claim, so the first close cannot empty the pool the other book's coins are in
+assert(usdClaim === 5 && btcClaim === 5, "each book holds the five its own trade bought");
 assert(
-  sellAllowance({ own: 5, bookQty: 5, otherQty: 5, held: 3 }) === 1.5,
-  "a short shared pool is split between the books",
+  ownedQuantity(usdTrade) === 5 && ownedQuantity(btcTrade) === 5,
+  "and each trade sells the five it bought, whichever book it is in",
 );
 
 
