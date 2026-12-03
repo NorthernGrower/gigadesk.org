@@ -298,7 +298,11 @@ assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell", quote: "USD" }) === t
 assert(refusesDollarBtcSell({ symbol: "XBT", side: "sell", quote: "USD" }) === true, "and Kraken's spelling of it");
 assert(refusesDollarBtcSell({ symbol: "XXBT", side: "sell", quote: "USDT" }) === true, "and the XXBT spelling in a stablecoin");
 assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell" }) === true, "an unquoted BTC sell is refused too");
-assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell", quote: "BTC" }) === false, "a bitcoin-quoted BTC sell settles in bitcoin");
+// a sell that names no book is the dollar book's: bitcoin belongs to the
+// Bitcoin book, and every caller passes its book anyway — so the default must
+// never be read as the Bitcoin desk's own sale
+assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell", quote: "BTC" }) === true, "a bitcoin sell that names no book is refused");
+assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell", quote: "BTC", book: "BTC" }) === false, "and the Bitcoin desk's own sale is allowed");
 assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell", quote: "USD", book: "BTC" }) === false, "the Bitcoin desk may still sell its bitcoin for dollars");
 assert(refusesDollarBtcSell(null) === false && refusesDollarBtcSell({}) === false, "nothing is never a refusal");
 const ordersSrc = Deno.readTextFileSync(new URL("../base44/shared/orders.ts", import.meta.url));
