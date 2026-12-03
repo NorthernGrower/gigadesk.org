@@ -1,7 +1,7 @@
 // Signed account reads for the supported exchanges. Server-side only: this
 // module must never be imported from the frontend. Every outbound request is
 // bounded by a 10s timeout and errors are returned, never thrown.
-import { cacheGet, cacheSet, fetchJson, fetchLivePrices, round } from "./market.ts";
+import { cacheGet, cacheSet, fetchJson, fetchLivePrices, round, krakenPublic } from "./market.ts";
 
 // Venues whose margin API this desk can actually place a short through: a
 // short is a margin order, so a spot-only account (Binance US, Bybit spot)
@@ -193,7 +193,10 @@ export const balanceJustRead = (conn) =>
  */
 export async function krakenReachable() {
   const started = Date.now();
-  const res = await callJson("https://api.kraken.com/0/public/Time");
+  // the probe waits its turn with every other Kraken call: a refused address
+  // is refused partly because its counters stay hot, and a probe that arrives
+  // as its own burst keeps them hot
+  const res = await withKrakenSlot(() => callJson("https://api.kraken.com/0/public/Time"));
   const ms = Date.now() - started;
   const edge = res.ray ? ` (Cloudflare ray ${res.ray})` : "";
   if (res.ok && res.data && Array.isArray(res.data.error) && res.data.error.length === 0)
@@ -874,7 +877,7 @@ export async function btcUsdRate(exchange) {
   if (cached) return cached;
   if (String(exchange || "") === "kraken") {
     try {
-      const res = await fetchJson("https://api.kraken.com/0/public/Ticker?pair=XBTUSD", 8000);
+      const res = await krakenPublic("https://api.kraken.com/0/public/Ticker?pair=XBTUSD", 8000);
       const rows = (res && res.result) || {};
       const first = Object.values(rows)[0] as any;
       const px = Number(first && first.c && first.c[0]) || 0;

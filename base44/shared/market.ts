@@ -44,6 +44,86 @@ export async function fetchJson(url, timeoutMs = 12000) {
   return res.json();
 }
 
+// Kraken rate limits its public API per address, and an address that keeps
+// going over stays refused at its edge — the signed account reads and orders
+// included — long after the burst. Every request this module makes to Kraken
+// therefore waits its turn: one every 1.1 s, never a burst.
+let krakenChain = Promise.resolve();
+let krakenSentAt = 0;
+export async function krakenPublic(url, timeoutMs = 12000) {
+  const slot = krakenChain.then(async () => {
+    const wait = krakenSentAt + 1100 - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    krakenSentAt = Date.now();
+  });
+  krakenChain = slot.catch(() => {});
+  await slot;
+  return fetchJson(url, timeoutMs);
+}
+
+/** Binance US klines for one coin as the engine's candles (45 s cache: one
+ *  scan reads the same series several times). */
+async function candlesFromUs(symbol, interval = "1h", limit = 300) {
+  const key = `k:us:${symbol}:${interval}:${limit}`;
+  const cached = cacheGet(key);
+  if (cached) return cached;
+  let rows = null;
+  try {
+    rows = await fetchJson(
+      `${BASE}/klines?symbol=${pairFor(symbol)}&interval=${interval}&limit=${limit}`,
+      12000,
+    );
+  } catch (err) {
+    rows = null;
+  }
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const candles = rows.map((r) => ({ t: r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] }));
+  return cacheSet(key, candles, 45000);
+}
+
+/** A pair's chart expressed in bitcoin: each bar is its dollar bar divided by
+ *  bitcoin's own dollar bar for the same time, and its turnover the same way.
+ *  A bar bitcoin has no print for is dropped rather than priced at a stale rate. */
+function toBtcCandles(usd, btcSeries) {
+  const fx = new Map((btcSeries || []).map((c) => [c.t, c.c]));
+  const out = [];
+  for (const c of usd || []) {
+    const rate = fx.get(c.t);
+    if (!(rate > 0)) continue;
+    out.push({ t: c.t, o: c.o / rate, h: c.h / rate, l: c.l / rate, c: c.c / rate, v: c.v / rate });
+  }
+  return out;
+}
+
+/**
+ * Charts for a Kraken account's desk, without asking Kraken for them.
+ *
+ * The desk read every coin's chart from the venue the account is on: one OHLC
+ * call per coin, per scan, every cycle — dozens of calls from one address
+ * within seconds, and more again once the Bitcoin book scanned its own pairs.
+ * Kraken rate limits its public API per address, and an address that keeps
+ * going over is refused at its edge (Cloudflare's 526) for hours, the signed
+ * account reads and every order included — which is exactly what took a live
+ * desk's balance and its stops down for hours. So the chart comes from the
+ * bulk US feed instead (the same dollar market data), and a chart in bitcoin
+ * is that chart divided by bitcoin's own: the pair's real move in the
+ * currency the book settles in, priced from two series already read. Kraken
+ * stays what it is the venue for: the account, the fills and the orders.
+ */
+async function krakenCandles(symbol, interval = "1h", limit = 300, quote = "USD") {
+  const sym = String(symbol || "").toUpperCase();
+  const btcRead = String(quote || "USD").toUpperCase() === "BTC";
+  if (!sym) return null;
+  const key = `k:derived:${btcRead ? "btc" : "usd"}:${sym}:${interval}:${limit}`;
+  const cached = cacheGet(key);
+  if (cached) return cached;
+  const usd = await candlesFromUs(sym, interval, limit);
+  if (!usd || !usd.length) return null;
+  if (!btcRead) return cacheSet(key, usd, 10 * 60000);
+  const series = toBtcCandles(usd, await candlesFromUs("BTC", interval, limit));
+  return series.length ? cacheSet(key, series, 10 * 60000) : null;
+}
+
 export function isStable(symbol) {
   return STABLES.has(String(symbol || "").toUpperCase());
 }
@@ -293,7 +373,7 @@ const krakenBase = (a) => KRAKEN_ALIAS[String(a || "").toUpperCase()] || String(
 async function krakenPairIndex() {
   const cached = cacheGet("kraken:pairs");
   if (cached) return cached;
-  const res = await fetchJson(`${VENUE_BASE.kraken}/0/public/AssetPairs`, 12000);
+  const res = await krakenPublic(`${VENUE_BASE.kraken}/0/public/AssetPairs`, 12000);
   const byCanonical = new Map();
   const byAlt = new Map();
   for (const p of Object.values((res && res.result) || {})) {
@@ -350,7 +430,7 @@ export async function fetchVenueMarkets(feed) {
     const pairs = [...idx.byCanonical.values()].filter((p) => p.quote === "USD" || p.quote === "USDT");
     for (const group of chunk(pairs, 80)) {
       try {
-        const res = await fetchJson(
+        const res = await krakenPublic(
           `${base}/0/public/Ticker?pair=${group.map((p) => p.altname).join(",")}`,
           12000,
         );
@@ -417,7 +497,7 @@ export async function fetchBtcMarkets(db = null, feed = null, btcUsd = 0) {
     );
     for (const group of chunk(pairs, 80)) {
       try {
-        const res = await fetchJson(
+        const res = await krakenPublic(
           `${base}/0/public/Ticker?pair=${group.map((p) => p.altname).join(",")}`,
           12000,
         );
@@ -497,6 +577,10 @@ export async function fetchVenueCandles(feed, symbol, interval = "1h", limit = 3
   const sym = String(symbol || "").toUpperCase();
   const wantBtc = String(quote || "USD").toUpperCase() === "BTC";
   if (!base || !iv || !sym) return null;
+  // Kraken's public OHLC is never this desk's chart feed: reading it per coin
+  // per scan is what got the address refused at Kraken's edge (see
+  // krakenCandles, which serves the chart from the bulk feed instead)
+  if (ex === "kraken") return krakenCandles(sym, interval, limit, quote);
   // a BTC-quoted read must never be answered with a dollar chart: only a venue
   // that lists those pairs can answer it, and anything else returns null
   if (wantBtc && !btcQuoteVenue(ex)) return null;
@@ -546,25 +630,6 @@ export async function fetchVenueCandles(feed, symbol, interval = "1h", limit = 3
       return rows
         .map((r) => ({ t: Number(r[0]), o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] }))
         .sort((a, b) => a.t - b.t);
-    }
-    if (ex === "kraken") {
-      const idx = await krakenPairIndex();
-      const pair = wantBtc
-        ? [...idx.byCanonical.values()].find((p) => p.base === sym && p.quote === "BTC")
-        : [...idx.byCanonical.values()].find((p) => p.base === sym && p.quote === "USD") ||
-          [...idx.byCanonical.values()].find((p) => p.base === sym && VENUE_QUOTES.includes(p.quote));
-      if (!pair) return null;
-      const res = await fetchJson(
-        `${base}/0/public/OHLC?pair=${pair.altname}&interval=${iv}`,
-        12000,
-      );
-      const result = (res && res.result) || {};
-      const rows = result[pair.altname] || Object.entries(result).find(([k]) => k !== "last")?.[1] || [];
-      // [time(sec), open, high, low, close, vwap, volume, count]
-      return (Array.isArray(rows) ? rows : [])
-        .map((r) => ({ t: Number(r[0]) * 1000, o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[6] }))
-        .sort((a, b) => a.t - b.t)
-        .slice(-limit);
     }
   } catch (err) {
     console.log(`${ex} candles for ${sym} failed: ${err && err.message}`);
@@ -872,7 +937,7 @@ export async function fetchLivePrices(symbols, quoteAsset = "USDT") {
   const missing = wanted.filter((s) => !map.has(s));
   if (missing.length) {
     try {
-      const res = await fetchJson(
+      const res = await krakenPublic(
         `${KRAKEN_PUBLIC}/Ticker?pair=${missing.map((s) => `${s}USD`).join(",")}`,
         8000,
       );
