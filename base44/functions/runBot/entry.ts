@@ -3,7 +3,7 @@ import { fetchMarkets, fetchBtcMarkets, fetchCandles, fetchLivePrices, chunk, as
 import { analyzeCoin } from "../../shared/strategy.ts";
 import { scanBoard, resolveDeskVenue, resolveBtcVenue, resolveBtcSymbols } from "../../shared/scan.ts";
 import { QUOTE_ASSET, placeMarketOrder, resolveLiveConnection } from "../../shared/orders.ts";
-import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, btcUsdRate, keepBalances, isBackedOff, backoffUntil, balanceJustRead, krakenReachable, pauseReason, everVerified, SHORT_VENUES } from "../../shared/exchanges.ts";
+import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, btcUsdRate, keepBalances, isBackedOff, backoffUntil, balanceJustRead, krakenReachable, pauseReason, everVerified, edgeRefused, SHORT_VENUES } from "../../shared/exchanges.ts";
 import { entryContext, excursionOf, loadLessons, outcomeFields, recordLesson, riskPctAt, rulesSnapshot } from "../../shared/learn.ts";
 import { entryMinimum, liveEntrySize } from "../../shared/entryRules.ts";
 import { loadSmartBias } from "../../shared/smartmoney.ts";
@@ -486,13 +486,12 @@ export default async function (req) {
           return false;
         }
         // a locked key needs silence to clear: signed orders placed into a
-        // lockout count against it and extend the lock. A refusal at the
-        // exchange's edge is the same in practice — the request never
-        // reaches the exchange, so nothing is sent, but knocking every cycle
-        // only keeps the address as refused as the traffic that got it there.
-        // The pause is the door: when it expires the desk reads the account
-        // and sends this close together, on the first knock the route answers.
-        if (isBackedOff(connRow)) {
+        // lockout count against it and extend the lock, so the close waits
+        // out the backoff instead of hammering the exchange each cycle.
+        // An edge refusal is the opposite case: it never reached the
+        // exchange, so nothing was sent and nothing counts — waiting out that
+        // pause left a breached stop open for as long as the edge refused.
+        if (isBackedOff(connRow) && !edgeRefused(connRow)) {
           const lockAlert = asArray(
             await base44.entities.Alert.filter(
               {

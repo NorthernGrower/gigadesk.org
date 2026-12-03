@@ -46,19 +46,11 @@ export async function fetchJson(url, timeoutMs = 12000) {
 
 // Kraken rate limits its public API per address, and an address that keeps
 // going over stays refused at its edge — the signed account reads and orders
-// included — long after the burst. So every request this module makes to Kraken
-// waits its turn (one every 1.1 s) and a refusal is remembered for half an
-// hour: once one call answers "error code: 526", every other call returns the
-// same refusal without asking, because asking again only keeps the address as
-// hot as the traffic that got it refused. The probe in exchanges.ts stays
-// outside this: it is the one request that says whether the route is back.
-const EDGE_REFUSAL_STATUS = new Set([520, 521, 522, 523, 524, 525, 526]);
-let krakenRefusedUntil = 0;
+// included — long after the burst. Every request this module makes to Kraken
+// therefore waits its turn: one every 1.1 s, never a burst.
 let krakenChain = Promise.resolve();
 let krakenSentAt = 0;
 export async function krakenPublic(url, timeoutMs = 12000) {
-  if (krakenRefusedUntil > Date.now())
-    throw new Error(`${url} was not asked: Kraken's edge refused this app's requests`);
   const slot = krakenChain.then(async () => {
     const wait = krakenSentAt + 1100 - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -66,20 +58,7 @@ export async function krakenPublic(url, timeoutMs = 12000) {
   });
   krakenChain = slot.catch(() => {});
   await slot;
-  try {
-    const res = await fetch(url, {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) {
-      if (EDGE_REFUSAL_STATUS.has(res.status)) krakenRefusedUntil = Date.now() + 30 * 60000;
-      throw new Error(`${url} responded ${res.status}`);
-    }
-    return await res.json();
-  } catch (err) {
-    if (EDGE_REFUSAL_STATUS.has(Number(err && err.status))) krakenRefusedUntil = Date.now() + 30 * 60000;
-    throw err;
-  }
+  return fetchJson(url, timeoutMs);
 }
 
 /** Binance US klines for one coin as the engine's candles (45 s cache: one
