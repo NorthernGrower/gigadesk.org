@@ -59,18 +59,3 @@ export function oppositeBook(book: any): Book {
   return fundingBook(book) === "BTC" ? "USD" : "BTC";
 }
 
-/**
- * What one trade may sell right now. Its own quantity, shared out of what the
- * wallet actually holds between every claim on it — this book's and the other
- * book's together — so one close can never take a coin another trade bought. A
- * wallet that holds at least what both books claim never cuts a sale.
- */
-export function sellAllowance(args: any): number {
-  const own = Math.max(0, to8(args && args.own));
-  if (!(own > 0)) return 0;
-  const held = Math.max(0, Number((args && args.held) || 0));
-  if (!(held > 0)) return 0;
-  const claim = Math.max(own, Math.max(0, Number((args && args.bookQty) || 0)));
-  const rivals = Math.max(0, Number((args && args.otherQty) || 0));
-  return to8(Math.min(own, held * (own / (claim + rivals))));
-}

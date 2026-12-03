@@ -9,7 +9,7 @@ import { singleExit, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from '../../shar
 import { sendWithIntent } from '../../shared/intents.ts';
 // whose coins a close may sell: each trade sells only what it bought, and a book
 // never reaches into the other book's holding of the same coin
-import { ownedQuantity, bookQuantity, oppositeBook } from '../../shared/holdings.ts';
+import { ownedQuantity } from '../../shared/holdings.ts';
 import { excursionOf, outcomeFields, recordLesson } from '../../shared/learn.ts';
 
 // The desk's safety net, on a schedule. Until now a live position's stop was
@@ -231,12 +231,6 @@ export default async function (req) {
               symbol: t.symbol,
               side: side === "short" ? "buy" : "sell",
               quantity: ownedQuantity(t),
-              // only the quantity this position bought, out of its own book's
-              // claim: the same coin may be open in the other book, and these
-              // coins are not this close's to sell
-              owned: ownedQuantity(t),
-              bookQty: bookQuantity(open, { desk: "live", book: quote, symbol: t.symbol }),
-              otherQty: bookQuantity(open, { desk: "live", book: oppositeBook(quote), symbol: t.symbol }),
               book: quote,
               clientId,
               ...(quote === "BTC" ? { quote: "BTC" } : {}),

@@ -5,7 +5,6 @@ import { callJson, hmacHex, hmacB64, sha256Hex, b64ToBytes, enc, toBase64, kucoi
 import { decryptSecret } from "./crypto.ts";
 import { round, fetchLivePrices, KRAKEN_HOST } from "./market.ts";
 import { refusesDollarBtcSell } from "./quotes.ts";
-import { sellAllowance } from "./holdings.ts";
 
 export const QUOTE_ASSET = { binance_us: "USD", binance: "USDT", bybit: "USDT", kucoin: "USDT", kraken: "USD" };
 
@@ -103,6 +102,16 @@ export async function placeMarketOrder(cfg, paramsIn) {
   // hold cap and dust check below (which are about closing a spot position)
   // do not apply to it.
   if (side === "sell" && params.margin !== true) {
+    // a close sells exactly the amount the trade bought — the quantity on the
+    // row — and never a coin more. The one cap is the wallet's own holding
+    // (minus a fee buffer): exchanges that charge fees in the base asset
+    // (Kraken does) hold less than the recorded buy, and selling the recorded
+    // amount is refused with EOrder:Insufficient funds, stranding the position.
+    const want = Number(params.quantity) || 0;
+    // a row that records no quantity has nothing of its own to sell: refusing it
+    // keeps a corrupt row from selling whatever else sits in the wallet
+    if (!(want > 0))
+      return { ok: false, message: `This position records no quantity, so there is nothing of its own to sell` };
     const acct = await readAccount({
       exchange: cfg.exchange,
       testnet: Boolean(cfg.testnet),
@@ -114,19 +123,7 @@ export async function placeMarketOrder(cfg, paramsIn) {
     const asset = String(params.symbol || "").toUpperCase();
     const held = (acct.balances || []).find((b) => b && b.asset === asset);
     const total = held ? Number(held.total) || 0 : 0;
-    // Whose coins this sale may take. The wallet is one pool, and the other book
-    // may be holding the same coin in it at the same time — the dollar book and
-    // the Bitcoin book can both have SOL open, one bought with dollars and one
-    // with bitcoin — so the account total is only the ceiling no sale can pass,
-    // never a licence to sell. A close sells what its own trade bought (`owned`)
-    // shared out of what the wallet holds between every claim on the coin: this
-    // book's (`bookQty`) and the other book's (`otherQty`).
-    const own = Number(params.owned) > 0 ? Number(params.owned) : Number(params.quantity) || 0;
-    const want = Math.min(Number(params.quantity) || 0, own);
-    const allowance = total > 0
-      ? sellAllowance({ own: want, bookQty: params.bookQty, otherQty: params.otherQty, held: total })
-      : 0;
-    const capped = allowance > 0 ? round(Math.min(want, allowance, total * 0.995), 8) : 0;
+    const capped = round(Math.min(want, total * 0.995), 8);
     // dust: the account holds less than the pair's minimum sellable amount and
     // the leftover is worth under a dollar — no exchange order can ever close
     // this position, so the caller books the close on the desk instead of
@@ -149,13 +146,9 @@ export async function placeMarketOrder(cfg, paramsIn) {
         held_qty: round(total, 8),
         message: `The account holds ${round(total, 8)} ${asset}, below the exchange's minimum sellable amount`,
       };
-    // a row that records no quantity has nothing of its own to sell: refusing it
-    // keeps a corrupt row from selling whatever else sits in the wallet
-    if (!(want > 0))
-      return { ok: false, message: `This position records no quantity, so there is nothing of its own to sell` };
     // a share that rounds below a whole unit of the pair is not an order either
     if (!(capped > 0))
-      return { ok: false, message: `This position's own share of ${asset} is too small to sell — it was left open` };
+      return { ok: false, message: `This position's own ${asset} is too small to sell — it was left open` };
     params = { ...params, quantity: capped };
   }
   // quoteAsset is the funding asset resolved from the account's balances

@@ -11,7 +11,7 @@ import { sendWithIntent } from "../../shared/intents.ts";
 import { isDollarBtcTrade } from "../../shared/sources.ts";
 // whose coins a close may sell: each trade sells only what it bought, and a book
 // never reaches into the other book's holding of the same coin
-import { bookOf, ownedQuantity, bookQuantity, oppositeBook } from "../../shared/holdings.ts";
+import { bookOf } from "../../shared/holdings.ts";
 
 /**
  * Exit maths shared by the single close and the close-everything action.
@@ -243,11 +243,6 @@ export default async function (req) {
             symbol: openTrade.symbol,
             side: shortClose ? "buy" : "sell",
             quantity: Number(openTrade.quantity) || 0,
-            // this position's own coins: the same coin may be open in the other
-            // book, so the account's total is never what this close spends
-            owned: ownedQuantity(openTrade),
-            bookQty: bookQuantity(openTrades, { desk: "live", book: closeBook, symbol: openTrade.symbol }),
-            otherQty: bookQuantity(openTrades, { desk: "live", book: oppositeBook(closeBook), symbol: openTrade.symbol }),
             book: closeBook,
             // a BTC-quoted position lives on its own market: the close must
             // sell the pair it was bought on, never the dollar one
@@ -535,22 +530,6 @@ export default async function (req) {
       // at the same time, and those coins are not this close's to sell.
       const closeBook = bookOf(trade);
       const closeDesk = (trade.mode || "paper") === "real" ? "live" : "paper";
-      const closeMates = asArray(
-        await base44.entities.Trade.filter(
-          { created_by_id: user.id, status: "open", symbol: trade.symbol },
-          { limit: 100 },
-        ),
-      );
-      const closeBookQty = bookQuantity(
-        closeMates.some((m) => m.id === trade.id) ? closeMates : [...closeMates, trade],
-        { desk: closeDesk, book: closeBook, symbol: trade.symbol },
-      );
-      // ... and the other book's claim on the same coin, which this sale must
-      // leave enough of alone
-      const closeOtherQty = bookQuantity(
-        closeMates.some((m) => m.id === trade.id) ? closeMates : [...closeMates, trade],
-        { desk: closeDesk, book: oppositeBook(closeBook), symbol: trade.symbol },
-      );
       const freshPx = await fetchLivePrices([String(trade.symbol || "").toUpperCase(), "BTC"]).catch(
         () => new Map(),
       );
@@ -589,10 +568,6 @@ export default async function (req) {
           symbol: trade.symbol,
           side: shortClose ? "buy" : "sell",
           quantity: Number(trade.quantity) || 0,
-          // only the quantity this position bought, out of its own book's claim
-          owned: ownedQuantity(trade),
-          bookQty: closeBookQty,
-          otherQty: closeOtherQty,
           book: closeBook,
           // a BTC-quoted position lives on its own market: the close must
           // sell the pair it was bought on, never the dollar one

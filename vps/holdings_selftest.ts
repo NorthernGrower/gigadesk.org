@@ -12,7 +12,6 @@ import {
   ownedQuantity,
   bookQuantity,
   oppositeBook,
-  sellAllowance,
 } from "../base44/shared/holdings.ts";
 
 let checks = 0;
@@ -104,27 +103,11 @@ assert(
   "a short shared pool is split between the books",
 );
 
-// a row that overstates its own quantity cannot take the other book's coins:
-// both rows claim the whole wallet, so each may take half of it and no more
-const inflated = sellAllowance({ own: 10, bookQty: 10, otherQty: 10, held: 10 });
-assert(inflated === 5, "an overstated claim sells half the pool, never all of it");
 
-// ---- the sale can never exceed what the trade bought, whatever is asked for
-for (const held of [0.5, 3, 5, 10, 1000]) {
-  for (const bookQty of [5, 10, 40]) {
-    for (const otherQty of [0, 5, 40]) {
-      const allowance = sellAllowance({ own: 5, bookQty, otherQty, held });
-      assert(
-        allowance <= 5 + 1e-9,
-        `held ${held}, claim ${bookQty}, other ${otherQty}: the sale stays inside what the trade bought`,
-      );
-      assert(allowance <= held + 1e-9, `held ${held}, claim ${bookQty}, other ${otherQty}: and inside the wallet`);
-    }
-  }
-}
 
-// ---- every real sell names its own coins, and the order path holds it to them.
-// Read from the source, so dropping one breaks the suite instead of the account.
+// ---- every real sell sends the quantity the position bought, and the order
+// path holds it to that. Read from the source, so dropping it breaks the suite
+// instead of the account.
 const cycleSrc = Deno.readTextFileSync(new URL("../base44/functions/runBot/entry.ts", import.meta.url));
 const actionSrc = Deno.readTextFileSync(new URL("../base44/functions/tradeAction/entry.ts", import.meta.url));
 const guardSrc = Deno.readTextFileSync(new URL("../base44/functions/deskGuard/entry.ts", import.meta.url));
@@ -135,18 +118,16 @@ for (const [name, src] of [
   ["the close buttons", actionSrc],
   ["the scheduled guard", guardSrc],
 ] as [string, string][]) {
-  assert(/owned: ownedQuantity\(/.test(src), `${name} sell only what the position bought`);
-  assert(/bookQty: bookQuantity\(/.test(src), `${name} hold the sale to its own book's claim`);
-  assert(/otherQty: bookQuantity\(/.test(src), `${name} leave the other book's claim on the coin alone`);
+  assert(/quantity: (?:ownedQuantity\(|Number\(openTrade\.quantity\)|Number\(trade\.quantity\)|halfQty)/.test(src), `${name} sells the quantity the position bought`);
   assert(/book: (?:posBook|closeBook|legBook|quote)\b/.test(src), `${name} say which book is selling`);
 }
 assert(
-  /sellAllowance\(\{ own: want, bookQty: params\.bookQty, otherQty: params\.otherQty, held: total \}\)/.test(ordersSrc),
-  "the order path works the allowance out from the trade's own quantity",
+  /const want = Number\(params\.quantity\) \|\| 0/.test(ordersSrc),
+  "the order path sells the quantity the position recorded",
 );
 assert(
-  /Math\.min\(want, allowance, total \* 0\.995\)/.test(ordersSrc),
-  "and caps every sale at it, not at the account's total",
+  /Math\.min\(want, total \* 0\.995\)/.test(ordersSrc),
+  "and caps every sale at the wallet's holding, not at the account's total",
 );
 assert(
   /if \(refusesDollarBtcSell\(paramsIn\)\)/.test(ordersSrc),

@@ -24,7 +24,7 @@ import { pickTopPicks } from "../../shared/topPicks.ts";
 import { mergeCandidates, openSymbolsFor, isDollarBtcTrade } from "../../shared/sources.ts";
 // whose coins a close may sell: each trade sells only what it bought, and a book
 // never reaches into the other book's holding of the same coin
-import { bookOf, ownedQuantity, bookQuantity, oppositeBook } from "../../shared/holdings.ts";
+import { bookOf, ownedQuantity } from "../../shared/holdings.ts";
 import { toUsd, toQuote } from "../../shared/quotes.ts";
 import { btcBookView, seedBookRules, btcSpendLimit } from "../../shared/bookRules.ts";
 
@@ -541,11 +541,6 @@ export default async function (req) {
               symbol: t.symbol,
               side: side === "short" ? "buy" : "sell",
               quantity: ownedQuantity(t),
-              // only what this trade bought, out of this book's own claim — and
-              // leaving the other book's claim on the same coin alone
-              owned: ownedQuantity(t),
-              bookQty: bookQuantity(openTrades, { desk: "live", book: posBook, symbol: t.symbol }),
-              otherQty: bookQuantity(openTrades, { desk: "live", book: oppositeBook(posBook), symbol: t.symbol }),
               book: posBook,
               clientId,
               // a BTC-quoted position lives on its own market: the close must sell
@@ -703,10 +698,6 @@ export default async function (req) {
           symbol: t.symbol,
           side: side === "short" ? "buy" : "sell",
           quantity: halfQty,
-          // half of what this trade bought, out of this book's own claim only
-          owned: round(halfQty, 8),
-          bookQty: bookQuantity(openTrades, { desk: "live", book: legBook, symbol: t.symbol }),
-          otherQty: bookQuantity(openTrades, { desk: "live", book: oppositeBook(legBook), symbol: t.symbol }),
           book: legBook,
           // a BTC-quoted position books out on its own market
           ...(t.quote_asset === "BTC" ? { quote: "BTC" } : {}),
