@@ -214,14 +214,14 @@ export function entryFields(form, setNum, setV) {
       <ScoreBarField form={form} setNum={setNum} />
       <Toggle
         label="Always take the top picks"
-        hint={`Buys this book's ${Number(form.always_take_count) || 5} highest scoring coins each cycle even when they miss the V3 gates. This is how many picks are added — V3 keeps finding its own setups beside them and the harmonic tool its own, so one cycle can open more than this number; the book's slots are the ceiling. Stops, targets, trailing and risk sizing are unchanged — it changes what is bought, not how it is managed.`}
+        hint={`Buys this book's ${Number(form.always_take_count) || 5} highest scoring coins even when they miss the V3 gates. That number is the total this desk and book keep open, not one per cycle: with that many open nothing more is taken until one closes, which frees exactly one place. V3 keeps finding its own setups beside them, and the harmonic tool its own. Stops, targets, trailing and risk sizing are unchanged — it changes what is bought, not how it is managed.`}
         checked={form.always_take_top === true}
         onChange={setV('always_take_top')}
       />
       {form.always_take_top === true ? (
         <Field
           label="How many top picks"
-          hint="1 to 10, and this book's own number — the other book and the other desk keep theirs. The picks only: V3 and the harmonic tool are counted separately, and the book's free slots and risk brakes still apply."
+          hint="1 to 10, and this book's own number — the total open top picks for this desk and book, never one per cycle. With that many open the desk takes nothing more until one closes. The other book and the other desk keep their own numbers, and V3 and the harmonic tool are counted separately; the book's free slots and risk brakes still apply."
         >
           <Input className="num" inputMode="numeric" value={form.always_take_count} onChange={setNum('always_take_count')} />
         </Field>
