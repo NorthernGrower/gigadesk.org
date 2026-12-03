@@ -736,3 +736,43 @@ beside zero (this is the baseline the structure plan measures its weights with),
 and the **event vocabulary** — a spring's low and an upthrust's high — as the
 structure levels for a stop. Nothing is wired into the score; the 24-check
 `vps/wyckoff_selftest.ts` pins the rules and the baseline.
+
+
+### Does a scored RSI divergence separate a useful divergence?
+
+A published TradingView indicator (Scored RSI Divergence, hasanaksoy199264) ranks
+each divergence's magnitude — price distance in ATR times the RSI points — as a
+percentile against every earlier divergence of the same kind on the same chart.
+`base44/shared/divergence.ts` ports it, and `vps/divergence_study.ts` measures
+whether the score tells a useful divergence from a useless one on our tape: 32
+series, entry at the next bar's open after the confirmation bar (pivot + 5), the
+desk's exit, 0.68% round trip, 50/25/25, 20 cases a share. The cached 1h series
+were resampled to 4h, so the table has daily and 4h (no 1h).
+
+| Series | Kind | Band | train | validate | out of sample |
+|---|---|---|---|---|---|
+| 1d | regular bull | strong 80+ | +1.65 (1) | −0.24 (5) | −0.18 (13) |
+| 1d | regular bull | weak | −0.68 (3) | +0.06 (20) | −0.29 (50) |
+| 1d | regular bear | strong 80+ | — (0) | −0.34 (14) | −0.09 (5) |
+| 1d | hidden bull | strong 80+ | −0.83 (9) | +0.09 (15) | +0.15 (7) |
+| 1d | hidden bear | strong 80+ | +0.44 (9) | +0.44 (14) | −0.32 (14) |
+| 4h | regular bull | strong 80+ | −0.02 (104) | −0.48 (64) | −0.28 (58) |
+| 4h | regular bear | strong 80+ | −0.19 (75) | +0.31 (65) | +0.21 (59) |
+| 4h | hidden bull | strong 80+ | +0.01 (143) | −0.01 (79) | −0.21 (79) |
+| 4h | hidden bear | strong 80+ | +0.06 (162) | −0.17 (100) | −0.13 (106) |
+
+Strong beats weak on train AND validation in only **2 of 7** (timeframe, kind)
+pairs, and both rest on tiny samples: 1d regular bull has a single strong train
+case, and 1d hidden bear's weak side is 11 train cases. Every pair with real cases
+flips or goes flat: 4h regular bear is −0.19 on train and +0.31 on validation;
+4h regular bull is flat on train and −0.48 on validation; 4h hidden bull is
+inside a hundredth of zero on both. On daily almost every divergence is thin —
+78 of the 82 regular bull train cases carry the neutral 50, so a percentile rank
+has no history to rank against on that timeframe.
+
+**Read:** the score does not separate on this tape, so the divergence stays a
+boolean in the structure engine. The method is still the right way to normalise a
+divergence if one is ever measured — the price distance in ATR, not in percent of
+price — but the percentile adds nothing here. The 14-check
+`vps/divergence_selftest.ts` pins the arithmetic, the confirmation lag and the
+neutral first read.
