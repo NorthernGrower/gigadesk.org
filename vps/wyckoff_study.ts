@@ -120,8 +120,8 @@ for (const s of series) {
 const fmt = (x: number) => (100 * x).toFixed(1).padStart(5);
 console.log(`series ${series.length} · spans: ${[...new Set([...series.map((s) => s.tf)])].join(", ")}`);
 console.log(`events per 1000 bars: ${[...per1000.entries()].map(([tf, v]) => `${tf} ${v.toFixed(1)}`).join(" · ")}`);
-console.log(`floor: ${WYCKOFF.min_cases} cases a share\n`);
-console.log("timeframe  event      segment".padEnd(36), "n".padStart(5), "target".padStart(7), "chance".padStart(7), "diff".padStart(6));
+console.log(`floor: ${WYCKOFF.min_cases} cases a share · by distance is what chance alone gives the target`);
+console.log("\ntimeframe  event      segment".padEnd(36), "n".padStart(5), "target".padStart(7), "chance".padStart(7), "diff".padStart(6));
 for (const fit of [...new Set(rows.map((r) => r.fit))]) {
   for (const kind of ["spring", "upthrust", "sos", "sow"]) {
     for (const [seg, name] of [[0, "train"], [1, "validate"], [2, "out of sample"]] as [number, string][]) {
