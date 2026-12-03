@@ -692,3 +692,47 @@ structure engine still has in its fixed percentage bands.
 `moneyflow.ts` is therefore measured but **not wired into the score**: no book
 reads it, `confluence_v2` doesn't touch it, and `moneyflow_selftest.ts` pins the
 live reader to the per-bar reader the studies call.
+
+
+### Wyckoff events against what chance alone gives them
+
+A published TradingView indicator (M-Alpha-Wyckoff Check, MAlphaCore) detects
+selling/buying climax, the automatic rally/reaction, the trading range, spring,
+upthrust, sign of strength and sign of weakness, and prints for each event how
+often its target was reached first next to what the two distances alone give:
+`stop / (stop + target)`. Its own finding on 19 coins and ~14 months is that the
+events did not beat that baseline. `base44/shared/wyckoff.ts` ports the rules and
+prices every event that way; `vps/wyckoff_study.ts` measures it on our tape
+(Kraken daily and 4h, cached 1h, 50/25/25 by event bar, 20 cases a share).
+
+| Series | Event | train | validate | out of sample |
+|---|---|---|---|---|
+| 1d | spring | +5.1 over 24.4 (180) | +7.1 over 24.3 (86) | −0.3 over 21.9 (83) |
+| 1d | upthrust | −5.5 over 25.2 (127) | +6.2 over 24.5 (98) | +2.2 over 20.2 (76) |
+| 1d | sos | +6.6 over 58.9 (110) | −2.6 over 53.4 (59) | −5.9 over 55.9 (48) |
+| 1d | sow | −7.3 over 49.3 (69) | −11.8 over 50.0 (34) | −4.8 over 50.5 (46) |
+| 4h | spring | +2.9 (861) | −2.3 (471) | −1.6 (443) |
+| 4h | upthrust | +0.5 (833) | +2.1 (474) | −0.6 (398) |
+| 4h | sos | +1.1 (679) | +0.7 (277) | +0.9 (275) |
+| 4h | sow | −1.7 (480) | −2.7 (255) | +0.3 (274) |
+| 1h | spring | −0.4 (198) | −5.7 (127) | −1.0 (109) |
+| 1h | upthrust | −6.0 (164) | +5.5 (80) | −0.8 (128) |
+| 1h | sos | +5.7 (112) | −24.8 (50) | +1.8 (75) |
+| 1h | sow | +1.2 (119) | +9.9 (73) | +4.4 (57) |
+
+Numbers are points above the by-distance baseline, with the baseline and the case
+count beside them. On train, 13 of the 24 cells are over chance and 11 under —
+what no edge looks like. Nothing holds all three segments with a margin a sample
+this size can see: 1d springs are the strongest (+5.1, +7.1, −0.3), 1d springs on
+86 validation cases have a standard error of 5.4 points, and 4h signs of strength
+are positive on all three segments by under a point on 275-679 cases (standard
+error ~3 points). One cell, the 1h sign of strength in validation, swings −24.8 on
+50 cases.
+
+**Read:** the events are not entry triggers on this tape, the same verdict the
+author reached. Two things are still worth taking: the **by-distance baseline**,
+because a structure read has to be printed beside what chance gives it rather than
+beside zero (this is the baseline the structure plan measures its weights with),
+and the **event vocabulary** — a spring's low and an upthrust's high — as the
+structure levels for a stop. Nothing is wired into the score; the 24-check
+`vps/wyckoff_selftest.ts` pins the rules and the baseline.
