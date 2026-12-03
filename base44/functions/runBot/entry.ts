@@ -3,7 +3,7 @@ import { fetchMarkets, fetchBtcMarkets, fetchCandles, fetchLivePrices, chunk, as
 import { analyzeCoin } from "../../shared/strategy.ts";
 import { scanBoard, resolveDeskVenue, resolveBtcVenue, resolveBtcSymbols } from "../../shared/scan.ts";
 import { QUOTE_ASSET, placeMarketOrder, resolveLiveConnection } from "../../shared/orders.ts";
-import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, btcUsdRate, keepBalances, isBackedOff, backoffUntil, balanceJustRead, krakenReachable, pauseReason, everVerified, SHORT_VENUES } from "../../shared/exchanges.ts";
+import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, btcUsdRate, keepBalances, isBackedOff, backoffUntil, balanceJustRead, krakenReachable, pauseReason, everVerified, edgeRefused, SHORT_VENUES } from "../../shared/exchanges.ts";
 import { entryContext, excursionOf, loadLessons, outcomeFields, recordLesson, riskPctAt, rulesSnapshot } from "../../shared/learn.ts";
 import { entryMinimum, liveEntrySize } from "../../shared/entryRules.ts";
 import { loadSmartBias } from "../../shared/smartmoney.ts";
@@ -487,8 +487,11 @@ export default async function (req) {
         }
         // a locked key needs silence to clear: signed orders placed into a
         // lockout count against it and extend the lock, so the close waits
-        // out the backoff instead of hammering the exchange each cycle
-        if (isBackedOff(connRow)) {
+        // out the backoff instead of hammering the exchange each cycle.
+        // An edge refusal is the opposite case: it never reached the
+        // exchange, so nothing was sent and nothing counts — waiting out that
+        // pause left a breached stop open for as long as the edge refused.
+        if (isBackedOff(connRow) && !edgeRefused(connRow)) {
           const lockAlert = asArray(
             await base44.entities.Alert.filter(
               {
@@ -562,15 +565,29 @@ export default async function (req) {
         // dust: the exchange can never sell this little — book the close on
         // the desk without an order instead of stranding the position
         if (!sell.ok && !sell.dust) {
-          await base44.entities.Alert.create({
-            symbol: t.symbol,
-            title: `Could not close ${t.symbol} on ${managed.conn.label}`,
-            message: sell.message,
-            mode: "live",
-            kind: "order_failed",
-            severity: "danger",
-            trade_id: t.id,
-          });
+          // one alert per position, not one per cycle: an edge that refuses
+          // for hours raised a fresh danger alert on every pass, and the bell
+          // filled with the same failure
+          const recentFail = asArray(
+            await base44.entities.Alert.filter(
+              {
+                trade_id: t.id,
+                kind: "order_failed",
+                created_date: { $gte: new Date(Date.now() - 30 * 60000).toISOString() },
+              },
+              { limit: 1 },
+            ),
+          );
+          if (!recentFail.length)
+            await base44.entities.Alert.create({
+              symbol: t.symbol,
+              title: `Could not close ${t.symbol} on ${managed.conn.label}`,
+              message: sell.message,
+              mode: "live",
+              kind: "order_failed",
+              severity: "danger",
+              trade_id: t.id,
+            });
           if (Object.keys(extraUpdates).length)
             await base44.entities.Trade.update(t.id, extraUpdates);
           return false;

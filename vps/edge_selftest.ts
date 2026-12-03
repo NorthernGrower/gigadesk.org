@@ -19,6 +19,7 @@ import {
   krakenReachable,
   pauseReason,
   everVerified,
+  edgeRefused,
 } from "../base44/shared/exchanges.ts";
 
 let passed = 0;
@@ -193,9 +194,10 @@ assert(/The edge in front of Kraken/.test(refusalWords), "it names the exchange 
 assert(/in about a minute/.test(refusalWords), "a refusal at the edge alone is retried in about a minute");
 const blockedWords = pauseReason("Kraken", edgeAndBlocked);
 assert(
-  /not retrying until this app can reach the exchange again/.test(blockedWords),
-  "an app that cannot reach the exchange says the retry waits for the route",
+  /once this app can reach the exchange/.test(blockedWords),
+  "an app that cannot reach the exchange says the read waits for the route",
 );
+assert(/keeps trying its exits/.test(blockedWords), "and says its exits keep going meanwhile");
 assert(!/\(52[0-6]/.test(blockedWords) && !/Cloudflare \d/.test(blockedWords), "and still shows no raw code");
 assert(/The edge in front of the exchange/.test(pauseReason("", edgeOnly)), "a connection with no label names the exchange instead");
 
@@ -228,5 +230,28 @@ assert(
 );
 assert(!everVerified({ status: "error" }), "and neither is a bare error");
 assert(!everVerified(null), "and no row is no verified key");
+
+// ---- 14. an edge refusal is not a lockout: a close never waits it out
+// The refusal never reached the exchange, so nothing was sent and nothing
+// counts — while a stop that waits out the pause sat open for as long as the
+// edge kept refusing.
+assert(edgeRefused({ status: "unreachable" }), "a row recorded as an edge refusal is one");
+assert(edgeRefused({ status: "error", status_message: edgeOnly }), "as is a row flagged by one before this state existed");
+assert(
+  !edgeRefused({ status: "connected" }),
+  "a verified row is not a refusal, so nothing here holds a close waiting",
+);
+assert(
+  !edgeRefused({
+    status: "error",
+    status_message: "Kraken error: Kraken temporarily locked this key after repeated failed attempts — wait about 15 minutes, then reconnect",
+  }),
+  "a lockout still pauses its closes: a signed order placed into it extends the lock",
+);
+assert(
+  !edgeRefused({ status: "error", status_message: "Kraken error: Kraken rejected the API key — check it was copied in full" }),
+  "so does a rejected key",
+);
+assert(!edgeRefused(null), "and no row is no refusal");
 
 console.log(`edge self-test: ${passed} assertions passed`);

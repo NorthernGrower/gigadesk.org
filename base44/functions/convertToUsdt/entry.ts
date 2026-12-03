@@ -4,6 +4,7 @@ import {
   accountValueUsd,
   pickFundingQuote,
   isBackedOff,
+  edgeRefused,
   keepBalances,
 } from "../../shared/exchanges.ts";
 import { decryptSecret } from "../../shared/crypto.ts";
@@ -29,7 +30,9 @@ export default async function (req) {
       return Response.json({ error: "Connection not found" }, { status: 404 });
     if (conn.exchange !== "kraken")
       return Response.json({ ok: false, message: "Fiat conversion is available on Kraken connections only" });
-    if (isBackedOff(conn))
+    // a locked key needs silence to clear; an edge refusal never reached the
+    // exchange, so the conversion may still go out through it
+    if (isBackedOff(conn) && !edgeRefused(conn))
       return Response.json({ ok: false, message: `Kraken is paused until ${conn.backoff_until} after the last failed read — try again shortly` });
 
     const cfg = {

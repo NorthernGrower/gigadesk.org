@@ -1,7 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
 import { asArray, round, fetchLivePrices } from '../../shared/market.ts';
 import { placeMarketOrder, resolveLiveConnection } from '../../shared/orders.ts';
-import { isBackedOff } from '../../shared/exchanges.ts';
+import { isBackedOff, edgeRefused } from '../../shared/exchanges.ts';
 import { liveRule, liveRulesView, lockSettings } from '../../shared/deskRules.ts';
 import { btcBookView } from '../../shared/bookRules.ts';
 import { toUsd } from '../../shared/quotes.ts';
@@ -84,8 +84,10 @@ export default async function (req) {
         .get(live.conn.id)
         .catch(() => null);
       // a locked key needs silence to clear: a signed close attempt would
-      // count against the lockout and extend it, so this pass waits it out
-      if (isBackedOff(connRow)) {
+      // count against the lockout and extend it, so this pass waits it out.
+      // An edge refusal never reached the exchange, so nothing was sent and
+      // nothing counts — a breached stop must never wait out that pause.
+      if (isBackedOff(connRow) && !edgeRefused(connRow)) {
         owners.push({ owner: config.created_by_id, skipped: "key lockout", closed: [] });
         continue;
       }
