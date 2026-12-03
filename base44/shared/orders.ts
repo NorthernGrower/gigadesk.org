@@ -153,6 +153,9 @@ export async function placeMarketOrder(cfg, paramsIn) {
     // keeps a corrupt row from selling whatever else sits in the wallet
     if (!(want > 0))
       return { ok: false, message: `This position records no quantity, so there is nothing of its own to sell` };
+    // a share that rounds below a whole unit of the pair is not an order either
+    if (!(capped > 0))
+      return { ok: false, message: `This position's own share of ${asset} is too small to sell — it was left open` };
     params = { ...params, quantity: capped };
   }
   // quoteAsset is the funding asset resolved from the account's balances
