@@ -101,10 +101,10 @@ export default async function (req) {
     ]);
     const context = marketContext({
       desk,
-      // a desk running V3 never reads the score bar, so its setups are not
-      // labelled against a bar it does not use
-      scored: view.v3_algo !== true,
-      scoreBar: view.v3_algo === true ? 0 : entryRulesFor(view, desk).min_score,
+      // V3 governs the entries, so the note never labels a setup against a
+      // score bar the desk no longer gates on
+      scored: false,
+      scoreBar: 0,
       nowMs,
       signals: list(signalPage),
       alerts: list(alertPage),

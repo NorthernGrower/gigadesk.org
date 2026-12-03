@@ -105,7 +105,6 @@ export function rulesSnapshot({ desk, book = "USD", view = null, btcAbove200d = 
     harmonic_algo: v.harmonic_algo === true,
     always_take_top: v.always_take_top === true,
     engine_v2: v.engine_v2 !== false,
-    combo_engine: v.combo_engine !== false,
     margin_engine: v.margin_engine === true,
     pyramid: v.pyramid === true,
     // the market the entry was judged in, when the cycle read it

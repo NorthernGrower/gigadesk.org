@@ -3,7 +3,7 @@ import { fetchMarkets, fetchCandles, round } from "../../shared/market.ts";
 import { analyzeCoin } from "../../shared/strategy.ts";
 import { ema, rsi, macd, bollinger } from "../../shared/indicators.ts";
 import { asArray } from "../../shared/market.ts";
-import { entryRulesFor, gateReason } from "../../shared/entryRules.ts";
+import { evaluateV3, v3Plan, btcTrendUp } from "../../shared/v3algo.ts";
 import { liveRulesView } from "../../shared/deskRules.ts";
 import { resolveDeskVenue, resolveBtcVenue, resolveBtcSymbols } from "../../shared/scan.ts";
 
@@ -119,13 +119,31 @@ export default async function (req) {
 
     const config = deskConfig;
     const desk = config?.active_desk === "live" ? "live" : "paper";
-    // the live desk gates by its own saved rules, never the paper config's
-    const rules = entryRulesFor(desk === "live" ? liveRulesView(config) : config, desk);
+    // the desk trades V3: its gates are a daily read, so this check is the same
+    // read the cycle makes for this coin — the profile and BTC's own 200-day
+    // trend included — and not the scored gate the scan only ranks with
+    const [dayCandles, btcDaily] = await Promise.all([
+      timeframe === "1d" ? candles : fetchCandles(symbol, "1d", 260, venue, quote).catch(() => null),
+      fetchCandles("BTC", "1d", 260, venue).catch(() => null),
+    ]);
+    const view = desk === "live" ? liveRulesView(config) : config;
+    const v3 = dayCandles && btcDaily
+      ? evaluateV3({
+          candles: dayCandles,
+          btcAboveSma200: btcTrendUp(btcDaily),
+          profile: view?.v3_profile || "loose",
+        })
+      : null;
     snapshot.entry_check = {
       desk,
       book: quote,
-      min_score: quote === "BTC" ? 70 : rules.min_score,
-      reason: quote === "BTC" ? null : gateReason(snapshot, desk, rules),
+      engine: "v3",
+      // the plan must also produce a usable stop, exactly as the cycle requires
+      reason: !v3
+        ? "No daily read for this coin this cycle"
+        : v3.state === "entry" && v3Plan({ entryPx: snapshot.price, atr: v3.atr })
+          ? null
+          : v3.reason || "No 2xATR stop can be placed at this price",
     };
 
     const closes = candles.map((c) => c.c);
