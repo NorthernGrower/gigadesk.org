@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
-import { readAccount, accountValueUsd, backoffUntil, isBackedOff, keepBalances, krakenReachable, pauseReason } from '../../shared/exchanges.ts';
+import { readAccount, accountValueUsd, backoffUntil, isBackedOff, keepBalances, krakenReachable, pauseReason, everVerified } from '../../shared/exchanges.ts';
 import { encryptSecret, decryptSecret } from '../../shared/crypto.ts';
 
 const SAFE_FIELDS = [
@@ -82,7 +82,7 @@ export default async function(req) {
     // a refusal says nothing about a key nothing has verified yet either: it
     // waits for a read that reaches the exchange rather than trading on a
     // guess, while a key that was verified keeps its standing
-    const verified = conn.status === 'connected' || conn.status === 'unreachable';
+    const verified = everVerified(conn);
     const statusMessage = transient ? pauseReason(conn.label || conn.exchange, detail) : account.message;
 
     const patch = {

@@ -146,6 +146,25 @@ export const pauseReason = (label, message) => {
         : `retrying in about ${minutes} minutes`;
   return `The edge in front of ${label || "the exchange"} could not be reached from this app — nothing was sent and your key was not tried. The desk is ${wait}.`;
 };
+
+// The words a stored row carries when its last read was refused at the edge:
+// the refusal's own message from before this state existed, and the plain one
+// this desk writes now. A rejected key's message never contains either.
+const EDGE_REFUSAL_TEXT = /refused the request before it reached|could not be reached from this app/i;
+
+/**
+ * Whether a stored connection holds a key that was verified, so a refusal at
+ * the exchange's edge may be recorded as 'unreachable' instead of flipping it
+ * to 'error'. Rows flagged before that state existed recorded the edge
+ * refusal in their own message: the key was never tried then either, so they
+ * count as verified and are lifted by the next refusal, instead of leaving the
+ * desk stopped over a blip until the user thinks to check by hand.
+ */
+export const everVerified = (row) =>
+  Boolean(row) &&
+  (row.status === "connected" ||
+    row.status === "unreachable" ||
+    (row.status === "error" && EDGE_REFUSAL_TEXT.test(String(row.status_message || ""))));
 // Two readers hitting the same key within seconds can trip the exchange's
 // rate limiter, so a balance read that just happened is good enough
 export const balanceJustRead = (conn) =>

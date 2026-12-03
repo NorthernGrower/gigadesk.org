@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
-import { EXCHANGES, readAccount, keepBalances, krakenReachable, pauseReason } from '../../shared/exchanges.ts';
+import { EXCHANGES, readAccount, keepBalances, krakenReachable, pauseReason, everVerified } from '../../shared/exchanges.ts';
 import { encryptSecret } from '../../shared/crypto.ts';
 
 const SAFE_FIELDS = [
@@ -68,7 +68,7 @@ export default async function(req) {
     // keeps its standing; a key nothing has verified yet stays unverified,
     // because the refusal says nothing about it either way.
     const transient = !account.ok && account.transient === true;
-    const verified = Boolean(mine && (mine.status === 'connected' || mine.status === 'unreachable'));
+    const verified = everVerified(mine);
 
     const patch = {
       exchange,

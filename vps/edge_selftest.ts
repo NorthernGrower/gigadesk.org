@@ -18,6 +18,7 @@ import {
   isBackedOff,
   krakenReachable,
   pauseReason,
+  everVerified,
 } from "../base44/shared/exchanges.ts";
 
 let passed = 0;
@@ -197,5 +198,28 @@ assert(
 );
 assert(!/\(52[0-6]/.test(blockedWords) && !/Cloudflare \d/.test(blockedWords), "and still shows no raw code");
 assert(/The edge in front of the exchange/.test(pauseReason("", edgeOnly)), "a connection with no label names the exchange instead");
+
+// ---- 13. a row flagged by an edge refusal before this state existed is lifted
+// by the next refusal, not left stopped until a manual check it never needed
+assert(everVerified({ status: "connected" }), "a verified row counts as verified");
+assert(everVerified({ status: "unreachable" }), "and one already recorded as an edge refusal does too");
+assert(
+  everVerified({ status: "error", status_message: `Kraken error: ${edgeOnly}` }),
+  "a row flagged by an edge refusal before this state existed is lifted",
+);
+assert(
+  everVerified({ status: "error", status_message: pauseReason("Kraken", edgeOnly) }),
+  "as is one that already carries the plain words",
+);
+assert(
+  !everVerified({
+    status: "error",
+    status_message:
+      "Kraken error: Kraken rejected the API key — check it was copied in full — Kraken answers this app's public data (200 in 340ms) (Cloudflare ray 8f2a1b-KIX)",
+  }),
+  "a rejected key is never lifted, even when the probe's ray was recorded beside it",
+);
+assert(!everVerified({ status: "error" }), "and neither is a bare error");
+assert(!everVerified(null), "and no row is no verified key");
 
 console.log(`edge self-test: ${passed} assertions passed`);

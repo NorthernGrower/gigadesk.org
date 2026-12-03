@@ -3,7 +3,7 @@ import { fetchMarkets, fetchBtcMarkets, fetchCandles, fetchLivePrices, chunk, as
 import { analyzeCoin } from "../../shared/strategy.ts";
 import { scanBoard, resolveDeskVenue, resolveBtcVenue, resolveBtcSymbols } from "../../shared/scan.ts";
 import { QUOTE_ASSET, placeMarketOrder, resolveLiveConnection } from "../../shared/orders.ts";
-import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, btcUsdRate, keepBalances, isBackedOff, backoffUntil, balanceJustRead, krakenReachable, pauseReason, SHORT_VENUES } from "../../shared/exchanges.ts";
+import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, btcUsdRate, keepBalances, isBackedOff, backoffUntil, balanceJustRead, krakenReachable, pauseReason, everVerified, SHORT_VENUES } from "../../shared/exchanges.ts";
 import { entryContext, excursionOf, loadLessons, outcomeFields, recordLesson, riskPctAt, rulesSnapshot } from "../../shared/learn.ts";
 import { entryMinimum, liveEntrySize } from "../../shared/entryRules.ts";
 import { loadSmartBias } from "../../shared/smartmoney.ts";
@@ -3360,10 +3360,7 @@ export default async function (req) {
           // a transient refusal says nothing about the key: one whose read was
           // already verified keeps trading on its own state, while a key
           // nothing has verified yet is never lifted by a refusal either way
-          ...(acct.transient &&
-          (managed.info.status === "connected" || managed.info.status === "unreachable")
-            ? { status: "unreachable" }
-            : {}),
+          ...(acct.transient && everVerified(managed.info) ? { status: "unreachable" } : {}),
           // the desk shows this connection's own last message, so a failure
           // that followed a success must replace it — otherwise the page keeps
           // reporting whatever the previous failure said
