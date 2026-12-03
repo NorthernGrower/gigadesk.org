@@ -291,7 +291,9 @@ assert(/deskAdopted\.current = bot\.config\.id/.test(dash), "nor a desk switch")
 assert(refusesDollarBtcSell({ symbol: "ETH", side: "sell", quote: "USD" }) === false, "an ordinary alt sell is allowed");
 assert(refusesDollarBtcSell({ symbol: "SOL", side: "sell", quote: "BTC" }) === true, "the dollar book never sells a BTC-quoted market");
 assert(refusesDollarBtcSell({ symbol: "SOL", side: "sell", quote: "BTC", book: "BTC" }) === false, "the Bitcoin book closes its own");
-assert(refusesDollarBtcSell({ symbol: "SOL", side: "sell", quote: "USD" }) === false, "a dollar-quoted sale is not this rule's business");
+assert(refusesDollarBtcSell({ symbol: "SOL", side: "sell", quote: "USD", book: "BTC" }) === true, "and the Bitcoin desk never sells a dollar-quoted position");
+assert(refusesDollarBtcSell({ symbol: "ETH", side: "sell", quote: "USD", book: "USD" }) === false, "the dollar desk closes its own dollar position");
+assert(refusesDollarBtcSell({ symbol: "ETH", side: "sell", quote: "USD" }) === false, "a dollar-quoted sale is not this rule's business");
 assert(refusesDollarBtcSell({ symbol: "ETH", side: "buy", quote: "USD" }) === false, "an ordinary buy is allowed");
 assert(refusesDollarBtcSell({ symbol: "BTC", side: "buy", quote: "USD" }) === false, "a BTC buy is not this rule's business");
 assert(refusesDollarBtcSell({ symbol: "BTC", side: "sell", quote: "USD" }) === true, "a dollar sell of BTC is refused");

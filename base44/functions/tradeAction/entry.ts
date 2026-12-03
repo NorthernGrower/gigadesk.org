@@ -122,12 +122,8 @@ export default async function (req) {
         symbol: "BTC",
         side: "sell",
         quantity: round(amountBtc, 8),
-        // the Bitcoin desk's own cash, and only as much of it as this sale asked
-        // for: `owned` is the ceiling the order path holds the sale to
-        owned: round(amountBtc, 8),
         price,
-        // the Bitcoin desk's own sale: the order path refuses this one from the
-        // dollar book, and this is what says which book is asking
+        // the Bitcoin desk's own sale, in the Bitcoin book
         book: "BTC",
       });
       if (!order.ok)
