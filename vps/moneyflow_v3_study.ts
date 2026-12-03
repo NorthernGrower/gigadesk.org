@@ -45,7 +45,11 @@ for (const symbol of SYMBOLS) {
   const cut1 = Math.floor(n * 0.5);
   const cut2 = Math.floor(n * 0.75);
 
+  let lastExit = -1;
   for (let i = V3.min_bars; i < n - 1 - HORIZON; i++) {
+    // one position at a time, exactly as the cycle runs: a qualifying bar while
+    // the last trade is still open is not an entry the desk would take
+    if (i <= lastExit) continue;
     const ev = evaluateV3({ candles: bars.slice(0, i + 1), btcAboveSma200: true, profile: "loose", atrBand: [0, 100] });
     if (!ev || ev.state !== "entry") continue;
     const plan = v3Plan({ entryPx: bars[i].c, atr: ev.atr });
@@ -56,22 +60,32 @@ for (const symbol of SYMBOLS) {
     // the stop the live rule would hold, moved to the fill
     const stop = entry - risk;
     let exit = null as number | null;
+    let exitIdx = i + HORIZON;
     for (let j = i + 1; j <= i + HORIZON; j++) {
       if (bars[j].l <= stop) {
         exit = stop;
+        exitIdx = j;
         break;
       }
     }
     if (exit == null) exit = bars[i + HORIZON].c;
+    lastExit = exitIdx;
     const r = (exit - entry) / risk - (COST * entry) / risk;
 
-    const wide = readAt(cho, slope, i);
+    // what the flow was doing on the signal bar. A trough from below zero is
+    // rare here and is kept as its own group, because V3 buys strength while
+    // that read is a bounce out of distribution: they can coexist, but rarely.
+    const read = readAt(cho, slope, i);
     const strict = readAt(cho, slope, i, 1.2);
     const flow = strict.signal === "buy"
       ? "flow turned (1.2 RMS)"
-      : wide.trough
-        ? "trough, shallow"
-        : "no turn";
+      : read.phase === "inflow_accelerating"
+        ? "inflow accelerating"
+        : read.phase === "inflow_decelerating"
+          ? "inflow decelerating"
+          : read.reversal === "up"
+            ? "reversal up"
+            : "outflow";
     rows.push({ r, seg: i < cut1 ? 0 : i < cut2 ? 1 : 2, flow });
   }
 }
@@ -94,6 +108,8 @@ const group = (label: string, keep: (r: Row) => boolean) => {
 console.log(`V3 daily entries, ${SYMBOLS.length} pairs, deep pocket | 2xATR stop | ${HORIZON}-bar horizon\n`);
 console.log("group".padEnd(28), "n".padStart(5), "trainR".padStart(8), "valR".padStart(7), "oosR".padStart(7), "win%".padStart(6));
 group("all V3 entries", () => true);
+group("  inflow accelerating", (r) => r.flow === "inflow accelerating");
+group("  inflow decelerating", (r) => r.flow === "inflow decelerating");
+group("  outflow", (r) => r.flow === "outflow");
+group("  reversal up", (r) => r.flow === "reversal up");
 group("  flow turned (1.2 RMS)", (r) => r.flow === "flow turned (1.2 RMS)");
-group("  trough, shallow", (r) => r.flow === "trough, shallow");
-group("  no turn", (r) => r.flow === "no turn");
