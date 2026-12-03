@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
-import { readAccount, accountValueUsd, backoffUntil, isBackedOff, keepBalances } from '../../shared/exchanges.ts';
+import { readAccount, accountValueUsd, backoffUntil, isBackedOff, keepBalances, krakenReachable } from '../../shared/exchanges.ts';
 import { encryptSecret, decryptSecret } from '../../shared/crypto.ts';
 
 const SAFE_FIELDS = [
@@ -60,6 +60,20 @@ export default async function(req) {
     };
     const account = await readAccount(cfg);
 
+    // A failed read is ambiguous on screen: the exchange's edge refusing the
+    // request and the exchange rejecting the key read the same, and the two need
+    // opposite fixes — wait and retry, or replace the key. The public Time feed
+    // needs no key, so its answer is recorded beside the failure and the desk
+    // says which of the two it is. Diagnostic only: it never changes the result.
+    let statusMessage = account.message;
+    if (!account.ok) {
+      try {
+        statusMessage = `${account.message} — ${await krakenReachable()}`;
+      } catch (e) {
+        // a failed probe must never change what the check reports
+      }
+    }
+
     const patch = {
       // upgrade credentials stored before encryption existed (legacy rows)
       ...(String(conn.api_key || '').startsWith('enc1:') && String(conn.api_secret || '').startsWith('enc1:')
@@ -76,7 +90,9 @@ export default async function(req) {
       // and only the message records the blip. Flipping it to 'error' stopped
       // every new live entry over a hiccup the exchange never even saw.
       status: account.ok || (account.transient && conn.status === 'connected') ? 'connected' : 'error',
-      status_message: account.message.slice(0, 300),
+      // room for the failure plus the probe's verdict: the code alone named
+      // nothing, and the two possible causes need opposite responses
+      status_message: statusMessage.slice(0, 600),
       can_trade: account.canTrade,
       last_checked_at: new Date().toISOString(),
       // a failed read reports no holdings at all: writing that empty list over

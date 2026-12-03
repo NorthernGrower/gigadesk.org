@@ -16,6 +16,7 @@ import {
   edgeUnreached,
   edgeFailed,
   isBackedOff,
+  krakenReachable,
 } from "../base44/shared/exchanges.ts";
 
 let passed = 0;
@@ -37,7 +38,7 @@ const stub = (responses) => {
     calls.push(String(url));
     // the last response repeats, so a persistent outage stays persistent
     const r = reply.length > 1 ? reply.shift() : reply[0];
-    return new Response(r.body, { status: r.status });
+    return new Response(r.body, { status: r.status, headers: r.ray ? { "cf-ray": r.ray } : {} });
   };
 };
 const stubOffline = () => {
@@ -137,5 +138,27 @@ assert(
   "the Bitcoin holding still arrives as BTC",
 );
 assert(backoffMinutes(good.message) === 3, "a served read never names a pause");
+
+// ---- 9. a refusal that persists is bounded, and the probe names the side
+stub([EDGE_526]);
+res = await callJson("https://api.kraken.com/0/public/Time");
+assert(!res.ok && calls.length === 3, "a persistent refusal is tried three times, then reported");
+
+// ---- 10. the probe separates the edge from the exchange in plain words
+stub([{ status: 200, body: JSON.stringify({ error: [], result: { unixtime: 1 } }), ray: "8f2a1b-KIX" }]);
+const reachOk = await krakenReachable();
+assert(
+  /answers this app's public data \(200 in \d+ms\)/.test(reachOk),
+  "a served public read says Kraken answers from this app",
+);
+assert(/8f2a1b-KIX/.test(reachOk), "the probe names the edge that answered");
+
+stub([EDGE_526]);
+const reachEdge = await krakenReachable();
+assert(
+  /refused at the edge from this app too/.test(reachEdge),
+  "a refused public read names the edge, so the key was never tried",
+);
+assert(/52[0-6]/.test(reachEdge), "the probe reports the edge's own status");
 
 console.log(`edge self-test: ${passed} assertions passed`);

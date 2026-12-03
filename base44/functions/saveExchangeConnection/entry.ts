@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
-import { EXCHANGES, readAccount, keepBalances } from '../../shared/exchanges.ts';
+import { EXCHANGES, readAccount, keepBalances, krakenReachable } from '../../shared/exchanges.ts';
 import { encryptSecret } from '../../shared/crypto.ts';
 
 const SAFE_FIELDS = [
@@ -41,6 +41,19 @@ export default async function(req) {
 
     const account = await readAccount({ exchange, testnet, api_key: apiKey, api_secret: apiSecret, passphrase });
 
+    // A failed read is ambiguous on screen: the exchange's edge refusing the
+    // request and the exchange rejecting the key read the same, and the two need
+    // opposite fixes — wait and retry, or paste a different key. The public Time
+    // feed needs no key, so its answer is recorded beside the failure.
+    let statusMessage = account.message;
+    if (!account.ok) {
+      try {
+        statusMessage = `${account.message} — ${await krakenReachable()}`;
+      } catch (e) {
+        // a failed probe must never change what the save reports
+      }
+    }
+
     // the row this save replaces, read before the patch: a re-saved key keeps
     // the status and the saved holdings it already had when the read fails
     const existing = await base44.entities.ExchangeConnection.filter({ exchange }, { limit: 10 });
@@ -58,7 +71,9 @@ export default async function(req) {
       // a key that was already verified stays verified — one Cloudflare blip
       // during a re-save must not stop the desk from trading
       status: account.ok || (account.transient && mine && mine.status === 'connected') ? 'connected' : 'error',
-      status_message: account.message.slice(0, 300),
+      // room for the failure plus the probe's verdict: the code alone named
+      // nothing, and the two possible causes need opposite responses
+      status_message: statusMessage.slice(0, 600),
       can_trade: account.canTrade,
       key_hint: apiKey.length > 6 ? `••••${apiKey.slice(-4)}` : '••••',
       last_checked_at: new Date().toISOString(),

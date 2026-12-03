@@ -50,9 +50,9 @@ export const edgeUnreached = (status) => EDGE_UNREACHED.has(Number(status));
 export const edgeFailed = (status) =>
   EDGE_UNREACHED.has(Number(status)) || EDGE_AMBIGUOUS.has(Number(status));
 
-async function callJsonOnce(url, init = {}) {
+async function callJsonOnce(url, init = {}, timeout = 10000) {
   try {
-    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(10000) });
+    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeout) });
     const text = await res.text();
     let data = null;
     try {
@@ -60,21 +60,35 @@ async function callJsonOnce(url, init = {}) {
     } catch (e) {
       // non-json body
     }
-    return { ok: res.ok, status: res.status, data, text: text.slice(0, 200) };
+    return {
+      ok: res.ok,
+      status: res.status,
+      data,
+      text: text.slice(0, 200),
+      // the edge's own name for the request, when Cloudflare answered it: it
+      // separates a refusal at the edge from a key the exchange rejected
+      ray: res.headers.get("cf-ray") || null,
+    };
   } catch (e) {
-    return { ok: false, status: 0, data: null, text: (e && e.message) || "network error" };
+    return { ok: false, status: 0, data: null, text: (e && e.message) || "network error", ray: null };
   }
 }
 
-// One retry for an edge refusal, and nothing else: the request never reached
-// the exchange, so the retry is the first one it sees — it costs no rate-limit
-// slot and cannot duplicate an order. A refused read then usually succeeds on
-// the retry, and a blip no longer reaches the desk as a failed balance read.
+// Two retries for an edge refusal, and nothing else: the request never reached
+// the exchange, so a retry is the first one it sees — it costs no rate-limit
+// slot and cannot duplicate an order. A refused read usually succeeds on the
+// first retry, and the second covers an edge node that is refusing for longer.
+// The retries never run for anything else: a 504 / 524 was forwarded, and a
+// network error may have arrived with only the answer lost.
 export async function callJson(url, init = {}) {
-  const first = await callJsonOnce(url, init);
-  if (first.ok || !edgeUnreached(first.status)) return first;
-  await new Promise((r) => setTimeout(r, 1200));
-  return callJsonOnce(url, init);
+  const waits = [1200, 3000];
+  let out = await callJsonOnce(url, init);
+  for (const wait of waits) {
+    if (out.ok || !edgeUnreached(out.status)) return out;
+    await new Promise((r) => setTimeout(r, wait));
+    out = await callJsonOnce(url, init);
+  }
+  return out;
 }
 
 export const EXCHANGES = {
@@ -111,6 +125,26 @@ export const backoffUntil = (message) =>
 // rate limiter, so a balance read that just happened is good enough
 export const balanceJustRead = (conn) =>
   Boolean(conn && conn.balance_updated_at && Date.now() - Date.parse(conn.balance_updated_at) < 10000);
+
+/**
+ * Whether Kraken answers this app's own outbound requests at all, in plain
+ * words. A failed signed read is ambiguous on screen: the edge refusing the
+ * request and the exchange rejecting the key look identical, and the two need
+ * opposite fixes — wait and retry, or replace the key. The public Time feed
+ * needs no key, so its answer separates them, and Cloudflare's ray names the
+ * edge that answered. Never throws.
+ */
+export async function krakenReachable() {
+  const started = Date.now();
+  const res = await callJson("https://api.kraken.com/0/public/Time");
+  const ms = Date.now() - started;
+  const edge = res.ray ? ` (Cloudflare ray ${res.ray})` : "";
+  if (res.ok && res.data && Array.isArray(res.data.error) && res.data.error.length === 0)
+    return `Kraken answers this app's public data (200 in ${ms}ms)${edge}`;
+  if (edgeFailed(res.status))
+    return `Kraken's public data is refused at the edge from this app too (${res.status} in ${ms}ms)${edge} — the request never reaches the exchange, so the key was never tried`;
+  return `Kraken's public data answered ${res.status || "nothing"} in ${ms}ms${edge}`;
+}
 
 export async function readAccount(cfg) {
   if (cfg.exchange === "bybit") return bybitAccount(cfg);

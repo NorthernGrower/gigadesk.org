@@ -50,6 +50,14 @@ const ago = (iso) => {
   }
 };
 
+// A failure now carries the exchange's own words plus a probe's verdict, which
+// is far too long for a one-line pill: the first part stands in for it, and the
+// whole message stays on the exchange card under Settings.
+const brief = (text, max = 110) => {
+  const said = String(text || '');
+  return said.length > max ? `${said.slice(0, max - 1).trimEnd()}…` : said;
+};
+
 // The live desk, laid out exactly as the paper desk is, showing one book at a
 // time — the dollar market or the Bitcoin market, from the switch beside the
 // desk switch. The book changes every figure on the page: its balance, its
@@ -264,7 +272,7 @@ export default function LiveDesk({
     if (connection.status !== 'connected')
       return (
         <span className="flex items-center gap-1.5 text-[11px] text-rose-300">
-          <XCircle className="h-3.5 w-3.5" /> {connection.label}: {connection.status_message || connection.status}
+          <XCircle className="h-3.5 w-3.5" /> {connection.label}: {brief(connection.status_message || connection.status)}
         </span>
       );
     return (

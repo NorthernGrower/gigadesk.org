@@ -3,7 +3,7 @@ import { fetchMarkets, fetchBtcMarkets, fetchCandles, fetchLivePrices, chunk, as
 import { analyzeCoin } from "../../shared/strategy.ts";
 import { scanBoard, resolveDeskVenue, resolveBtcVenue, resolveBtcSymbols } from "../../shared/scan.ts";
 import { QUOTE_ASSET, placeMarketOrder, resolveLiveConnection } from "../../shared/orders.ts";
-import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, btcUsdRate, keepBalances, isBackedOff, backoffUntil, balanceJustRead, SHORT_VENUES } from "../../shared/exchanges.ts";
+import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, btcUsdRate, keepBalances, isBackedOff, backoffUntil, balanceJustRead, krakenReachable, SHORT_VENUES } from "../../shared/exchanges.ts";
 import { entryContext, excursionOf, loadLessons, outcomeFields, recordLesson, riskPctAt, rulesSnapshot } from "../../shared/learn.ts";
 import { entryMinimum, liveEntrySize } from "../../shared/entryRules.ts";
 import { loadSmartBias } from "../../shared/smartmoney.ts";
@@ -3321,6 +3321,13 @@ export default async function (req) {
         // keep the balance on the connection so a later failed read never
         // leaves the desk blank
         await base44.asServiceRole.entities.ExchangeConnection.update(managed.conn.id, {
+          // a served read heals the connection too: the desk used to keep the
+          // last failure it was shown forever, because only a manual check ever
+          // rewrote the status — so a key that was working again still read
+          // "Kraken error: error code: 526" on every cycle
+          status: "connected",
+          status_message: acct.message,
+          backoff_until: null,
           balance_usd: exchangeBalance,
           balance_updated_at: new Date().toISOString(),
           // the Bitcoin row always survives the cap (see keepBalances): a
@@ -3333,10 +3340,20 @@ export default async function (req) {
       } else {
         // never treat a failed read as current: the desk shows the failure
         balanceStale = true;
-        balanceError = acct.message;
+        // a failed read is ambiguous on screen — the exchange's edge refusing
+        // the request and the exchange rejecting the key look the same. The
+        // public Time feed needs no key, so its answer is recorded beside it
+        // and the desk says which of the two it is. Diagnostic only.
+        const probe = await krakenReachable().catch(() => "");
+        const reason = probe ? `${acct.message} — ${probe}` : acct.message;
+        balanceError = reason;
         // and every background reader backs the key off, so a failed read is
         // never retried straight into an exchange-side lockout
         await base44.asServiceRole.entities.ExchangeConnection.update(managed.conn.id, {
+          // the desk shows this connection's own last message, so a failure
+          // that followed a success must replace it — otherwise the page keeps
+          // reporting whatever the previous failure said
+          status_message: reason.slice(0, 600),
           backoff_until: backoffUntil(acct.message),
         });
         // but the last saved balance still beats a blank figure
