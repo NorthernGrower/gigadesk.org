@@ -1,7 +1,7 @@
 // Market order execution for the supported exchanges. Server-side only: this
 // module must never be imported from the frontend. Every request is bounded by
 // a 10s timeout and refusals are returned as values, never thrown.
-import { callJson, hmacHex, hmacB64, sha256Hex, b64ToBytes, enc, toBase64, kucoinAuthHeaders, krakenSign, krakenNonce, krakenSignedCall, withKrakenSlot, KRAKEN_MESSAGES, fetchMarketConstraints, readAccount, everVerified } from "./exchanges.ts";
+import { callJson, hmacHex, hmacB64, sha256Hex, b64ToBytes, enc, toBase64, kucoinAuthHeaders, krakenSign, krakenNonce, krakenSignedCall, withKrakenSlot, KRAKEN_MESSAGES, fetchMarketConstraints, everVerified } from "./exchanges.ts";
 import { decryptSecret } from "./crypto.ts";
 import { round, fetchLivePrices, KRAKEN_HOST } from "./market.ts";
 import { refusesDollarBtcSell } from "./quotes.ts";
@@ -91,64 +91,20 @@ export async function placeMarketOrder(cfg, paramsIn) {
   }
   let params = paramsIn;
   const side = params.side === "sell" ? "sell" : "buy";
-  // A close can never sell more than the account actually holds: exchanges
-  // that charge fees in the base asset (Kraken does) leave less than the
-  // recorded buy quantity, and selling the recorded amount is refused with
-  // EOrder:Insufficient funds — stranding the position. Cap the sell to the
-  // real holding, minus a small buffer so the fee never overshoots again.
-  // A margin short OPEN also sells without holdings: it is placed as a Kraken
-  // margin order backed by the margin account, not by owned assets, so the
-  // hold cap and dust check below (which are about closing a spot position)
-  // do not apply to it.
+  // A close sells exactly the amount the trade bought — the quantity recorded
+  // when the buy filled — and never a coin more. NOT the exchange wallet's
+  // total: the other book may hold the same coin in that wallet, and selling
+  // its share would hand that book's coins over. If the exchange refuses the
+  // sale (a fee charged in the base asset leaves a little less than the buy),
+  // that refusal is the desk's to report — it must never sell any other size.
+  // A margin short open also sells without holdings: it is a Kraken margin
+  // order backed by the margin account, not by owned assets.
   if (side === "sell" && params.margin !== true) {
-    // a close sells exactly the amount the trade bought — the quantity on the
-    // row — and never a coin more. The one cap is the wallet's own holding
-    // (minus a fee buffer): exchanges that charge fees in the base asset
-    // (Kraken does) hold less than the recorded buy, and selling the recorded
-    // amount is refused with EOrder:Insufficient funds, stranding the position.
     const want = Number(params.quantity) || 0;
     // a row that records no quantity has nothing of its own to sell: refusing it
     // keeps a corrupt row from selling whatever else sits in the wallet
     if (!(want > 0))
       return { ok: false, message: `This position records no quantity, so there is nothing of its own to sell` };
-    const acct = await readAccount({
-      exchange: cfg.exchange,
-      testnet: Boolean(cfg.testnet),
-      api_key: cfg.api_key,
-      api_secret: cfg.api_secret,
-      passphrase: cfg.passphrase || "",
-    });
-    if (!acct.ok) return { ok: false, message: `Could not read the account before closing: ${acct.message}` };
-    const asset = String(params.symbol || "").toUpperCase();
-    const held = (acct.balances || []).find((b) => b && b.asset === asset);
-    const total = held ? Number(held.total) || 0 : 0;
-    const capped = round(Math.min(want, total * 0.995), 8);
-    // dust: the account holds less than the pair's minimum sellable amount and
-    // the leftover is worth under a dollar — no exchange order can ever close
-    // this position, so the caller books the close on the desk instead of
-    // stranding it open behind an order the exchange always refuses
-    const pair0 = `${asset}${
-      String(params.quote || "").toUpperCase() === "BTC"
-        ? (cfg.exchange === "kraken" ? "XBT" : "BTC")
-        : (cfg.quoteAsset || QUOTE_ASSET[cfg.exchange] || "USDT")
-    }`;
-    const cons = total > 0 ? await fetchMarketConstraints(cfg) : null;
-    const minQty = cons && cons.get(pair0) ? Number(cons.get(pair0).minQty) || 0 : 0;
-    const px =
-      total > 0 && minQty > 0 && capped < minQty
-        ? (await fetchLivePrices([asset])).get(asset) || 0
-        : 0;
-    if (total <= 0 || (minQty > 0 && capped < minQty && capped * px < 1))
-      return {
-        ok: false,
-        dust: true,
-        held_qty: round(total, 8),
-        message: `The account holds ${round(total, 8)} ${asset}, below the exchange's minimum sellable amount`,
-      };
-    // a share that rounds below a whole unit of the pair is not an order either
-    if (!(capped > 0))
-      return { ok: false, message: `This position's own ${asset} is too small to sell — it was left open` };
-    params = { ...params, quantity: capped };
   }
   // quoteAsset is the funding asset resolved from the account's balances
   // (USD or USDT on Kraken) — orders settle in the pair's quote currency. A

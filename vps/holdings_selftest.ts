@@ -109,8 +109,12 @@ assert(
   "the order path sells the quantity the position recorded",
 );
 assert(
-  /Math\.min\(want, total \* 0\.995\)/.test(ordersSrc),
-  "and caps every sale at the wallet's holding, not at the account's total",
+  /const want = Number\(params\.quantity\) \|\| 0/.test(ordersSrc),
+  "a close sells the quantity the trade bought",
+);
+assert(
+  !/total \* 0\.995/.test(ordersSrc) && !/readAccount\(/.test(ordersSrc),
+  "and never the exchange wallet's holding: what another book holds there is not this close's",
 );
 assert(
   /if \(refusesDollarBtcSell\(paramsIn\)\)/.test(ordersSrc),
