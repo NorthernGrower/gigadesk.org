@@ -165,6 +165,7 @@ export const everVerified = (row) =>
   (row.status === "connected" ||
     row.status === "unreachable" ||
     (row.status === "error" && EDGE_REFUSAL_TEXT.test(String(row.status_message || ""))));
+
 // Two readers hitting the same key within seconds can trip the exchange's
 // rate limiter, so a balance read that just happened is good enough
 export const balanceJustRead = (conn) =>
