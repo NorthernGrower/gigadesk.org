@@ -83,7 +83,7 @@ assert(spring.range.climaxIdx === 55 && spring.range.arIdx === 56, "and names th
 const springCase = resolveWyckoffCase(bars, spring);
 assert(springCase.decided === true && springCase.targetFirst === true, "the range top came before a new low under the spring");
 assert(springCase.stop === 97 && springCase.target === 101, "the spring's own low is the barrier under it");
-assert(Math.abs(springCase.expected - 4 / 8) < 1e-9, "chance alone gives the target half of the two distances");
+assert(Math.abs(springCase.expected - 2.2 / 4) < 1e-9, "chance alone weighs the two distances, 2.2 against 1.8");
 assert(springCase.bars === 1, "and it is one bar away");
 
 // the other way: a new low under the spring first
