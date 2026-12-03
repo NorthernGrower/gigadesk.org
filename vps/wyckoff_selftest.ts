@@ -45,11 +45,13 @@ const nullTable = [
 ];
 const nullRead = reachedShare(nullTable);
 assert(nullRead === null, "four cases are not enough to say a share");
-const twenty = Array.from({ length: 20 }, (_, i) => oneCase(i % 2 ? 2 : 8, i % 2 ? 8 : 2));
+// ten of twenty reached the target, and on a 2 against 8 case chance alone
+// gives it one in five
+const twenty = Array.from({ length: 20 }, (_, i) => ({ ...oneCase(2, 8), targetFirst: i % 2 === 0 }));
 const each = reachedShare(twenty);
 assert(each != null && each.n === 20, "twenty cases is the measured floor");
 assert(Math.abs(each.share - 0.5) < 1e-9, "ten of twenty reached the target first");
-assert(Math.abs(each.expected - 0.5) < 1e-9, "and chance alone gives the same half here");
+assert(Math.abs(each.expected - 0.2) < 1e-9, "and chance alone gives the target one in five");
 
 // ---- the events, on a series built to fire each one
 const bars: Bar[] = [];
