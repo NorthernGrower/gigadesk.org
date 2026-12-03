@@ -17,8 +17,10 @@ type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
 // series is that height once the period is filled
 const flatBars: Bar[] = Array.from({ length: 30 }, (_, i) => ({ t: i * 3600000, o: 100, h: 100.5, l: 99.5, c: 100, v: 100 }));
 const atr = atrSeries(flatBars, 14);
-assert(Math.abs(atr[13] - 1) < 0.001, "a flat bar's ATR is its own range");
-assert(atr[29] === atr[13], "and it holds after the period");
+// the first value needs a full period of true ranges: bars 1 through 14
+assert(atr[13] === 0, "the ATR needs a full period before it reads");
+assert(Math.abs(atr[14] - 1) < 0.001, "a flat bar's ATR is its own range");
+assert(atr[29] === atr[14], "and it holds after the period");
 
 // ---- the null baseline: with no edge the target wins in stop / (stop + target)
 // of cases, which is the column the script compares against
