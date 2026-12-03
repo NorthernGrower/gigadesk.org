@@ -112,8 +112,8 @@ assert(gateReason({ ...longRow(), score: 65 }, "paper", atBar(60)) === null, "lo
 // the gate stack is gone
 const adx20 = { ...longRow(), indicators: { ...longRow().indicators, adx: 21 } };
 assert(gateReason(adx20, "paper", atBar(70)) === null, "the ADX of a bar is no longer a scored gate");
-const quietVolume = { ...longRow(), indicators: { ...longRow().indicators, vol_ratio: 1.5, vol_ratio_3: 1.5 } };
-assert(gateReason(quietVolume, "paper", atBar(70))?.includes("volume under"), "too quiet a bar is still no activity");
+const quietVolume = { ...longRow(), indicators: { ...longRow().indicators, vol_ratio: 0, vol_ratio_3: 0 } };
+assert(gateReason(quietVolume, "paper", atBar(70)) === "no recent trading activity", "a bar with no volume and no flow is no activity");
 
 // ---------------------------------------------------------------- engines
 
