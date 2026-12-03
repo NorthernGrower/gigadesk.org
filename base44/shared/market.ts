@@ -329,15 +329,17 @@ async function saveMarketsToDb(db, coins) {
   }
 }
 
-// Where every Kraken call goes. Kraken's edge refuses this app host's requests
-// outright (Cloudflare 526: the request never reaches the exchange, so no key is
-// ever tried) for hours at a time, while it answers the desk's own relay on the
-// user's server — so that relay is the address the app talks to. It forwards the
-// path, headers and body untouched: the signature already covers the path Kraken
-// itself sees, and the API secret never leaves this app (the relay only sees a
-// request that is already signed). Set it to "https://api.kraken.com" to talk to
-// the exchange directly again.
-export const KRAKEN_HOST = "https://xecutr.cloud/kraken";
+// Where every Kraken call goes: the exchange itself. Kraken's edge can refuse
+// this app host's address outright (Cloudflare 526: the request never reaches
+// the exchange, so no key is ever tried and nothing is ordered) for hours at a
+// time, and no code in this app can reach an address that refuses it. A relay
+// Kraken does answer can stand in — set this to "https://<relay>/kraken", where
+// the relay forwards /kraken/* to https://api.kraken.com/* with the path,
+// headers and body untouched (the signature already covers the path Kraken
+// itself sees, and the API secret never leaves this app). It is off by default:
+// the traffic is this app's, and moving it onto another address is a decision
+// for whoever owns that address, never a fix to slip in.
+export const KRAKEN_HOST = "https://api.kraken.com";
 
 // ---- Venue-native market data -------------------------------------------
 // A desk that trades on Kraken, Bybit or KuCoin must scan that venue's own

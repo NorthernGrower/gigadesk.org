@@ -336,8 +336,8 @@ assert(
 );
 const hostSrc = Deno.readTextFileSync(new URL("../base44/shared/market.ts", import.meta.url));
 assert(
-  /export const KRAKEN_HOST = "https:\/\/[a-z0-9.-]+\/kraken"/.test(hostSrc),
-  "every Kraken call goes through the desk's own relay, not the address Kraken's edge refuses",
+  /export const KRAKEN_HOST = "https:\/\/[a-z0-9.-]+"/.test(hostSrc),
+  "every Kraken call goes through one host constant, so its address changes in one place",
 );
 assert(/const venueBtcUsd = await btcUsdRate\(/.test(cycleSrc), "the cycle asks the venue for the rate");
 assert(
