@@ -1,6 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
 import { liveRulesView } from "../../shared/deskRules.ts";
-import { entryRulesFor } from "../../shared/entryRules.ts";
 import { fetchCandles } from "../../shared/market.ts";
 import { briefingPrompt, cleanBriefing, decayReport, deskDigest, learningReport, marketContext, structureRead, BRIEFING_SCHEMA } from "../../shared/analyst.ts";
 

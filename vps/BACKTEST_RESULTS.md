@@ -597,3 +597,13 @@ noise at its original one, so it was dead code a book could be told to trust. Th
 gate half was not removed — it became the combo stack, which is the separate
 switch (`combo_engine`) that produced −4% against −61%. `vps/champion_backtest.ts`
 was deleted with the layer; the table above is its record.
+
+
+**The gate stack was removed too, and V3 is what replaced it.** The table
+above is the reason it could not simply be deleted: without it the same engine
+lost 61% of a $10,000 account in a year at a 64% drawdown. So the gates went,
+V3 took their place as the desk's entry policy with no switch, and the scored
+gate stayed only as a check. V3's own record, measured out of sample over 29
+trades: **+5.51% a trade at 68 bps** and +4.89% at 130 bps (see
+`candlestick/docs/V3_RESULTS.md`), long only, on daily bars, with a 2xATR stop
+and a 15-bar horizon — the one strategy that cleared the promotion bar.

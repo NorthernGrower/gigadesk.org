@@ -5,7 +5,6 @@ import { scanBoard, resolveDeskVenue, resolveBtcVenue, resolveBtcSymbols } from 
 import { QUOTE_ASSET, placeMarketOrder, resolveLiveConnection } from "../../shared/orders.ts";
 import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, btcUsdRate, keepBalances, isBackedOff, backoffUntil, balanceJustRead, SHORT_VENUES } from "../../shared/exchanges.ts";
 import { entryContext, excursionOf, loadLessons, outcomeFields, recordLesson, riskPctAt, rulesSnapshot } from "../../shared/learn.ts";
-import { collectGateLocks, raiseGateLockAlerts } from "../../shared/rulelock.ts";
 import { entryMinimum, liveEntrySize } from "../../shared/entryRules.ts";
 import { loadSmartBias } from "../../shared/smartmoney.ts";
 import { liveRule, liveRulesView, lockSettings } from "../../shared/deskRules.ts";
@@ -1269,7 +1268,6 @@ export default async function (req) {
     const opened = [];
     const proposed = [];
     let eligibleCount = null;
-    const deskDiag = {};
     let board = { rows: [], scannedCount: 0, universeCount: coins.length, summary: null, medianChange24h: 0, source: "cache" };
     let scanLog = null;
     let v3Summary = null;
@@ -2317,10 +2315,6 @@ export default async function (req) {
             spendable_quote: spendableQuote, budget_cap: liveBudgetCap, planned: plans },
           paper: { qualifying: paperWanted.filter(r => !openSetFor("paper").has(String(r.symbol || "").toUpperCase()))
             .map(r => ({ symbol: r.symbol, side: r.side, score: r.score })) },
-          rule_lock: collectGateLocks(tradable, gateReason, { desks: ["live", "paper"],
-            slots: { live: liveMaxOpen - liveOpenCount, paper: paperMaxOpen - paperOpenCount },
-            blocked: { live: blockedLive, paper: blockedPaper },
-            taken: { live: plans.length, paper: paperWanted.length } }),
           v3: v3Summary });
       }
       const takenSymbols = new Set([...liveWanted, ...paperWanted].map((r) => r.symbol));
@@ -3077,25 +3071,11 @@ export default async function (req) {
       } catch (err) {
         console.log(`BTC-quoted live leg failed: ${String((err && err.message) || err)}`);
       }
-
-      Object.assign(
-        deskDiag,
-        collectGateLocks(tradable, gateReason, {
-          desks: live.conn ? ["live", "paper"] : ["paper"],
-          slots: { live: liveMaxOpen - liveOpenCount, paper: paperMaxOpen - paperOpenCount },
-          blocked: { live: blockedLive, paper: blockedPaper },
-          taken: { live: liveSymbols.size, paper: paperWanted.length },
-        }),
-      );
     }
 
     if (dryRun) return Response.json({ dry_run: true, mode: config.mode, scanned: 0,
       live: {         entry_ready: live.conn != null && liveVerified && !isBackedOff(connRow), reason: live.reason, planned: [] },
       paper: { qualifying: [] }, reason: config.mode === "off" ? "Signals only" : "No open position slots" });
-
-    // rule-lock alerts: one warning per desk per 6 hours when the desk's own
-    // rules rejected every candidate the scan produced
-    if (!light) await raiseGateLockAlerts(base44, deskDiag, config.created_by_id);
 
     // ---- daily goal check. "Today" follows the user's clock, not UTC: the
     // old UTC-midnight boundary bucketed an evening trader's results into
@@ -3815,7 +3795,6 @@ export default async function (req) {
       },
       risk: paperRisk,
       diagnostics: { risk_error: riskError, v3_error: v3Error },
-      rule_lock: deskDiag,
       universe: board.universeCount,
       summary: board.summary,
       median_change_24h: board.medianChange24h,
