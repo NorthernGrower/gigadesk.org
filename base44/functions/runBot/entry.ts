@@ -2408,18 +2408,22 @@ export default async function (req) {
         return out.sort(byLegThenScore);
       };
       const liveReady = live.conn && liveVerified && !isBackedOff(connRow);
-      const liveGated = liveReady
+      // "always take the top picks" is a mode, not one more source: when it is
+      // on, the live desk buys the number of top picks its own rules set and
+      // nothing else — every scored gate, V3 plan and harmonic pattern is
+      // overridden for that pass, so no other engine can add a coin or take a
+      // pick's place. A live desk with it off keeps every source exactly as it
+      // ran before.
+      const liveTopOnly = liveReady && liveView.always_take_top === true;
+      const liveGated = liveReady && !liveTopOnly
         ? tradableLive
             .filter((r) => qualifies(r, "live"))
             .map((r) => withV3(r, "live"))
         : [];
-      // each source scans for itself and buys what it sees. With V3 on as well,
-      // the picks still run beside it: a coin found by both is one trade, opened
-      // by whichever claimed it first (see mergeCandidates).
-      const liveTop = liveReady && liveView.always_take_top === true
+      const liveTop = liveTopOnly
         ? topPicksFor(tradableLive, "live", topCount(liveView))
         : [];
-      const liveHarmonic = liveReady
+      const liveHarmonic = liveReady && !liveTopOnly
         ? harmonicCandidates(tradableLive, liveView, harmonicHits, blockedLive, "live")
         : [];
       // every rule that found a coin is recorded on the one trade it opens
@@ -2512,13 +2516,20 @@ export default async function (req) {
       // the live desk claims only setups it has an affordable plan for;
       // everything else stays in the paper pool
       const liveSymbols = new Set(livePlans.map((p) => p.r.symbol));
-      const paperGated = tradable
-        .filter((r) => !liveSymbols.has(r.symbol) && qualifies(r, "paper"))
-        .map((r) => withV3(r, "paper"));
-      const paperTop = paperView.always_take_top === true
+      // the paper desk's own mode, as the live desk's: the top picks the rules
+      // set are the paper desk's only buys and nothing else may add one
+      const paperTopOnly = paperView.always_take_top === true;
+      const paperGated = paperTopOnly
+        ? []
+        : tradable
+            .filter((r) => !liveSymbols.has(r.symbol) && qualifies(r, "paper"))
+            .map((r) => withV3(r, "paper"));
+      const paperTop = paperTopOnly
         ? topPicksFor(tradable, "paper", topCount(paperView), liveSymbols)
         : [];
-      const paperHarmonic = harmonicCandidates(tradable, paperView, harmonicHits, blockedPaper, "paper");
+      const paperHarmonic = paperTopOnly
+        ? []
+        : harmonicCandidates(tradable, paperView, harmonicHits, blockedPaper, "paper");
       const paperWanted = mergeCandidates([paperGated, paperTop, paperHarmonic])
         .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
         .map((r) => withDominance(r, paperView))
@@ -2838,23 +2849,29 @@ export default async function (req) {
         ]);
         // the Bitcoin market's own board decides, exactly as the dollar board
         // decides the dollar book: the desk's gates, its top-pick option, its
-        // V3 plan. `already` keeps one coin out of a second entry in another
-        // currency.
-        const btcGatedPaper = btcTradable
-          .filter((r) => !already.has(r.symbol) && btcQualifies(r, "paper"))
-          .map((r) => btcWithV3(r, "paper"));
-        const btcTopPaper = paperBtcView.always_take_top === true
+        // V3 plan. With the top-pick mode on, the picks the rules set are this
+        // book's only buys — the gates and the tool's patterns are overridden
+        // for that pass, never mixed in beside them.
+        const btcTopPaperOnly = paperBtcView.always_take_top === true;
+        const btcGatedPaper = btcTopPaperOnly
+          ? []
+          : btcTradable
+              .filter((r) => !already.has(r.symbol) && btcQualifies(r, "paper"))
+              .map((r) => btcWithV3(r, "paper"));
+        const btcTopPaper = btcTopPaperOnly
           ? topPicksFor(btcTradable, "paper", topCount(paperBtcView), undefined, true)
           : [];
         // the tool's own patterns on the Bitcoin board, longs only
-        const btcHarmonicPaper = harmonicCandidates(
-          btcTradable,
-          paperBtcView,
-          btcHarmonicHits,
-          blockedPaperBtc,
-          "paper",
-          true,
-        );
+        const btcHarmonicPaper = btcTopPaperOnly
+          ? []
+          : harmonicCandidates(
+              btcTradable,
+              paperBtcView,
+              btcHarmonicHits,
+              blockedPaperBtc,
+              "paper",
+              true,
+            );
         const btcCandidates = mergeCandidates([btcGatedPaper, btcTopPaper, btcHarmonicPaper])
           .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
           .filter((r) => !already.has(r.symbol))
@@ -3098,23 +3115,29 @@ export default async function (req) {
           // the same selection the dollar book gets — the desk's gates, its
           // top-pick option, its V3 plan — read on the Bitcoin board. Longs
           // only: a Bitcoin short is a margin position on a market this book
-          // has not been measured on.
-          const btcGatedLive = btcTradableLive
-            .filter((r) => !takenBtc.has(r.symbol) && btcQualifies(r, "live"))
-            .map((r) => btcWithV3(r, "live"))
-            .filter((r) => r.side === "long");
-          const btcTopLive = liveBtcView.always_take_top === true
+          // has not been measured on. With the top-pick mode on, the picks the
+          // rules set are this book's only buys, exactly as on the dollar book.
+          const btcTopLiveOnly = liveBtcView.always_take_top === true;
+          const btcGatedLive = btcTopLiveOnly
+            ? []
+            : btcTradableLive
+                .filter((r) => !takenBtc.has(r.symbol) && btcQualifies(r, "live"))
+                .map((r) => btcWithV3(r, "live"))
+                .filter((r) => r.side === "long");
+          const btcTopLive = btcTopLiveOnly
             ? topPicksFor(btcTradableLive, "live", topCount(liveBtcView), undefined, true).filter((r) => r.side === "long")
             : [];
           // the tool's own patterns on the live Bitcoin book, longs only
-          const btcHarmonicLive = harmonicCandidates(
-            btcTradableLive,
-            liveBtcView,
-            btcHarmonicHits,
-            blockedLiveBtc,
-            "live",
-            true,
-          );
+          const btcHarmonicLive = btcTopLiveOnly
+            ? []
+            : harmonicCandidates(
+                btcTradableLive,
+                liveBtcView,
+                btcHarmonicHits,
+                blockedLiveBtc,
+                "live",
+                true,
+              );
           const btcSeeds = mergeCandidates([btcGatedLive, btcTopLive, btcHarmonicLive])
             .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
             .filter((r) => !takenBtc.has(r.symbol))

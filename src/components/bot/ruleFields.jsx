@@ -214,14 +214,14 @@ export function entryFields(form, setNum, setV) {
       <ScoreBarField form={form} setNum={setNum} />
       <Toggle
         label="Always take the top picks"
-        hint={`Buys this book's ${Number(form.always_take_count) || 5} highest scoring coins even when they miss the V3 gates. That number is the total this desk and book keep open, not one per cycle: with that many open nothing more is taken until one closes, which frees exactly one place. V3 keeps finding its own setups beside them, and the harmonic tool its own. Stops, targets, trailing and risk sizing are unchanged — it changes what is bought, not how it is managed.`}
+        hint={`Buys only this book's ${Number(form.always_take_count) || 5} highest scoring coins: with it on, every other buy signal — the scored gates, the V3 plan and the harmonic tool — is overridden for that pass, so nothing is bought but the picks. That number is the total this desk and book keep open, not one per cycle: with that many open nothing more is taken until one closes. Stops, targets, trailing, exits and risk sizing are unchanged — it changes what is bought, not how it is managed.`}
         checked={form.always_take_top === true}
         onChange={setV('always_take_top')}
       />
       {form.always_take_top === true ? (
         <Field
           label="How many top picks"
-          hint="1 to 10, and this book's own number — the total open top picks for this desk and book, never one per cycle. With that many open the desk takes nothing more until one closes. The other book and the other desk keep their own numbers, and V3 and the harmonic tool are counted separately; the book's free slots and risk brakes still apply."
+          hint="1 to 10, and this book's own number — the total open top picks for this desk and book. With that many open the desk takes nothing more until one closes. The other book and the other desk keep their own numbers; the book's free slots and risk brakes still apply."
         >
           <Input className="num" inputMode="numeric" value={form.always_take_count} onChange={setNum('always_take_count')} />
         </Field>

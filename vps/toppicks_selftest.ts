@@ -174,4 +174,18 @@ assert(
   "counting the picks the rule opened, never a hand buy or an import",
 );
 
+// ---- the option is a mode, not one more source: with it on, the picks are the
+// desk's only buys — no scored gate, V3 plan or harmonic pattern may add a coin
+// or take a pick's place, on any of the four books
+for (const mode of ["liveTopOnly", "paperTopOnly", "btcTopPaperOnly", "btcTopLiveOnly"]) {
+  assert(
+    new RegExp(`const ${mode} = .*always_take_top === true`).test(cycleSrc),
+    `${mode} is switched on by this book's own rule`,
+  );
+  assert(
+    (cycleSrc.match(new RegExp(`!${mode}`, "g")) || []).length === 2,
+    `${mode} stands the gated and harmonic sources down, and both are guarded`,
+  );
+}
+
 console.log("top-picks selftest passed");

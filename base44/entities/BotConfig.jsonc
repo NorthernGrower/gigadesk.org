@@ -232,12 +232,12 @@
     "always_take_top": {
       "type": "boolean",
       "default": false,
-      "description": "When on, the desk buys its highest scoring coins each cycle even if they miss the entry gates. Exits, stops, sizing and every other bot rule still apply"
+      "description": "When on, this book buys only its top picks: the highest scoring coins its own rules select, and nothing else — the scored gates, the V3 plan and the harmonic tool are overridden for that pass, so no other signal can add a coin or take a pick's place. Exits, stops, sizing and every other bot rule still apply"
     },
     "always_take_count": {
       "type": "number",
       "default": 5,
-      "description": "How many top picks the always-take option buys per cycle, 1 to 10, still limited by free slots and risk brakes"
+      "description": "How many top picks the book buys, 1 to 10 — the total this desk and book keep open, still limited by free slots and risk brakes"
     },
     "active_book": {
       "type": "string",
