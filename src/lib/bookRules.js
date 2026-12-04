@@ -32,6 +32,11 @@ const LOCK_KEYS = ['profit_lock', 'lock_arm_pct', 'lock_keep_pct'];
 const LOCK_DEFAULTS = { profit_lock: false, lock_arm_pct: 2, lock_keep_pct: 80 };
 const FAILED_KEYS = ['failed_exit', 'failed_exit_r', 'failed_exit_bars'];
 const FAILED_DEFAULTS = { failed_exit: false, failed_exit_r: 0.25, failed_exit_bars: 2 };
+// the top-pick mode is each book's own switch too: a Bitcoin book with none
+// saved is off with its own count, never the dollar book's mode — the same toggle
+// the rules panel shows for both desks and both books
+const TOP_KEYS = ['always_take_top', 'always_take_count'];
+const TOP_DEFAULTS = { always_take_top: false, always_take_count: 5 };
 
 export function bookRuleSet(config, desk, book) {
   if (desk === 'live') {
@@ -45,6 +50,9 @@ export function bookRuleSet(config, desk, book) {
     for (const key of FAILED_KEYS) {
       merged[key] = own[key] != null ? own[key] : FAILED_DEFAULTS[key];
     }
+    for (const key of TOP_KEYS) {
+      merged[key] = own[key] != null ? own[key] : TOP_DEFAULTS[key];
+    }
     return merged;
   }
   const btc = config?.btc_rules || {};
@@ -55,6 +63,9 @@ export function bookRuleSet(config, desk, book) {
     }
     for (const key of FAILED_KEYS) {
       merged[key] = btc[key] != null ? btc[key] : FAILED_DEFAULTS[key];
+    }
+    for (const key of TOP_KEYS) {
+      merged[key] = btc[key] != null ? btc[key] : TOP_DEFAULTS[key];
     }
     return merged;
   }

@@ -141,6 +141,10 @@ export function seedBookRules(view: any): Record<string, any> {
   out.failed_exit = BOOK_RULE_DEFAULTS.failed_exit;
   out.failed_exit_r = BOOK_RULE_DEFAULTS.failed_exit_r;
   out.failed_exit_bars = BOOK_RULE_DEFAULTS.failed_exit_bars;
+  // the top-pick mode is each book's own switch as well: seeding a book never
+  // copies the mode the other one had on, and its count starts at the default
+  out.always_take_top = BOOK_RULE_DEFAULTS.always_take_top;
+  out.always_take_count = BOOK_RULE_DEFAULTS.always_take_count;
   return out;
 }
 
@@ -156,12 +160,19 @@ export function btcBookView(base: any, saved: any): any {
     else if (base && base[key] != null) rules[key] = base[key];
     else rules[key] = BOOK_RULE_DEFAULTS[key];
   }
-  // the profit lock belongs to each book on its own: a Bitcoin book with none
-  // saved reads OFF, never the dollar book's switch. Turning it on for one book
-  // must never turn it on for the other.
-  // these belong to each book on its own, so a Bitcoin book that saved none
-  // reads the default rather than the dollar book's switch
-  for (const key of ["profit_lock", "lock_arm_pct", "lock_keep_pct", "failed_exit", "failed_exit_r", "failed_exit_bars"]) {
+  // the profit lock and the top-pick mode belong to each book on its own: a
+  // Bitcoin book with neither saved reads its defaults, never the dollar book's
+  // switches. Turning either on for one book must never turn it on for the other.
+  for (const key of [
+    "profit_lock",
+    "lock_arm_pct",
+    "lock_keep_pct",
+    "failed_exit",
+    "failed_exit_r",
+    "failed_exit_bars",
+    "always_take_top",
+    "always_take_count",
+  ]) {
     rules[key] = saved && saved[key] != null ? saved[key] : BOOK_RULE_DEFAULTS[key];
   }
   return { ...base, ...rules, margin_engine: false };
