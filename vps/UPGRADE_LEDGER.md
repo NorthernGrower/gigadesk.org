@@ -22,6 +22,7 @@ re-litigated and nothing reaches a desk before it is measured. Evidence lives in
 | ATR-normalised distance (`atrDistance`) | `shared/upgrade.ts` | all three studies below | every borrowed idea that failed did so in *percent of price*; ATR makes a distance comparable across coins and timeframes |
 | By-distance baseline (`byDistanceShare`) | `shared/upgrade.ts` | Wyckoff study | a binary event's chance share is `stop / (stop + target)`; a hit rate means nothing beside zero |
 | Percentile against the coin's own history (`percentileOf`) | `shared/divergence.ts` | divergence study | normalises a read across coins without fixed thresholds |
+| A swing-based range reader (`structure_core.ts`) | `vps/structure_core.ts` | structure study | 14.3 ranges per 1000 bars against the old reader's 339: a usable description of a chart even though its labels do not predict V3 |
 | RMS scale of an oscillator (`rmsScale`) | `shared/moneyflow.ts` | money-flow study | "deep enough" against the coin's own swing, not a fixed number |
 | Wyckoff event vocabulary and levels (`wyckoffEvents`, `structureStop`) | `shared/wyckoff.ts`, `shared/upgrade.ts` | Wyckoff study | a spring's low and an upthrust's high are exact stop levels even though the events are not entries |
 
@@ -30,6 +31,7 @@ re-litigated and nothing reaches a desk before it is measured. Evidence lives in
 | Idea | Script / source | Verdict | Numbers |
 |---|---|---|---|
 | Wyckoff events as entry triggers | M-Alpha-Wyckoff Check (`roYPJeLT`) | rejected | 13 of 24 cells over chance on train, 11 under; nothing holds three segments |
+| A swing-based range as a qualifier on V3's candidates (confirmed swings, real reaction, tests, invalidation) | Wyckoff Distribution Schematic (`OTLOriik`) | rejected | 2,005 candidates, 24 pairs: no range +3.89% (t 4.31, 84% of them), distribution upper half +9.09% then −2.1 out of sample, accumulation at support **0 trades**, volume score inverted, failed distribution worse; $10k 43,951 baseline vs 45,575 best variant (noise). `vps/STRUCTURE_RESULTS.md` |
 | Scored RSI divergence (percentile of magnitude) | Scored RSI Divergence (`pZ3VpufC`) | rejected as a rank | strong beat weak on train AND validation in 2 of 7 pairs, both tiny samples |
 | Money-flow trough as a timing signal | Money Flow Slope (`vfKJyphH`) | rejected | 1h and 4h negative in every segment; daily positive on train and validation, flat out of sample |
 | Trend Pulse Pullback Radar's trigger | `WJGcENTb` | rejected | its parts (trend, RSI, volume, volatility) are already in the score; no new measurable input |
