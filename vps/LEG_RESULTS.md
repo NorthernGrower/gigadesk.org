@@ -71,9 +71,11 @@ the historical shape.
 
 ## Verdict
 
-- **Worth a live paper experiment:** compute the leg percentile per coin and,
-  when more setups fire than there are free slots, take the earliest-leg ones
-  first. It costs one cheap series per coin and changes no stop, size or exit.
+- **Shipped, always on:** between two V3 setups competing for the same slot, the
+  one earlier in its own leg distribution goes first. It costs one cheap series
+  per coin (`shared/legs.ts`), and changes no stop, size, filter or exit. Setups
+  that are not V3 keep their score order, so the change is confined to the
+  comparison that was measured.
 - **Rejected:** the percentile as a hard filter (it removes almost nothing), and
   leg duration as a per-coin horizon (it loses money).
 - **Not proven forward**: two trades in the extension window say nothing.

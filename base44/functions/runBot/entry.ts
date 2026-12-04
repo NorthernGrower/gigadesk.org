@@ -10,6 +10,7 @@ import { loadSmartBias } from "../../shared/smartmoney.ts";
 import { liveRule, liveRulesView, lockSettings } from "../../shared/deskRules.ts";
 import { syncExchangePositions } from "../../shared/reconcile.ts";
 import { btcTrendUp, evaluateV3, failedBreakoutDue, v3ExitDue, v3Plan, V3 } from "../../shared/v3algo.ts";
+import { legPosition } from "../../shared/legs.ts";
 import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
@@ -1614,6 +1615,26 @@ export default async function (req) {
         return false;
       };
 
+      // Where each coin's move sits in its own leg distribution, read on the
+      // same daily bars V3 uses (shared/legs.ts). It orders entries only: when
+      // more setups fire than a book has slots, the earliest-leg one goes first.
+      // Measured on 13 years of daily bars: $58,868 against $46,340 on the same
+      // 269 trades, better in train, validation and out of sample
+      // (vps/LEG_RESULTS.md). Unknown reads sit in the middle and change nothing.
+      const legPctBySymbol = new Map();
+      const btcLegPctBySymbol = new Map();
+      // Two V3 setups are ordered by leg position; anything else keeps the score
+      // order it had, so this changes only the comparison that was measured
+      const byLegThenScore = (a, b) => {
+        const av = a && a.leg_pct;
+        const bv = b && b.leg_pct;
+        if (av != null && bv != null && Number.isFinite(Number(av)) && Number.isFinite(Number(bv))) {
+          const diff = Number(av) - Number(bv);
+          if (diff) return diff;
+        }
+        return (Number(b && b.score) || 0) - (Number(a && a.score) || 0);
+      };
+
       // trading style bends the rules without touching what the user saved:
       // timid waits for stronger setups with less at stake, aggressive
       // accepts more setups and stakes more to reach the goal faster
@@ -1852,6 +1873,8 @@ export default async function (req) {
             );
             settled.forEach((res, i) => {
               if (res.status !== "fulfilled" || !res.value) return;
+              // one leg read per symbol, on the same daily bars the gates read
+              legPctBySymbol.set(group[i], legPosition(res.value).pct);
               for (const desk of ["paper", "live"]) {
                 const ev = evaluateV3({
                   candles: res.value,
@@ -1977,6 +2000,7 @@ export default async function (req) {
             );
             settled.forEach((res, i) => {
               if (res.status !== "fulfilled" || !res.value) return;
+              btcLegPctBySymbol.set(group[i], legPosition(res.value).pct);
               for (const desk of ["paper", "live"]) {
                 const ev = evaluateV3({
                   candles: res.value,
@@ -2124,6 +2148,7 @@ export default async function (req) {
         const formation = ev.formations.length ? ` with ${ev.formations.join(", ")}` : "";
         const next = {
           ...row,
+          leg_pct: legPctBySymbol.get(row.symbol) ?? null,
           side: "long",
           stop: round(plan.stop, 8),
           target: null,
@@ -2181,6 +2206,7 @@ export default async function (req) {
         const formation = ev.formations.length ? ` with ${ev.formations.join(", ")}` : "";
         const next = {
           ...row,
+          leg_pct: btcLegPctBySymbol.get(row.symbol) ?? null,
           side: "long",
           stop: round(plan.stop, 8),
           target: null,
@@ -2299,7 +2325,7 @@ export default async function (req) {
           });
         }
         // the highest scoring of them first, as every other candidate list is
-        return out.sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
+        return out.sort(byLegThenScore);
       };
       const liveReady = live.conn && liveVerified && !isBackedOff(connRow);
       const liveGated = liveReady
@@ -2323,7 +2349,7 @@ export default async function (req) {
         // goes first: they decide which setups are taken when more qualify than
         // the book has room for
         .map((r) => withDominance(r, liveView))
-        .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0))
+        .sort(byLegThenScore)
         .slice(0, Math.max(0, liveMaxOpen - liveOpenCount));
       // a desk with qualifying setups but nothing to pay with should say so
       // once (throttled), instead of firing order attempts into a wall of
@@ -2412,7 +2438,7 @@ export default async function (req) {
       const paperWanted = mergeCandidates([paperGated, paperTop, paperHarmonic])
         .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
         .map((r) => withDominance(r, paperView))
-        .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0))
+        .sort(byLegThenScore)
         .slice(0, Math.max(0, paperMaxOpen - paperOpenCount));
       if (dryRun) {
         const plans = [];
@@ -2749,7 +2775,7 @@ export default async function (req) {
           .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
           .filter((r) => !already.has(r.symbol))
           .map((r) => withDominance(r, paperBtcView))
-          .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0))
+          .sort(byLegThenScore)
           .slice(0, 5);
         for (const btcRow of paperBtcOn ? btcCandidates : []) {
           const btcTaken = opened.filter((o) => o.mode === "paper" && o.quote === "BTC").length;
@@ -2973,7 +2999,7 @@ export default async function (req) {
             .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
             .filter((r) => !takenBtc.has(r.symbol))
             .map((r) => withDominance(r, liveBtcView))
-            .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0))
+            .sort(byLegThenScore)
             .slice(0, 5);
           // this book's slots are its own: the dollar plans were sized against
           // the dollar book, and neither can take the other's room
