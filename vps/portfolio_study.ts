@@ -202,6 +202,7 @@ const VARIANTS: Variant[] = [
     corrCap: 0.8,
   }),
   V({ name: "one per coin at 1.8x cost", cost: BASE_COST * 1.8 }),
+  V({ name: "failed exit at 1.8x cost", stagnation: 0.5, cost: BASE_COST * 1.8 }),
   V({ name: "best combo at 1.8x cost", slots: 8, risk: (c) => (c.adv >= 20_000_000 ? 0.75 : 0.4), twoStage: true, stagnation: 0.5, corrCap: 0.8, cost: BASE_COST * 1.8 }),
 ];
 
