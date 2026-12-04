@@ -415,4 +415,35 @@ for (const v of VARIANTS) {
 }
 
 console.log(`\ntypical leg duration per coin, in daily bars: median ${mean(series.map((s) => s.cands.find((c) => c.typicalDur != null)?.typicalDur ?? 0).filter(Boolean)).toFixed(0)}`);
+
+// the queue result has to hold inside each window, not only in the total
+const findV = (name: string) => VARIANTS.find((v) => v.name === name)!;
+const segs: [number, number, string][] = [
+  [firstT, cut1, "train"],
+  [cut1, cut2, "validate"],
+  [cut2, CUTOFF + 1, "out of sample"],
+];
+console.log("\nby segment, $10,000 each");
+console.log("variant                   train$   valid$     oos$");
+for (const name of ["control (30-bar hold)", "queue: earliest leg first", "queue: latest leg first"]) {
+  const parts = segs.map(([a, b]) => simulate(findV(name), a, b));
+  console.log(
+    name.padEnd(24),
+    parts.map((r) => `${r.eq - START >= 0 ? "+" : ""}${(r.eq - START).toFixed(0)}`.padStart(8)).join(" "),
+  );
+}
+
+console.log("\nper calendar year, $10,000 each");
+console.log("year    control$  earliest$");
+for (let y = 2017; y <= 2026; y += 1) {
+  const a = simulate(findV("control (30-bar hold)"), Date.UTC(y, 0, 1), Date.UTC(y + 1, 0, 1));
+  const b = simulate(findV("queue: earliest leg first"), Date.UTC(y, 0, 1), Date.UTC(y + 1, 0, 1));
+  if (!a.n && !b.n) continue;
+  console.log(
+    String(y).padEnd(7),
+    `${a.eq - START >= 0 ? "+" : ""}${(a.eq - START).toFixed(0)}`.padStart(8),
+    `${b.eq - START >= 0 ? "+" : ""}${(b.eq - START).toFixed(0)}`.padStart(9),
+  );
+}
+
 console.log("Nothing is wired in. The archive is untouched; the extension is a separate folder.");
