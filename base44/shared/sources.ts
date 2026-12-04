@@ -69,7 +69,9 @@ export function openSymbolsFor(trades: any[], desk: string, book = "USD"): Set<s
  * suffix. ADAUSD and ADAUSDT are the same coin in two markets, which is what the
  * one-position-per-coin rule needs to know.
  */
-const QUOTE_SUFFIXES = ["USDT", "USDC", "FDUSD", "TUSD", "USD", "XBT", "BTC", "EUR", "GBP", "AUD", "JPY", "CHF", "CAD"];
+// "TUSD" is deliberately absent: XBTUSD ends with those four letters, and
+// stripping it turned the coin into "XB".
+const QUOTE_SUFFIXES = ["USDT", "USDC", "FDUSD", "USD", "XBT", "BTC", "EUR", "GBP", "AUD", "JPY", "CHF", "CAD"];
 
 export function baseAsset(symbol: any): string {
   const s = String(symbol || "").toUpperCase();
