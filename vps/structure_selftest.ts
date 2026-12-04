@@ -85,6 +85,5 @@ assert(snaps[52]!.event != null && snaps[52]!.event!.kind === "upthrust", "a pok
 assert(snaps[52]!.event!.mature === true, "and it counts as a mature one");
 assert(r.resolution === "up" && r.endIdx === 55, "a close clear above the top resolves the range upward");
 assert(snaps[55] == null, "and the failed range is no longer active");
-assert(snaps[56]!.sinceUpResolve === 1, "the failure is still visible as a recent resolution");
 
 console.log(`\nstructure selftest passed: ${checks} checks`);

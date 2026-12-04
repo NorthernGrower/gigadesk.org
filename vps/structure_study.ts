@@ -72,6 +72,8 @@ type Cand = {
   stop: number;
   rUnit: number;
   snap: Snap | null;
+  /** within ten bars of a distribution range resolving upward */
+  postBreakout: boolean;
 };
 
 const series: { symbol: string; bars: Bar[]; cands: Cand[] }[] = [];
@@ -91,6 +93,14 @@ for (const symbol of files) {
   rangeCount += ranges.length;
   barCount += bars.length;
 
+  // a distribution that fails upward is itself information: the crowd that was
+  // distributing has been overrun, which is a different tape from a quiet range
+  const brokeUp = new Set<number>();
+  for (const r of ranges) {
+    if (r.resolution !== "up" || r.endIdx == null) continue;
+    for (let k = r.endIdx; k <= Math.min(bars.length - 1, r.endIdx + 10); k += 1) brokeUp.add(k);
+  }
+
   const cands: Cand[] = [];
   for (let i = V3.min_bars; i < bars.length - 1; i += 1) {
     const btc = btcRegimeAt(btcBars, bars[i].t);
@@ -101,7 +111,7 @@ for (const symbol of files) {
     const entry = bars[i + 1].o;
     const rUnit = Math.abs(bars[i].c - plan.stop);
     if (!(entry > 0) || !(rUnit > 0)) continue;
-    cands.push({ symbol, idx: i + 1, t: bars[i + 1].t, entry, stop: entry - rUnit, rUnit, snap: snaps[i] });
+    cands.push({ symbol, idx: i + 1, t: bars[i + 1].t, entry, stop: entry - rUnit, rUnit, snap: snaps[i], postBreakout: brokeUp.has(i) });
   }
   series.push({ symbol, bars, cands });
 }
@@ -138,13 +148,13 @@ const cut1 = times[Math.floor(times.length * 0.5)];
 const cut2 = times[Math.floor(times.length * 0.75)];
 const segOf = (t: number) => (t < cut1 ? 0 : t < cut2 ? 1 : 2);
 
-type Row = { net: number; seg: number; snap: Snap | null };
+type Row = { net: number; seg: number; snap: Snap | null; after: boolean };
 const rows: Row[] = [];
 for (const s of series) {
   for (const c of s.cands) {
     const r = walk(s.bars, c);
     if (!r) continue;
-    rows.push({ net: r.net, seg: segOf(c.t), snap: c.snap });
+    rows.push({ net: r.net, seg: segOf(c.t), snap: c.snap, after: c.postBreakout });
   }
 }
 
@@ -184,6 +194,17 @@ for (const [lo, hi, label] of [[0, 1, "0-1"], [2, 2, "2"], [3, 3, "3"]] as [numb
   const xs = rows.filter((r) => r.snap && r.snap.volScore >= lo && r.snap.volScore <= hi).map((r) => r.net);
   if (!xs.length) continue;
   console.log(`  score ${label.padEnd(4)} n=${String(xs.length).padStart(3)}  mean ${mean(xs).toFixed(2).padStart(6)}%  t ${tstat(xs).toFixed(2)}`);
+}
+
+console.log("\nafter a distribution failed upward (within ten bars):");
+{
+  const xs = rows.filter((r) => r.after).map((r) => r.net);
+  const rest = rows.filter((r) => !r.after).map((r) => r.net);
+  if (xs.length) {
+    console.log(`  n=${String(xs.length).padStart(3)}  mean ${mean(xs).toFixed(2).padStart(6)}%  t ${tstat(xs).toFixed(2)}   (all others ${mean(rest).toFixed(2)}%)`);
+  } else {
+    console.log("  no candidate followed a failed distribution in this tape");
+  }
 }
 
 console.log("\nthe event inside the range:");
@@ -299,6 +320,10 @@ const VARIANTS: [string, (c: Cand) => number | null][] = [
       if (s.kind === "accumulation") return s.mature && s.pos < 0.5 ? 1.5 : 1;
       return s.pos < 0.5 ? 0.5 : 1;
     },
+  ],
+  [
+    "after a failed distribution",
+    (c) => (c.postBreakout ? 1.5 : 1),
   ],
   [
     "volume score sized",

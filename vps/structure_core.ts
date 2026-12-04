@@ -44,8 +44,6 @@ export type Snap = {
   /** 0-3: climactic climax bar, light test, strong break */
   volScore: number;
   event: { kind: "spring" | "upthrust"; age: number; mature: boolean } | null;
-  /** bars since a range resolved upward (a failed distribution), or null */
-  sinceUpResolve: number | null;
 };
 
 export type RangeRec = {
@@ -121,7 +119,6 @@ export function structure(bars: Bar[], atr: number[], cfg: Cfg = STRUCT) {
   const ranges: RangeRec[] = [];
   let open: RangeRec | null = null;
   let pending: { kind: "accumulation" | "distribution"; climaxIdx: number; edge: number; volRatio: number } | null = null;
-  let lastUp = -Infinity;
 
   for (let i = 0; i < n; i += 1) {
     const a = atr[i] || 0;
@@ -149,7 +146,6 @@ export function structure(bars: Bar[], atr: number[], cfg: Cfg = STRUCT) {
       if (bar.c > open.top + cfg.fail_atr * a) {
         open.resolution = "up";
         open.endIdx = i;
-        lastUp = i;
         ranges.push(open);
         open = null;
       } else if (bar.c < open.floor - cfg.fail_atr * a) {
@@ -195,7 +191,6 @@ export function structure(bars: Bar[], atr: number[], cfg: Cfg = STRUCT) {
           event: open.eventIdx != null && i - open.eventIdx <= cfg.event_bars
             ? { kind: open.eventKind as "spring" | "upthrust", age: i - open.eventIdx, mature: open.eventTests >= cfg.min_tests }
             : null,
-          sinceUpResolve: Number.isFinite(lastUp) && i - lastUp <= 20 ? i - lastUp : null,
         };
         continue;
       }
