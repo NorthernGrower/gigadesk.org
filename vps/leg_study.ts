@@ -294,7 +294,7 @@ if (paired.length > 20) {
 
 // ---- 2. the $10,000 portfolio
 type Pos = { c: Cand; qty: number; cashIn: number; stop: number; bars: number; horizon: number; peak: number };
-type Variant = { name: string; horizon?: (c: Cand) => number; skip?: (c: Cand) => boolean; failed?: boolean };
+type Variant = { name: string; horizon?: (c: Cand) => number; skip?: (c: Cand) => boolean; failed?: boolean; rank?: (a: Cand, b: Cand) => number };
 
 function simulate(v: Variant, fromT: number, toT: number) {
   const stamps = new Set<number>();
@@ -339,7 +339,11 @@ function simulate(v: Variant, fromT: number, toT: number) {
     peak = Math.max(peak, eq);
     maxDD = Math.max(maxDD, ((peak - eq) / peak) * 100);
 
-    for (const c of entries.get(t) || []) {
+    // the order candidates are considered in matters when more than one fires
+    // on the same bar and the book has fewer slots than setups
+    const list = [...(entries.get(t) || [])];
+    if (v.rank) list.sort(v.rank);
+    for (const c of list) {
       if (open.size >= 5) break;
       if (open.has(c.symbol)) continue;
       if ([...open.values()].some((p) => p.c.base === c.base)) continue;
@@ -377,6 +381,8 @@ const VARIANTS: Variant[] = [
   { name: "skip leg 75 + stretch 5", skip: (c) => (c.legPct != null && c.legPct > 0.75) || c.stretch > 5 },
   { name: "horizon = typical leg", horizon: (c) => clamp(c.typicalDur ?? 30, 10, 60) },
   { name: "horizon = 1.5x typical leg", horizon: (c) => clamp(Math.round((c.typicalDur ?? 30) * 1.5), 10, 90) },
+  { name: "queue: earliest leg first", rank: (a, b) => (a.legPct ?? 0.5) - (b.legPct ?? 0.5) },
+  { name: "queue: latest leg first", rank: (a, b) => (b.legPct ?? 0.5) - (a.legPct ?? 0.5) },
   { name: "failed exit 0.25R (reference)", failed: true },
 ];
 
