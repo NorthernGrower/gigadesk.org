@@ -265,7 +265,7 @@ export function exitFields(form, setNum, setV) {
         <div className="grid grid-cols-2 gap-3">
           <Field
             label="Arm at gain %"
-            hint="How far in profit the trade must be before the lock takes over its stop, measured from the entry. Never below 1.5% — a little over twice the 0.68% round trip — so the lock can't book a profit the fees eat. 2% is the 1h number; 3–6% is where daily measured best."
+            hint="How far in profit the trade must be before the lock takes over its stop, measured from the entry. The figure you set is the figure that runs; 0 means the lock never arms. Under 1.5% — a little over twice the 0.68% round trip — the lock arms inside the fees and books a 'profit' the exit eats, so watch that. 2% is the 1h number; 3–6% is where daily measured best."
           >
             <Input className="num" inputMode="decimal" value={form.lock_arm_pct} onChange={setNum('lock_arm_pct')} />
           </Field>

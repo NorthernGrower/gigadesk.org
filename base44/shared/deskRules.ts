@@ -105,7 +105,9 @@ export function lockSettings(view: any) {
   const legacy = v.profit_lock === true && v.lock_keep_pct == null;
   return {
     lockOn: v.profit_lock === true && !legacy,
-    lockArmPct: Number(v.lock_arm_pct ?? 2) || 2,
+    // the arm the owner typed runs exactly: 0 keeps the lock from arming at all,
+    // and no floor of ours overrides the figure on screen
+    lockArmPct: Number.isFinite(Number(v.lock_arm_pct)) ? Math.max(0, Number(v.lock_arm_pct)) : 2,
     lockKeepPct: Number(v.lock_keep_pct ?? 80),
   };
 }

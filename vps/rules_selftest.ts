@@ -537,14 +537,15 @@ assert(
 );
 assert(lockSettings({}).lockArmPct === 2 && lockSettings({}).lockKeepPct === 80, "and the defaults are the 1h arm and 80%");
 
-// the panel and the engine must agree on the numbers: an unsaved arm is the 1h
-// 2%, and an entry under the fee floor is clamped to where the rule holds it, so
-// the figure on screen is the figure that runs
+// the panel and the engine must agree on the numbers: the arm an owner types is
+// the arm that runs, with no floor of ours applied on either side
 for (const [name, file] of [["live", "LiveRules.jsx"], ["paper", "PaperRules.jsx"]] as [string, string][]) {
   const panel = Deno.readTextFileSync(new URL(`../src/components/bot/${file}`, import.meta.url));
-  assert(/lock_arm_pct: \w+\.lock_arm_pct \?\? 2/.test(panel), `the ${name} panel shows the 2% arm an unsaved book runs`);
-  assert(/lock_arm_pct: Math\.max\(1\.5,/.test(panel), `and clamps an arm under the fees on the ${name} panel`);
+  assert(/lock_arm_pct: Number\.isFinite\(/.test(panel), `the ${name} panel keeps the arm the owner typed`);
+  assert(!/Math\.max\(1\.5,/.test(panel), `and applies no floor of its own on the ${name} panel`);
 }
+assert(lockSettings({ profit_lock: true, lock_arm_pct: 0 }).lockArmPct === 0, "a chosen arm of 0 is kept, never turned into 2%");
+assert(lockSettings({ profit_lock: true, lock_arm_pct: 0.5 }).lockArmPct === 0.5, "and a chosen 0.5% runs as 0.5%");
 
 // a desk's open-positions figure and the rows beneath it are one set. The cycle
 // counts each book off the rows it lists — the ones it just opened included —

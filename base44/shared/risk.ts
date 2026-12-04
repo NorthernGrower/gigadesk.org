@@ -265,10 +265,12 @@ export function lockArmed(input: {
   const peak = Number(input && input.peak) || Number(input && input.price) || 0;
   if (!(entry > 0) || !(peak > 0)) return false;
   const asked = Math.max(0, Number(input && input.armPct) || 0);
+  // the arm the owner typed is the law: it is used exactly as chosen, never
+  // raised to a floor of ours. Only 0 keeps the lock from arming at all, which
+  // is how the switch turns it off. Under LOCK_MIN_ARM_PCT the lock arms inside
+  // the round trip — the panel warns about that figure rather than changing it.
   if (!(asked > 0)) return false;
-  // never inside the round trip: a lock that armed within the fees books a
-  // "profit" the exit itself eats
-  const arm = Math.max(LOCK_MIN_ARM_PCT, asked);
+  const arm = asked;
   const peakPct = ((up ? peak - entry : entry - peak) / entry) * 100;
   return peakPct >= arm;
 }
@@ -352,7 +354,8 @@ export const EXIT_GIVE_R = 1;
  * inside its own fees would book a "profit" that the exit itself eats.
  */
 export const ROUND_TRIP_PCT = 0.68;
-/** The lowest arm the lock will use: a little over twice the round trip. */
+/** The line under which the lock arms inside its own fees — a warning in the
+ *  panel, never a floor applied over the figure the owner typed. */
 export const LOCK_MIN_ARM_PCT = 1.5;
 
 /** One bar of a scan timeframe, in milliseconds. An hour when unknown. */

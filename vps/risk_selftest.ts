@@ -238,15 +238,24 @@ assert(
   singleExit({ ...lockBase, price: 94, peak: 110, lockOn: true, lockArmPct: 6, lockKeepPct: 100 }).reason === "stop",
   "the stop still wins, lock or no lock",
 );
-// a fresh trade, so the horizon cannot answer for the lock
+// the owner's own arm is law: a figure under the fees runs exactly as typed,
+// and only the panel warns about it
 const freshTrade = { ...lockBase, openedAt: new Date(Date.now() - 2 * 3600000).toISOString() };
 assert(
-  singleExit({ ...freshTrade, price: 100, peak: 101.2, lockOn: true, lockArmPct: 0.5, lockKeepPct: 100 }).exit === false,
-  "an arm asked for under the fees is raised to 1.5%, so a 1.2% peak does not arm",
+  lockArmed({ side: "long", entry: 100, peak: 101.2, armPct: 0.5 }),
+  "an arm of 0.5% arms a 1.2% peak, exactly as the owner typed it",
 );
 assert(
-  singleExit({ ...freshTrade, price: 101.4, peak: 101.6, lockOn: true, lockArmPct: 0.5, lockKeepPct: 100 }).reason === "trailing",
-  "and a 1.6% peak does — over the 0.68% round trip with room",
+  singleExit({ ...freshTrade, price: 101.2, peak: 101.2, lockOn: true, lockArmPct: 0.5, lockKeepPct: 100 }).reason === "trailing",
+  "and the engine books that run at the peak it was told to keep",
+);
+assert(
+  singleExit({ ...freshTrade, price: 100, peak: 101.6, lockOn: true, lockArmPct: 3, lockKeepPct: 100 }).exit === false,
+  "while an arm of 3% leaves the same 1.6% peak alone",
+);
+assert(
+  singleExit({ ...lockBase, price: 100, peak: 110, lockOn: true, lockArmPct: 0, lockKeepPct: 100 }).reason === "time",
+  "and an arm of 0 never arms, so the horizon still ends the trade",
 );
 // every branch that can close a position reads the lock from that position's
 // own book: the cycle's two branches, and the guard's dollar book and Bitcoin

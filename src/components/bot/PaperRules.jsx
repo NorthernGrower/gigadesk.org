@@ -90,10 +90,9 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
     trailing_distance_pct: roundTo(paper.trailing_distance_pct, 2),
     trailing_stop: paper.trailing_stop,
     profit_lock: paper.profit_lock === true,
-    // the arm the engine will actually use: 2% unless the book says otherwise,
-    // and never under the 1.5% floor the rule raises it to, so the figure on
-    // screen is the figure that runs
-    lock_arm_pct: Math.max(1.5, Math.min(100, roundTo(Number(paper.lock_arm_pct) || 2, 1))),
+    // the arm the owner typed is the figure that runs: 0 never arms, and no
+    // floor of ours overrides it — the panel warns, it does not change it
+    lock_arm_pct: Number.isFinite(Number(paper.lock_arm_pct)) ? Math.min(100, Math.max(0, roundTo(Number(paper.lock_arm_pct), 1))) : 2,
     lock_keep_pct: Math.max(0, Math.min(100, roundTo(Number(paper.lock_keep_pct), 0))),
     allow_shorts: paper.allow_shorts,
     trading_style: paper.trading_style,
