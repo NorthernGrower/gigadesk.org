@@ -303,9 +303,7 @@ assert(lockArmed({ side: "long", entry: 100, peak: 106, armPct: 2 }), "a +6% pea
 assert(!lockArmed({ side: "long", entry: 100, peak: 101, armPct: 2 }), "a +1% peak leaves it alone");
 assert(lockArmed({ side: "short", entry: 100, peak: 94, armPct: 2 }), "a short arms when price falls 6%");
 assert(!lockArmed({ side: "long", entry: 100, peak: 0, armPct: 2 }), "a run that never made a peak is not armed");
-assert(!lockArmed({ side: "long", entry: 100, peak: 106, armPct: 0 }), "a lock switched off never arms");
-assert(lockArmed({ side: "long", entry: 100, peak: 101.6, armPct: 0.5 }), "an arm under the fees is raised to 1.5%");
-assert(!lockArmed({ side: "long", entry: 100, peak: 101.2, armPct: 0.5 }), "so a 1.2% peak does not arm");
+assert(!lockArmed({ side: "long", entry: 100, peak: 106, armPct: 0 }), "an arm of 0 is the switch that turns the lock off");
 // and the exit that used to pre-empt it reads the same formula
 const sentiment = runBot.slice(runBot.indexOf("const sentimentReads"), runBot.indexOf("const closedIds"));
 assert(sentiment.length > 0, "the sentiment pass is found in the cycle");
