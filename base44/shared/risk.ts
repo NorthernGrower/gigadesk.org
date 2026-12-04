@@ -125,6 +125,20 @@ export function capPositionSize(sizeUsd: number, startingBalance: number, limits
   return Math.min(size, cap);
 }
 
+/**
+ * The starting equity a live book measures drawdown from. A stored baseline is
+ * kept exactly; the first time there is none, the book's own cash plus what its
+ * open positions cost becomes the baseline and the caller records the moment, so
+ * the brake measures from then on and never from trades that closed before it.
+ * A book with no cash and nothing open seeds nothing.
+ */
+export function seedBaseline(stored: any, cash: any, openCost: any) {
+  const had = Number(stored) || 0;
+  if (had > 0) return { baseline: had, seeded: false };
+  const value = Math.max(0, Number(cash) || 0) + Math.max(0, Number(openCost) || 0);
+  return { baseline: value, seeded: value > 0 };
+}
+
 /** How many consecutive losses the most recent closed trades end with. */
 export function losingStreak(closedTrades: any[]): number {
   let streak = 0;

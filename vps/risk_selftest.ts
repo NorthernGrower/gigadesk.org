@@ -2,7 +2,7 @@
 //   deno run vps/risk_selftest.ts
 // Pure functions, synthetic inputs, non-zero exit on the first failed assertion.
 
-import { capPositionSize, drawdownPct, losingStreak, profitLock, riskState, safetyExit, trailingStop, riskUnitPct, pctFromR, singleExit } from "../base44/shared/risk.ts";
+import { capPositionSize, drawdownPct, losingStreak, profitLock, riskState, safetyExit, trailingStop, riskUnitPct, pctFromR, seedBaseline, singleExit } from "../base44/shared/risk.ts";
 import { v3ExitDue } from "../base44/shared/v3algo.ts";
 
 function assert(ok: boolean, label: string) {
@@ -287,5 +287,16 @@ assert(
 // stop the lock and the horizon both from ever answering
 const noKeep = singleExit({ ...lockBase, price: 104, peak: 110, lockOn: true, lockArmPct: 6 });
 assert(noKeep.exit === true && Math.abs(noKeep.price - 108) < 0.01, "a missing keep setting falls back to 80%, never a NaN level");
+
+// ---- the live baseline: a stored one is never moved; the first one seeds from
+// the book's own cash plus what its open positions cost, and a book with
+// nothing to measure seeds nothing
+const keptBase = seedBaseline(5000, 900, 100);
+assert(keptBase.baseline === 5000 && keptBase.seeded === false, "a stored baseline is kept exactly");
+const freshBase = seedBaseline(0, 900, 100);
+assert(freshBase.baseline === 1000 && freshBase.seeded === true, "the first read seeds cash plus open cost");
+const emptyBase = seedBaseline(0, 0, 0);
+assert(emptyBase.seeded === false && emptyBase.baseline === 0, "an empty book seeds nothing");
+assert(seedBaseline(-5, 10, 0).baseline === 10, "a negative stored value is not a baseline");
 
 console.log("risk selftest passed");

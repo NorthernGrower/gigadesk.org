@@ -336,6 +336,18 @@
       "type": "number",
       "description": "The live dollar book's own trading balance — its cash plus what its open positions were worth — the first time the desk read it. Written once and never moved, so the desk can say what it started with, not only what it is"
     },
+    "live_risk_since": {
+      "type": "string",
+      "description": "When the live dollar book's drawdown brake started measuring. Written once with the baseline, so a loss from before the brake existed can never halt entries the day it is switched on"
+    },
+    "live_btc_start_usd": {
+      "type": "number",
+      "description": "The live Bitcoin book's own starting equity in USD — the spendable Bitcoin plus what its open positions cost — written once, so its drawdown brake measures the same way the dollar book's does"
+    },
+    "live_btc_risk_since": {
+      "type": "string",
+      "description": "When the live Bitcoin book's drawdown brake started measuring"
+    },
     "desk_notes": {
       "type": "string",
       "description": "The owner's notes for the agent, saved with the rules: what a setting was meant to do, and what to ask about it. Free text, read on the rules panel."

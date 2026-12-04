@@ -15,7 +15,7 @@ import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
-import { capPositionSize, losingStreak, riskState, singleExit, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
+import { capPositionSize, losingStreak, riskState, seedBaseline, singleExit, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
 // every live order goes out under an intent: one identity per order, so a retry
 // after a timeout is the same order to the venue and never a duplicate position
 import { sendWithIntent } from "../../shared/intents.ts";
@@ -1363,6 +1363,12 @@ export default async function (req) {
     let paperRisk = null;
     // the paper Bitcoin book's own brakes, computed from its own trades
     let btcRisk: any = null;
+    // the live desk's brakes: the same thresholds as every other book, measured
+    // from the live account's own baseline. Filled in when this cycle looks for
+    // entries, and surfaced in the response
+    let liveRisk: any = null;
+    let liveBtcRisk: any = null;
+    let liveClosedAll: any[] = [];
     // the guarded stages' failure reasons, reported for the page. They are
     // declared here, not inside the scan block below, because the cycle's
     // response reads them whether or not that block ran: a light cycle — the
@@ -1690,6 +1696,47 @@ export default async function (req) {
           });
         paperRisk = bookState(paperClosed, Number(config.starting_balance) || 10000, "USD");
         btcRisk = bookState(btcClosed, btcStart, "BTC");
+
+        // ---- the live dollar book's brake, on the same thresholds every other
+        // book uses (RISK_DEFAULTS). The live account has no stored equity
+        // baseline, so the first cycle stores this book's cash plus what its
+        // open positions cost, and the moment it started: the brake measures
+        // from then on, never from a loss that closed before it existed. A
+        // read that cannot seed a baseline leaves the brake off rather than
+        // guessing one.
+        liveClosedAll = (await readAll({ status: "closed" })).filter((t) => (t.mode || "paper") === "real");
+        const liveUsdOpen = stillOpen
+          .filter((t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "USD")
+          .reduce((a, t) => a + (Number(t.size_usd) || 0), 0);
+        const liveSeed = seedBaseline(0, spendableQuote, liveUsdOpen);
+        let liveStartEquity = Number(config.live_trading_start_usd) || 0;
+        let liveSince = config.live_risk_since || "";
+        if ((!(liveStartEquity > 0) || !liveSince) && liveSeed.baseline > 0) {
+          liveStartEquity = liveSeed.baseline;
+          liveSince = liveSince || new Date().toISOString();
+          if (!dryRun) {
+            await base44.entities.BotConfig.update(config.id, {
+              live_trading_start_usd: round(liveStartEquity),
+              live_risk_since: liveSince,
+            }).catch(() => {});
+            config.live_trading_start_usd = liveStartEquity;
+            config.live_risk_since = liveSince;
+          }
+        }
+        const liveUsdClosed = liveClosedAll
+          .filter((t) => quoteOf(t.quote_asset) === "USD" && (!liveSince || String(t.closed_at || "") >= liveSince))
+          .sort((a, b) => String(b.closed_at || "").localeCompare(String(a.closed_at || "")));
+        liveRisk = liveStartEquity > 0
+          ? riskState({
+              starting_balance: liveStartEquity,
+              realized_pnl_total: liveUsdClosed.reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0),
+              realized_pnl_today: liveUsdClosed
+                .filter((t) => t.closed_at && Date.parse(t.closed_at) >= riskDayStart)
+                .reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0),
+              open_size_usd: liveUsdOpen,
+              losing_streak: losingStreak(liveUsdClosed),
+            })
+          : null;
       } catch (err) {
         riskError = String((err && err.message) || err);
         console.log(`risk check failed: ${riskError}`);
@@ -1705,6 +1752,10 @@ export default async function (req) {
           deployed_usd: 0,
         };
         btcRisk = { ...paperRisk };
+        // the live books fail closed with them: a risk read that broke is not
+        // trusted to size a real order
+        liveRisk = { ...paperRisk };
+        liveBtcRisk = { ...paperRisk };
       }
       const riskPct = Math.min(
         25,
@@ -2171,6 +2222,9 @@ export default async function (req) {
         if (blocked.has(r.symbol)) return false;
         // one position per coin in this book, whichever quote it is listed in
         if (heldBase(desk, false, r.symbol)) return false;
+        // the live dollar book's brake: a drawdown, a day's loss or a losing
+        // streak stops new real entries on the same thresholds as paper
+        if (desk === "live" && liveRisk && liveRisk.block_entries) return false;
         // the paper desk's risk brakes come before any setup is considered
         if (desk === "paper" && paperRisk && paperRisk.block_entries) return false;
         // V3's researched gates decide the entry; the plan must also produce a
@@ -2190,6 +2244,8 @@ export default async function (req) {
         if (blocked.has(r.symbol)) return false;
         // one position per coin in this book, whichever quote it is listed in
         if (heldBase(desk, true, r.symbol)) return false;
+        // the live Bitcoin book's brake, its own baseline and its own trades
+        if (desk === "live" && liveBtcRisk && liveBtcRisk.block_entries) return false;
         if (desk === "paper" && btcRisk && btcRisk.block_entries) return false;
         // the Bitcoin book runs its own V3 read; a book whose BTC markets are
         // off has none and takes no entry
@@ -2391,10 +2447,14 @@ export default async function (req) {
         (Number(liveBtcView.risk_per_trade_pct) || 4) * styleRiskFor(liveBtcView.trading_style || "mild"),
       );
       const minimumFor = (r) => entryMinimum(constraints, r.symbol, funding?.asset || QUOTE_ASSET[live.conn?.exchange] || "USDT", r.entry);
+      // the live desk's own brake, on the same thresholds as every other book:
+      // a drawdown halves size, a deeper one stops entries, and a bad day or a
+      // losing streak pauses them. A light cycle has no risk read, so the
+      // multiplier is 1 until the full cycle fills it in
       const liveRiskPct = Math.min(
         25,
         (Number(lrVal("risk_per_trade_pct", 4)) || 4) * styleRiskFor(liveView.trading_style || "mild"),
-      );
+      ) * (liveRisk && liveRisk.block_entries ? 0 : liveRisk ? liveRisk.size_multiplier : 1);
       const sizeLive = (r, slots) => liveEntrySize({ row: r, balance: quoteLeft, budget: liveBudget, slots,
         riskPct: liveRiskPct, minimum: minimumFor(r) });
       // claim only what the live desk can actually pay for: size each wanted
@@ -2908,6 +2968,42 @@ export default async function (req) {
         // under its hard cap. The rest stays on the exchange untouched, so a 50%
         // setting or a small cap never spends the whole holding
         const btcSpendableNow = btcSpendLimit(pickBtcBalance(btcBalances), btcUsePct, btcCapBtc);
+        // the live Bitcoin book's brake, measured from its own Bitcoin equity
+        // and its own closed trades. The dollar book's baseline never reaches
+        // it, and it uses the same thresholds every other book uses.
+        const btcDayStart = Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
+        const btcOpenUsd = stillOpen
+          .filter((t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "BTC")
+          .reduce((a, t) => a + (Number(t.size_usd) || 0), 0);
+        const btcSeed = seedBaseline(0, btcSpendableNow * btcUsdNow, btcOpenUsd);
+        let btcBase = Number(config.live_btc_start_usd) || 0;
+        let btcSince = config.live_btc_risk_since || "";
+        if ((!(btcBase > 0) || !btcSince) && btcSeed.baseline > 0) {
+          btcBase = btcSeed.baseline;
+          btcSince = btcSince || new Date().toISOString();
+          if (!dryRun) {
+            await base44.entities.BotConfig.update(config.id, {
+              live_btc_start_usd: round(btcBase),
+              live_btc_risk_since: btcSince,
+            }).catch(() => {});
+            config.live_btc_start_usd = btcBase;
+            config.live_btc_risk_since = btcSince;
+          }
+        }
+        const btcLiveClosed = liveClosedAll
+          .filter((t) => quoteOf(t.quote_asset) === "BTC" && (!btcSince || String(t.closed_at || "") >= btcSince))
+          .sort((a, b) => String(b.closed_at || "").localeCompare(String(a.closed_at || "")));
+        liveBtcRisk = btcBase > 0
+          ? riskState({
+              starting_balance: btcBase,
+              realized_pnl_total: btcLiveClosed.reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0),
+              realized_pnl_today: btcLiveClosed
+                .filter((t) => t.closed_at && Date.parse(t.closed_at) >= btcDayStart)
+                .reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0),
+              open_size_usd: btcOpenUsd,
+              losing_streak: losingStreak(btcLiveClosed),
+            })
+          : null;
         // the first gate this pass would fail, in the order they are checked:
         // the desk reads this back so an idle Bitcoin book says why, whether the
         // reason is the switch, the venue, the key, the holding or the limits
@@ -3033,7 +3129,7 @@ export default async function (req) {
               balance: btcLeft,
               budget: round(btcBudgetUsd / btcUsdNow, 8),
               slots: btcSlots,
-              riskPct: btcLiveRiskPct,
+              riskPct: btcLiveRiskPct * (liveBtcRisk && liveBtcRisk.block_entries ? 0 : liveBtcRisk ? liveBtcRisk.size_multiplier : 1),
               minimum: minBtc,
               floor: floorBtc,
               decimals: 8,
@@ -4002,6 +4098,7 @@ export default async function (req) {
         },
       },
       risk: paperRisk,
+      live_risk: liveRisk,
       diagnostics: { risk_error: riskError, v3_error: v3Error },
       universe: board.universeCount,
       summary: board.summary,

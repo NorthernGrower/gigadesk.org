@@ -17,6 +17,7 @@ re-litigated and nothing reaches a desk before it is measured. Evidence lives in
 | One position per coin across quote currencies | `shared/sources.ts`, `shared/topPicks.ts`, `runBot` | a book holds ADA/USD or ADA/USDT, never both; measured on Kraken daily bars at $11,880 and 7 points of drawdown saved (vps/PORTFOLIO_RESULTS.md) |
 | Failed-breakout exit, off by default, per book | `shared/v3algo.ts` (`failedBreakoutDue`), rules panel | a V3 trade that has not reached 0.25R in 2 daily bars and lost its breakout level is closed; +$62,233 against $46,340 on the historical tape, forward read inconclusive (vps/FORWARD_RESULTS.md) |
 | Leg-percentile queue priority, always on | `shared/legs.ts`, `runBot` | when two V3 setups compete for a slot, the one earlier in its own leg distribution goes first; $58,868 against $46,340 on the same 269 trades, better in train, validation and out of sample (vps/LEG_RESULTS.md) |
+| Live drawdown brake on both live books | `shared/risk.ts` (`seedBaseline`), `runBot` | the same thresholds every book uses (5% halve, 10% stop, 3% daily loss, 3/6 losing streak); each live book seeds its own baseline once and measures from that moment, so a loss from before the brake existed cannot halt entries the day it is switched on |
 
 ## On the bench (measured, kept as primitives, wired into nothing)
 
