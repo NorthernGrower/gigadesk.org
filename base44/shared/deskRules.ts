@@ -38,6 +38,13 @@ export const LIVE_DEFAULTS = {
   // 30-bar horizon, from the exit study (+7.18% / +7.76% / +1.62% per trade
   // out of sample against the fixed target's +1.35% / +2.40% / -0.48%)
   v3_exit: false,
+  // the failed-breakout exit: off unless this desk asks for it. A V3 trade that
+  // has not moved in its first two bars and has lost the level it broke out of
+  // is closed and its slot freed. Measured on the historical tape: +$62,233
+  // against +$46,340, and ahead at 1.8x costs
+  failed_exit: false,
+  failed_exit_r: 0.25,
+  failed_exit_bars: 2,
   always_take_top: false,
   always_take_count: 5,
   // Bitcoin's share of the board as a score weight on alt entries

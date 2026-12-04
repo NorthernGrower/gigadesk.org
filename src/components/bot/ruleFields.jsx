@@ -277,6 +277,28 @@ export function exitFields(form, setNum, setV) {
           </Field>
         </div>
       ) : null}
+      <Toggle
+        label="Failed-breakout exit (V3)"
+        hint="Off by default. A V3 trade that has not reached the R below in its first bars and has closed back under the level it broke out of is closed at market, freeing the slot. Measured on 13 years of Kraken daily bars at $10k: +$62,233 against +$46,340, lower drawdown, and still ahead at 1.8x costs. Every threshold from 0.25R to 1R beat the control, so the numbers below are settings, not constants."
+        checked={form.failed_exit === true}
+        onChange={setV('failed_exit')}
+      />
+      {form.failed_exit === true ? (
+        <div className="grid grid-cols-2 gap-3">
+          <Field
+            label="Spare it at R"
+            hint="How much of one risk unit a trade must reach to be spared the exit. 0.25R measured best; 0.5R and 1R also beat the control, cutting more trades."
+          >
+            <Input className="num" inputMode="decimal" value={form.failed_exit_r} onChange={setNum('failed_exit_r')} />
+          </Field>
+          <Field
+            label="Bars to show a gain"
+            hint="How many daily bars a V3 trade gets to show a gain before the rule can close it. 2 measured best; 3 and 4 also beat the control."
+          >
+            <Input className="num" inputMode="numeric" value={form.failed_exit_bars} onChange={setNum('failed_exit_bars')} />
+          </Field>
+        </div>
+      ) : null}
     </>
   );
 }

@@ -65,6 +65,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       analyst_on: lr.analyst_on === true,
       btc_markets: lr.btc_markets === true,
       v3_exit: lr.v3_exit === true,
+      failed_exit: lr.failed_exit === true,
+      failed_exit_r: lr.failed_exit_r ?? 0.25,
+      failed_exit_bars: lr.failed_exit_bars ?? 2,
       harmonics: lr.harmonics === true,
       dominance: lr.dominance ?? true,
       // the owner's own notes, saved with the rules so a setting's intent and
@@ -140,6 +143,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
         analyst_on: live.analyst_on === true,
         btc_markets: live.btc_markets === true,
         v3_exit: live.v3_exit === true,
+        failed_exit: live.failed_exit === true,
+        failed_exit_r: roundTo(live.failed_exit_r, 2),
+        failed_exit_bars: Math.max(1, Math.min(10, Math.round(Number(live.failed_exit_bars) || 2))),
         harmonics: live.harmonics === true,
         dominance: live.dominance !== false,
       };

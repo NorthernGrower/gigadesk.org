@@ -321,3 +321,46 @@ export function v3ExitDue({ trade, price, nowMs = Date.now() }: {
   }
   return { exit: false, reason: null, price, days_held: daysHeld };
 }
+
+
+/**
+ * The failed-breakout exit. A V3 position that has not moved in its first
+ * `bars` daily bars and has closed back under the level it broke out of is dead
+ * weight in a slot the desk is short of. Measured on the historical tape
+ * (vps/FORWARD_RESULTS.md): $62,233 against $46,340 at $10k, still ahead at
+ * 1.8x costs, and better on every threshold from 0.25R to 1R.
+ *
+ * Everything is read from fields the trade already carries, so a row opened
+ * before the rule existed — or one without a recorded breakout — simply never
+ * triggers. R is measured against the risk the trade opened with (`risk_pct`),
+ * not against a stop that the profit lock may since have raised.
+ */
+export function failedBreakoutDue({ trade, price, bars = 2, threshold = 0.25, nowMs = Date.now() }: {
+  trade: any;
+  price: number;
+  bars?: number;
+  threshold?: number;
+  nowMs?: number;
+}) {
+  const out = { exit: false, reason: null as string | null, price, bars_held: 0, peak_r: 0 };
+  if (!trade) return out;
+  // longs only: V3 is long-only and the measured rule was measured on longs
+  if (String(trade.side || "long") === "short") return out;
+  const breakout = Number(trade.v3_breakout) || 0;
+  const entry = Number(trade.entry_price) || 0;
+  const peak = Number(trade.mfe_price ?? trade.peak_price) || 0;
+  const opened = trade.opened_at ? Date.parse(trade.opened_at) : 0;
+  if (!(breakout > 0) || !(entry > 0) || !(peak > 0) || !opened) return out;
+  const riskPct = Number(trade.risk_pct) > 0
+    ? Number(trade.risk_pct)
+    : ((entry - (Number(trade.v3_stop ?? trade.stop_price) || 0)) / entry) * 100;
+  if (!(riskPct > 0)) return out;
+  const held = Math.max(0, Math.floor((nowMs - opened) / 86400000));
+  const peakR = (((peak - entry) / entry) * 100) / riskPct;
+  out.bars_held = held;
+  out.peak_r = peakR;
+  if (held < Math.max(1, Math.round(Number(bars) || 2))) return out;
+  if (peakR >= Math.max(0, Number(threshold) || 0)) return out;
+  if (!(price > 0) || price >= breakout) return out;
+  return { ...out, exit: true, reason: "failed_breakout" };
+}

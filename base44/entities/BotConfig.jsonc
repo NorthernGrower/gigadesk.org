@@ -204,6 +204,21 @@
       "default": "loose",
       "description": "Which V3 rule set runs: strict is the original composition (about 23 trades a year), loose adds the 20-bar breakout and a $1m floor, aggressive also drops the BTC trend gate"
     },
+    "failed_exit": {
+      "type": "boolean",
+      "default": false,
+      "description": "The failed-breakout exit, OFF unless switched on. A V3 trade that has not reached failed_exit_r of its risk in its first failed_exit_bars daily bars and has closed back under the level it broke out of is closed at market, freeing the slot. Measured on 13 years of Kraken daily bars: $62,233 against $46,340 at $10k, lower drawdown and a better profit factor, and still ahead at 1.8x costs. Every threshold from 0.25R to 1R beat the control, so the number is a setting, not a fixed rule"
+    },
+    "failed_exit_r": {
+      "type": "number",
+      "default": 0.25,
+      "description": "How much of a risk unit a V3 trade must reach to be spared the failed-breakout exit. 0.25R is the cell that measured best; 0.5R and 1R also beat the control, with more trades cut"
+    },
+    "failed_exit_bars": {
+      "type": "number",
+      "default": 2,
+      "description": "How many daily bars a V3 trade gets to show a gain before the failed-breakout exit can close it. 2 measured best; 3 and 4 also beat the control"
+    },
     "v3_exit": {
       "type": "boolean",
       "default": false,

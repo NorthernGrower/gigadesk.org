@@ -9,7 +9,7 @@ import { entryMinimum, liveEntrySize } from "../../shared/entryRules.ts";
 import { loadSmartBias } from "../../shared/smartmoney.ts";
 import { liveRule, liveRulesView, lockSettings } from "../../shared/deskRules.ts";
 import { syncExchangePositions } from "../../shared/reconcile.ts";
-import { btcTrendUp, evaluateV3, v3ExitDue, v3Plan, V3 } from "../../shared/v3algo.ts";
+import { btcTrendUp, evaluateV3, failedBreakoutDue, v3ExitDue, v3Plan, V3 } from "../../shared/v3algo.ts";
 import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
@@ -888,6 +888,25 @@ export default async function (req) {
           }));
           if (!ok) continue;
           continue;
+        }
+        // the failed-breakout exit (shared/v3algo.ts): a V3 trade that has not
+        // moved in its first bars and has lost the level it broke out of is dead
+        // weight in a slot the book is short of. Off unless this book turns it on
+        if (deskCfg.failed_exit === true) {
+          const fb = failedBreakoutDue({
+            trade: t,
+            price,
+            bars: Number(deskCfg.failed_exit_bars) || 2,
+            threshold: Number(deskCfg.failed_exit_r) || 0.25,
+          });
+          if (fb.exit) {
+            const ok = await closeOut(t, side, fb.price, "failed_breakout", v3Marks, (pnl) => ({
+              kind: "bot_close",
+              message: `Failed breakout: ${fb.bars_held} bars in, best ${fb.peak_r.toFixed(2)}R, closed back under ${round(Number(t.v3_breakout) || 0, 8)} at ${round(fb.price, 8)}. P&L ${round(pnl)} USD.`,
+            }));
+            if (!ok) continue;
+            continue;
+          }
         }
         // still running: mark to market, with the raised stop, the peak it has
         // reached and its excursion — this branch leaves the loop before the
@@ -2550,6 +2569,7 @@ export default async function (req) {
                   v3_stop: round(r.stop, 8),
                   v3_horizon_bars: r.v3.horizon_bars,
                   v3_atr: round(r.v3.atr, 8),
+                  v3_breakout: round(r.entry, 8),
                 }
               : measured || {}),
             peak_price: real.avg_price || rl.entry,
@@ -2634,6 +2654,7 @@ export default async function (req) {
                 v3_stop: round(r.stop, 8),
                 v3_horizon_bars: r.v3.horizon_bars,
                 v3_atr: round(r.v3.atr, 8),
+                  v3_breakout: round(r.entry, 8),
               }
             : measured || {}),
           peak_price: r.entry,
@@ -2782,6 +2803,7 @@ export default async function (req) {
                   v3_stop: round(btcRow.stop, 8),
                   v3_horizon_bars: btcRow.v3.horizon_bars,
                   v3_atr: round(btcRow.v3.atr, 8),
+                      v3_breakout: round(btcRow.entry, 8),
                 }
               : btcMeasured || {}),
             peak_price: round(btcRow.entry, 8),
@@ -3029,6 +3051,7 @@ export default async function (req) {
                       v3_stop: round(btcLiveRow.stop, 8),
                       v3_horizon_bars: btcLiveRow.v3.horizon_bars,
                       v3_atr: round(btcLiveRow.v3.atr, 8),
+                        v3_breakout: round(btcLiveRow.entry, 8),
                     }
                   : btcLiveMeasured || {}),
                 peak_price: round(btcLiveRow.entry, 8),
@@ -3130,6 +3153,7 @@ export default async function (req) {
                     v3_stop: round(btcLiveRow.stop, 8),
                     v3_horizon_bars: btcLiveRow.v3.horizon_bars,
                     v3_atr: round(btcLiveRow.v3.atr, 8),
+                        v3_breakout: round(btcLiveRow.entry, 8),
                   }
                 : btcLiveMeasured || {}),
               peak_price: fillPx,

@@ -76,6 +76,10 @@
     "peak_price": {
       "type": "number"
     },
+    "v3_breakout": {
+      "type": "number",
+      "description": "The signal bar's close: the level a V3 setup broke out of. The failed-breakout exit closes a position that has not moved in its first bars and has fallen back under it"
+    },
     "mfe_price": {
       "type": "number",
       "description": "The best price the position reached while it was open — its highest on a long, its lowest on a short. With mae_price it separates a trade that ran straight to its target from one that was deep underwater before it turned: two results the close alone reads the same"

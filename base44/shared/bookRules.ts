@@ -37,6 +37,11 @@ export const BOOK_RULE_KEYS = [
   "pyramid",
   "v3_exit",
   "v3_profile",
+  // the failed-breakout exit: a V3 trade that has not moved in its first bars
+  // and has lost the level it broke out of is closed and its slot freed
+  "failed_exit",
+  "failed_exit_r",
+  "failed_exit_bars",
   // the profit lock: the owner's own switch, off by default. Armed once the
   // trade is up lock_arm_pct, the stop keeps lock_keep_pct of the best gain —
   // and it overrides every other exit, V3's horizon included
@@ -99,6 +104,13 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   v3_exit: false,
   // the V3 profile a book evaluates with: its own gates, never another book's
   v3_profile: "loose",
+  // the failed-breakout exit: off unless the book asks for it. 0.25R after two
+  // days is the cell that measured best; every cell from 0.25R to 1R beat the
+  // control on the historical tape, which is why the number is a setting and
+  // not a constant
+  failed_exit: false,
+  failed_exit_r: 0.25,
+  failed_exit_bars: 2,
   // harmonic patterns as a score nudge for V3, off until the desk asks for it
   harmonics: false,
   // the harmonic pattern tool: its own entries, stop and target, its own trades.
@@ -125,6 +137,9 @@ export function seedBookRules(view: any): Record<string, any> {
   out.profit_lock = BOOK_RULE_DEFAULTS.profit_lock;
   out.lock_arm_pct = BOOK_RULE_DEFAULTS.lock_arm_pct;
   out.lock_keep_pct = BOOK_RULE_DEFAULTS.lock_keep_pct;
+  out.failed_exit = BOOK_RULE_DEFAULTS.failed_exit;
+  out.failed_exit_r = BOOK_RULE_DEFAULTS.failed_exit_r;
+  out.failed_exit_bars = BOOK_RULE_DEFAULTS.failed_exit_bars;
   return out;
 }
 
@@ -143,7 +158,9 @@ export function btcBookView(base: any, saved: any): any {
   // the profit lock belongs to each book on its own: a Bitcoin book with none
   // saved reads OFF, never the dollar book's switch. Turning it on for one book
   // must never turn it on for the other.
-  for (const key of ["profit_lock", "lock_arm_pct", "lock_keep_pct"]) {
+  // these belong to each book on its own, so a Bitcoin book that saved none
+  // reads the default rather than the dollar book's switch
+  for (const key of ["profit_lock", "lock_arm_pct", "lock_keep_pct", "failed_exit", "failed_exit_r", "failed_exit_bars"]) {
     rules[key] = saved && saved[key] != null ? saved[key] : BOOK_RULE_DEFAULTS[key];
   }
   return { ...base, ...rules, margin_engine: false };

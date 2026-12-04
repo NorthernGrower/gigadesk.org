@@ -9,6 +9,8 @@ const USD_KEYS = [
   // the profit lock: off unless switched on, and its two settings
   'profit_lock', 'lock_arm_pct', 'lock_keep_pct',
   'harmonic_algo', 'always_take_count', 'analyst_on', 'dominance',
+  // the failed-breakout exit, each book's own switch and settings
+  'failed_exit', 'failed_exit_r', 'failed_exit_bars',
 ];
 
 const LIVE_KEYS = [
@@ -28,6 +30,8 @@ const BOOK_KEYS = {
 // that never saved one is off, whatever the other book runs
 const LOCK_KEYS = ['profit_lock', 'lock_arm_pct', 'lock_keep_pct'];
 const LOCK_DEFAULTS = { profit_lock: false, lock_arm_pct: 2, lock_keep_pct: 80 };
+const FAILED_KEYS = ['failed_exit', 'failed_exit_r', 'failed_exit_bars'];
+const FAILED_DEFAULTS = { failed_exit: false, failed_exit_r: 0.25, failed_exit_bars: 2 };
 
 export function bookRuleSet(config, desk, book) {
   if (desk === 'live') {
@@ -38,6 +42,9 @@ export function bookRuleSet(config, desk, book) {
     for (const key of LOCK_KEYS) {
       merged[key] = own[key] != null ? own[key] : LOCK_DEFAULTS[key];
     }
+    for (const key of FAILED_KEYS) {
+      merged[key] = own[key] != null ? own[key] : FAILED_DEFAULTS[key];
+    }
     return merged;
   }
   const btc = config?.btc_rules || {};
@@ -45,6 +52,9 @@ export function bookRuleSet(config, desk, book) {
     const merged = { ...config, ...btc };
     for (const key of LOCK_KEYS) {
       merged[key] = btc[key] != null ? btc[key] : LOCK_DEFAULTS[key];
+    }
+    for (const key of FAILED_KEYS) {
+      merged[key] = btc[key] != null ? btc[key] : FAILED_DEFAULTS[key];
     }
     return merged;
   }

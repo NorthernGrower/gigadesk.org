@@ -54,6 +54,9 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
       analyst_on: view.analyst_on === true,
       btc_markets: view.btc_markets === true,
       v3_exit: view.v3_exit === true,
+      failed_exit: view.failed_exit === true,
+      failed_exit_r: view.failed_exit_r ?? 0.25,
+      failed_exit_bars: view.failed_exit_bars ?? 2,
       harmonics: view.harmonics === true,
       dominance: view.dominance ?? true,
     };
@@ -107,6 +110,9 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
     analyst_on: paper.analyst_on === true,
     btc_markets: paper.btc_markets === true,
     v3_exit: paper.v3_exit === true,
+    failed_exit: paper.failed_exit === true,
+    failed_exit_r: roundTo(paper.failed_exit_r, 2),
+    failed_exit_bars: Math.max(1, Math.min(10, Math.round(Number(paper.failed_exit_bars) || 2))),
     harmonics: paper.harmonics === true,
     dominance: paper.dominance !== false,
   });
