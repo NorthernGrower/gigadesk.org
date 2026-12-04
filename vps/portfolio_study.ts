@@ -201,7 +201,7 @@ const VARIANTS: Variant[] = [
     stagnation: 0.5,
     corrCap: 0.8,
   }),
-  V({ name: "control at 1.8x cost", cost: BASE_COST * 1.8 }),
+  V({ name: "one per coin at 1.8x cost", cost: BASE_COST * 1.8 }),
   V({ name: "best combo at 1.8x cost", slots: 8, risk: (c) => (c.adv >= 20_000_000 ? 0.75 : 0.4), twoStage: true, stagnation: 0.5, corrCap: 0.8, cost: BASE_COST * 1.8 }),
 ];
 
@@ -246,7 +246,8 @@ function simulate(v: Variant, fromT = -Infinity, toT = Infinity) {
     open.delete(p.c.symbol);
     const net = ((p.qty * px - p.notionalIn) / p.notionalIn) * 100;
     trades.push({ t, net, symbol: p.c.symbol });
-    entryGap.push((((p.notionalIn / p.qty) / p.c.signalClose) - 1) * 100);
+    const rawAvg = p.lots.reduce((a, l) => a + l.notional, 0) / p.qty;
+    entryGap.push(((rawAvg / p.c.signalClose) - 1) * 100);
   };
 
   for (const t of [...stamps].sort((a, b) => a - b)) {
@@ -265,7 +266,7 @@ function simulate(v: Variant, fromT = -Infinity, toT = Infinity) {
         cash -= notional * (1 + v.cost / 100);
         p.lots.push({ qty: p.pending.qty, notional });
         p.qty += p.pending.qty;
-        p.notionalIn += notional;
+        p.notionalIn += notional * (1 + v.cost / 100);
         fills2 += 1;
         p.pending = null;
       } else if (t >= p.pending.expires) {
@@ -310,7 +311,7 @@ function simulate(v: Variant, fromT = -Infinity, toT = Infinity) {
         c,
         lots: [{ qty: qty1, notional: half }],
         qty: qty1,
-        notionalIn: half,
+        notionalIn: half * (1 + v.cost / 100),
         stop: c.stop,
         bars: 0,
         peak: c.entry,
@@ -326,7 +327,7 @@ function simulate(v: Variant, fromT = -Infinity, toT = Infinity) {
           cash -= notional2 * (1 + v.cost / 100);
           p.lots.push({ qty: half / c.entry, notional: notional2 });
           p.qty += half / c.entry;
-          p.notionalIn += notional2;
+          p.notionalIn += notional2 * (1 + v.cost / 100);
           fills2 += 1;
         } else {
           const next = barsOf.get(c.symbol)!.find((b) => b.t > t);
