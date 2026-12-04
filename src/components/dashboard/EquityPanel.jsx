@@ -186,6 +186,11 @@ export default function EquityPanel({
   btcRate = 0,
 }) {
   const [state, setState] = useState({ loading: true, points: [], stats: null, error: null });
+  // a reset from today re-reads the chart: bumping this re-runs the load, and
+  // the shared cache entry is dropped first so the old history is not served
+  const [reload, setReload] = useState(0);
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState('');
   const btc = book === 'BTC';
   const fmtVal = btc ? fmtBtc : fmtUsd;
 
@@ -351,7 +356,40 @@ export default function EquityPanel({
       cancelled = true;
       window.removeEventListener('bot:tick', load);
     };
-  }, [startingBalance, liveEquity, desk, book, btcRate]);
+  }, [startingBalance, liveEquity, desk, book, btcRate, reload]);
+
+  // The bar graph starts fresh today: every candle before today is deleted and
+  // today's is seeded at the figure this desk stands at now, so the chart does
+  // not jump from the starting balance. Trades and balances are never touched.
+  const resetFromToday = async () => {
+    const label = `${desk === 'live' ? 'live' : 'paper'} ${btc ? 'bitcoin' : 'dollar'}`;
+    if (
+      !window.confirm(
+        `Reset the ${label} equity chart from today? Every candle before today is deleted and today's starts at the figure this desk shows now. Trades, balances and lessons are not touched.`,
+      )
+    )
+      return;
+    setResetting(true);
+    setResetError('');
+    try {
+      // the freshest figure the panel has: the desk's live equity, else the
+      // last point drawn
+      const live = Number(liveEquity);
+      const last = state.points.length ? Number(state.points[state.points.length - 1].equity) : NaN;
+      const equity =
+        Number.isFinite(live) && live > 0 ? live : Number.isFinite(last) && last > 0 ? last : null;
+      const res = await base44.functions.invoke('resetEquityChart', { desk, book, equity });
+      const data = res && res.data ? res.data : res;
+      if (data && data.error) throw new Error(data.error);
+      historyCaches.delete(`${desk}:${book}`);
+      setState((prev) => ({ ...prev, loading: true }));
+      setReload((n) => n + 1);
+    } catch (err) {
+      setResetError(err?.response?.data?.error || err.message || 'Could not reset the chart.');
+    } finally {
+      setResetting(false);
+    }
+  };
 
   const { stats, points, loading, error } = state;
   const net = stats?.net || 0;
@@ -376,8 +414,19 @@ export default function EquityPanel({
         <p className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
           {desk === 'live' ? 'Live' : 'Paper'} equity{btc ? ' · bitcoin' : ''}
         </p>
-        <span className="num text-[11px] text-muted-foreground">target {fmtPct(dailyTargetPct)} / day</span>
+        <div className="flex items-center gap-2">
+          <span className="num text-[11px] text-muted-foreground">target {fmtPct(dailyTargetPct)} / day</span>
+          <button
+            type="button"
+            onClick={resetFromToday}
+            disabled={resetting}
+            className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-[0.12em] text-muted-foreground transition hover:text-foreground disabled:opacity-50"
+          >
+            {resetting ? 'Resetting…' : 'Reset from today'}
+          </button>
+        </div>
       </div>
+      {resetError ? <p className="mt-2 text-[11px] text-destructive">{resetError}</p> : null}
 
       {loading ? (
         <p className="mt-4 text-sm text-muted-foreground">Adding up your closed trades…</p>
