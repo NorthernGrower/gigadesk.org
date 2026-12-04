@@ -2,6 +2,7 @@
 // tested without a bot cycle. It decides *which* coins to buy; it never touches
 // how they are managed — the caller keeps its own stop, target, trailing, sizing,
 // cooldown, slot and risk rules.
+import { baseAsset, basesOf } from "./sources.ts";
 
 /**
  * How many picks may open in this pass. The desk's number is the TOTAL open
@@ -82,6 +83,10 @@ export function entryReady(row: any): boolean {
 export function pickTopPicks(rows: any[], options: TopPickOptions): any[] {
   const blocked = options.blocked || new Set();
   const open = options.openSymbols || new Set();
+  // one position per coin: a book may hold ADA/USD or ADA/USDT, never both, so
+  // a coin already open in the book is closed to its other quotes as well
+  const openBases = basesOf(open);
+  const pickedBases = new Set<string>();
   const allowShorts = options.allowShorts === true;
   const count = Math.max(0, Math.min(10, Number(options.count) || 0));
   if (!count) return [];
@@ -89,15 +94,19 @@ export function pickTopPicks(rows: any[], options: TopPickOptions): any[] {
   const seen = new Set<string>();
   const eligible = (Array.isArray(rows) ? rows : [])
     .filter((row) => row && row.symbol && !seen.has(row.symbol))
-    .filter((row) => !blocked.has(row.symbol) && !open.has(row.symbol))
+    .filter((row) => !blocked.has(row.symbol) && !open.has(row.symbol) && !openBases.has(baseAsset(row.symbol)))
     .filter((row) => Number(row.entry) > 0 && Number(row.stop) > 0 && row.entry !== row.stop)
     .filter((row) => allowShorts || row.side !== "short")
     .filter((row) => options.requireEntry !== true || entryReady(row))
     .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0))
     .filter((row) => {
-      // dedupe after the sort, so the first (highest scoring) wins
+      // dedupe after the sort, so the first (highest scoring) wins — by symbol,
+      // and by coin: two quotes of one coin are one wager, not two picks
       if (seen.has(row.symbol)) return false;
+      const base = baseAsset(row.symbol);
+      if (openBases.has(base) || pickedBases.has(base)) return false;
       seen.add(row.symbol);
+      pickedBases.add(base);
       return true;
     });
 

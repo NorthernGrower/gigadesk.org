@@ -21,7 +21,7 @@ import { sendWithIntent } from "../../shared/intents.ts";
 // the correlation cap: eight positions that move together are one wager
 import { correlationCap } from "../../shared/correlation.ts";
 import { pickTopPicks } from "../../shared/topPicks.ts";
-import { mergeCandidates, openSymbolsFor, isDollarBtcTrade } from "../../shared/sources.ts";
+import { mergeCandidates, openSymbolsFor, isDollarBtcTrade, baseAsset, basesOf } from "../../shared/sources.ts";
 // whose coins a close may sell: each trade sells only what it bought, and a book
 // never reaches into the other book's holding of the same coin
 import { bookOf, ownedQuantity } from "../../shared/holdings.ts";
@@ -1568,6 +1568,33 @@ export default async function (req) {
           .map((t) => t.symbol),
       ]);
 
+      // One position per coin. A book may hold ADA/USD or ADA/USDT, never both:
+      // the two quotes are the same coin and therefore one wager, and the
+      // measured cost of allowing both was 25 trades and $11,880 with seven
+      // points more drawdown (vps/PORTFOLIO_RESULTS.md). The books stay
+      // separate — a Bitcoin position never blocks a dollar one — because they
+      // are different markets on different money. Cooldowns and blocked symbols
+      // stay per symbol: this rule is about positions, which is what was priced.
+      const heldBase = (desk, btc, symbol) => {
+        const base = baseAsset(symbol);
+        if (!base) return false;
+        const real = desk === "live";
+        const wantBtc = btc === true;
+        const matches = (t) => {
+          if (!t) return false;
+          if (((t.mode || "paper") === "real") !== real) return false;
+          return (quoteOf(t.quote_asset) === "BTC") === wantBtc;
+        };
+        for (const t of stillOpen) if (matches(t) && baseAsset(t.symbol) === base) return true;
+        for (const t of pending) if (matches(t) && baseAsset(t.symbol) === base) return true;
+        for (const o of opened) {
+          if ((o.mode === "real") !== real) continue;
+          if ((String(o.quote || "USD").toUpperCase() === "BTC") !== wantBtc) continue;
+          if (baseAsset(o.symbol) === base) return true;
+        }
+        return false;
+      };
+
       // trading style bends the rules without touching what the user saved:
       // timid waits for stronger setups with less at stake, aggressive
       // accepts more setups and stakes more to reach the goal faster
@@ -2098,6 +2125,8 @@ export default async function (req) {
         if (isDollarBtcTrade({ symbol: r.symbol, quote_asset: "USD" })) return false;
         const blocked = desk === "live" ? blockedLive : blockedPaper;
         if (blocked.has(r.symbol)) return false;
+        // one position per coin in this book, whichever quote it is listed in
+        if (heldBase(desk, false, r.symbol)) return false;
         // the paper desk's risk brakes come before any setup is considered
         if (desk === "paper" && paperRisk && paperRisk.block_entries) return false;
         // V3's researched gates decide the entry; the plan must also produce a
@@ -2115,6 +2144,8 @@ export default async function (req) {
         // cooldown or a dollar drawdown never reaches this side
         const blocked = desk === "live" ? blockedLiveBtc : blockedPaperBtc;
         if (blocked.has(r.symbol)) return false;
+        // one position per coin in this book, whichever quote it is listed in
+        if (heldBase(desk, true, r.symbol)) return false;
         if (desk === "paper" && btcRisk && btcRisk.block_entries) return false;
         // the Bitcoin book runs its own V3 read; a book whose BTC markets are
         // off has none and takes no entry
@@ -2221,11 +2252,13 @@ export default async function (req) {
         // only this book's own open positions keep a coin out, so the tool never
         // opens a second trade on a coin the gates or the picks already bought
         const openNow = openSetFor(desk, btc);
+        const openNowBases = basesOf(openNow);
         const out = [];
         for (const row of rows || []) {
           if (!row || !row.symbol) continue;
           if (blocked && blocked.has(row.symbol)) continue;
           if (openNow.has(row.symbol)) continue;
+          if (openNowBases.has(baseAsset(row.symbol))) continue;
           const hit = hits.get(row.symbol);
           if (!hit) continue;
           const plan = harmonicPlan({ hit, price: row.price, settings });

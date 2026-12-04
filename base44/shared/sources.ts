@@ -65,6 +65,31 @@ export function openSymbolsFor(trades: any[], desk: string, book = "USD"): Set<s
 }
 
 /**
+ * The coin a pair is quoted in, or the symbol unchanged when it carries no quote
+ * suffix. ADAUSD and ADAUSDT are the same coin in two markets, which is what the
+ * one-position-per-coin rule needs to know.
+ */
+const QUOTE_SUFFIXES = ["USDT", "USDC", "FDUSD", "TUSD", "USD", "XBT", "BTC", "EUR", "GBP", "AUD", "JPY", "CHF", "CAD"];
+
+export function baseAsset(symbol: any): string {
+  const s = String(symbol || "").toUpperCase();
+  for (const q of QUOTE_SUFFIXES) {
+    if (s.length > q.length && s.endsWith(q)) return s.slice(0, s.length - q.length);
+  }
+  return s;
+}
+
+/** The coins behind a book's symbols, for the one-position-per-coin rule. */
+export function basesOf(symbols: Iterable<string>): Set<string> {
+  const out = new Set<string>();
+  for (const s of symbols || []) {
+    const base = baseAsset(s);
+    if (base) out.add(base);
+  }
+  return out;
+}
+
+/**
  * One candidate per coin from the lists given, in the order they were given: the
  * first row for a symbol is the one whose levels are used, and every row carries
  * the sources that found it. A coin two rules agree on gains a reason line
