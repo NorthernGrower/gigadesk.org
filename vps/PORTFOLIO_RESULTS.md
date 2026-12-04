@@ -84,11 +84,12 @@ worst money (+$12,502). Every safety layer costs roughly what it protects.
 
 ## Verdict
 
-- **Keep:** one position per coin. Measured, free, and it improves everything.
-- **Test once more:** the failed-breakout exit, on the out-of-sample window
-  alone, pre-registered. It is the only variant that answers the question asked
-  — more trades and more dollars — and it survives the 1.8x cost pass.
-- **Reject as profit ideas:** staged entry, extra slots, correlation caps,
+- **Kept and shipped:** one position per coin. Measured, free, and it improves
+  everything — `shared/sources.ts:baseAsset`, `shared/topPicks.ts` and the
+  `heldBase` guard in `runBot`. Covered by `vps/dedupe_selftest.ts`.
+- **On the bench:** the failed-breakout exit, until one forward read on data the
+  study has never seen.
+- **Rejected as profit ideas:** staged entry, extra slots, correlation caps,
   liquidity tiers and the combination. They buy drawdown and give up money.
 - **Not tested here:** actual execution cost (spread, impact, maker fills), which
   remains the largest unmeasured number in every table above.

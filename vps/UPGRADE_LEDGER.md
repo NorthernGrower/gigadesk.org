@@ -14,6 +14,7 @@ re-litigated and nothing reaches a desk before it is measured. Evidence lives in
 | Deployed/equity/P&L split per book, per desk | `runBot`, `LiveDesk`, `Dashboard` | each book's own cash, rows and P&L; the account total is a label, never a book's money |
 | Trade ownership (`owned`, `Trade.funded_from`), one-pool split | `shared/orders.ts`, `shared/holdings.ts`, `shared/reconcile.ts` | a close sells the quantity the trade bought, split out of the wallet against every claim on that coin |
 | Profit lock (arm 2%, keep 80%), one exit rule | `shared/risk.ts` | measured on our own tape |
+| One position per coin across quote currencies | `shared/sources.ts`, `shared/topPicks.ts`, `runBot` | a book holds ADA/USD or ADA/USDT, never both; measured on Kraken daily bars at $11,880 and 7 points of drawdown saved (vps/PORTFOLIO_RESULTS.md) |
 
 ## On the bench (measured, kept as primitives, wired into nothing)
 
