@@ -191,4 +191,22 @@ for (const mode of ["liveTopOnly", "paperTopOnly", "btcTopPaperOnly", "btcTopLiv
   );
 }
 
+// ---- the cycle imports every shared name it uses. topPickRoom was called in
+// the entry pass and never imported, so every cycle threw "scan: topPickRoom is
+// not defined" before it could buy anything. Named, so the next one is caught
+// here instead of on the desk.
+const sharedDir = new URL("../base44/shared/", import.meta.url);
+const head = cycleSrc.slice(0, cycleSrc.indexOf("const DEFAULT_CONFIG"));
+const missing: string[] = [];
+for (const entry of Deno.readDirSync(sharedDir)) {
+  if (!entry.name.endsWith(".ts")) continue;
+  const text = Deno.readTextFileSync(new URL(entry.name, sharedDir));
+  for (const m of text.matchAll(/export (?:function|const) ([a-zA-Z_][\w]*)/g)) {
+    const name = m[1];
+    if (!new RegExp(`(?<![\\w.])${name}\\s*[({]`).test(cycleSrc)) continue;
+    if (!new RegExp(`(?<![\\w])${name}(?![\\w])`).test(head)) missing.push(`${name} (${entry.name})`);
+  }
+}
+assert(missing.length === 0, `the cycle imports every shared name it uses: ${missing.join(", ") || "none missing"}`);
+
 console.log("top-picks selftest passed");

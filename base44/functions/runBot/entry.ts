@@ -21,7 +21,7 @@ import { capPositionSize, losingStreak, riskState, seedBaseline, singleExit, loc
 import { sendWithIntent } from "../../shared/intents.ts";
 // the correlation cap: eight positions that move together are one wager
 import { correlationCap } from "../../shared/correlation.ts";
-import { pickTopPicks } from "../../shared/topPicks.ts";
+import { pickTopPicks, topPickRoom } from "../../shared/topPicks.ts";
 import { mergeCandidates, openSymbolsFor, isDollarBtcTrade, baseAsset, basesOf } from "../../shared/sources.ts";
 // whose coins a close may sell: each trade sells only what it bought, and a book
 // never reaches into the other book's holding of the same coin
