@@ -384,6 +384,8 @@ function simulate(v: Variant, fromT: number, toT: number) {
 
 const VARIANTS: Variant[] = [
   { name: "leg queue (live now)", rank: (a, b) => legRank(a) - legRank(b) },
+  { name: "leg queue + shallow pullback", rank: (a, b) => (legRank(a) - legRank(b)) || ((a.depthPct ?? 0.5) - (b.depthPct ?? 0.5)) },
+  { name: "shallow pullback first", rank: (a, b) => (a.depthPct ?? 0.5) - (b.depthPct ?? 0.5) },
   { name: "leg queue + efficiency", rank: (a, b) => (legRank(a) - legRank(b)) || (b.er - a.er) },
   { name: "efficiency first", rank: (a, b) => b.er - a.er },
   { name: "skip efficiency under 0.25", rank: (a, b) => legRank(a) - legRank(b), skip: (c) => c.er < 0.25 },
