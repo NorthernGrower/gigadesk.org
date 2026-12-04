@@ -40,7 +40,7 @@ assert(failedBreakoutDue({ trade: base, price: 101, nowMs: now }).exit === false
 // it has run: the rule spares anything that reached its R
 const ran = { ...base, mfe_price: 103 };
 assert(failedBreakoutDue({ trade: ran, price: 98, nowMs: now }).exit === false, "a trade that reached 0.6R is spared at 0.25R");
-assert(failedBreakoutDue({ trade: ran, price: 98, threshold: 1, nowMs: now }).exit === false, "and at a 1R threshold too");
+assert(failedBreakoutDue({ trade: ran, price: 98, threshold: 1, nowMs: now }).exit === true, "a 1R threshold still cuts a trade that only reached 0.6R");
 
 // not enough bars yet
 const young = { ...base, opened_at: daysAgo(1) };
