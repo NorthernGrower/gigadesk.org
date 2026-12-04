@@ -27,6 +27,7 @@ re-litigated and nothing reaches a desk before it is measured. Evidence lives in
 | Wyckoff event vocabulary and levels (`wyckoffEvents`, `structureStop`) | `shared/wyckoff.ts`, `shared/upgrade.ts` | Wyckoff study | a spring's low and an upthrust's high are exact stop levels even though the events are not entries |
 | One position per coin across quote currencies | `vps/portfolio_study.ts` | portfolio study | $46,340 on 269 trades against $34,460 on 294 with duplicates allowed, and 27.8% drawdown against 34.7%: the only change that improves profit, drawdown and quality together |
 | Failed-breakout exit (2 bars, under 0.5R, closed back under the breakout level) | `vps/portfolio_study.ts` | portfolio study | $53,020 on 326 trades against $46,340 on 269, and still ahead at 1.8x cost ($43,703 against $39,608). Out of sample weaker ($4,894 against $6,854), so one pre-registered run first |
+| Combined rule: one position per coin + failed exit at 0.25R | `vps/combined_study.ts` | combined study | $63,628 against $46,340 (+37%) with drawdown 25.7% against 27.8% and PF 2.28 against 2.03; 6 positive years of 9 against 7, out of sample $5,809 against $6,854. The 0.25R threshold was chosen after 0.5R on the same window, so the holdout is spent — forward data only from here. `vps/COMBINED_RESULTS.md` |
 
 ## Rejected, with the evidence
 
