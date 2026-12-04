@@ -2,7 +2,7 @@
 //   deno run vps/risk_selftest.ts
 // Pure functions, synthetic inputs, non-zero exit on the first failed assertion.
 
-import { capPositionSize, drawdownPct, losingStreak, profitLock, riskState, safetyExit, trailingStop, riskUnitPct, pctFromR, seedBaseline, singleExit } from "../base44/shared/risk.ts";
+import { capPositionSize, drawdownPct, losingStreak, lockArmed, profitLock, riskState, safetyExit, trailingStop, riskUnitPct, pctFromR, seedBaseline, singleExit } from "../base44/shared/risk.ts";
 import { v3ExitDue } from "../base44/shared/v3algo.ts";
 
 function assert(ok: boolean, label: string) {
@@ -287,6 +287,22 @@ assert(
 // stop the lock and the horizon both from ever answering
 const noKeep = singleExit({ ...lockBase, price: 104, peak: 110, lockOn: true, lockArmPct: 6 });
 assert(noKeep.exit === true && Math.abs(noKeep.price - 108) < 0.01, "a missing keep setting falls back to 80%, never a NaN level");
+
+// ---- the lock dominates every other exit once it is armed: the owner's own
+// instruction, because it made the good money — the sentiment pass included
+assert(lockArmed({ side: "long", entry: 100, peak: 106, armPct: 2 }), "a +6% peak arms a 2% lock");
+assert(!lockArmed({ side: "long", entry: 100, peak: 101, armPct: 2 }), "a +1% peak leaves it alone");
+assert(lockArmed({ side: "short", entry: 100, peak: 94, armPct: 2 }), "a short arms when price falls 6%");
+assert(!lockArmed({ side: "long", entry: 100, peak: 0, armPct: 2 }), "a run that never made a peak is not armed");
+assert(!lockArmed({ side: "long", entry: 100, peak: 106, armPct: 0 }), "a lock switched off never arms");
+assert(lockArmed({ side: "long", entry: 100, peak: 101.6, armPct: 0.5 }), "an arm under the fees is raised to 1.5%");
+assert(!lockArmed({ side: "long", entry: 100, peak: 101.2, armPct: 0.5 }), "so a 1.2% peak does not arm");
+// and the exit that used to pre-empt it reads the same formula
+const sentiment = runBot.slice(runBot.indexOf("const sentimentReads"), runBot.indexOf("const closedIds"));
+assert(sentiment.length > 0, "the sentiment pass is found in the cycle");
+assert(sentiment.includes("lockArmed("), "the sentiment pass yields to an armed profit lock");
+assert(sentiment.includes("lockSettings("), "reading the lock of the book the position belongs to");
+assert(!sentiment.includes("profitLock("), "and running no lock function of its own");
 
 // ---- the live baseline: a stored one is never moved; the first one seeds from
 // the book's own cash plus what its open positions cost, and a book with

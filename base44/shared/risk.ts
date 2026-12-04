@@ -241,8 +241,39 @@ export function profitLock(input: {
   return { stop: raised ? lock : stop, peak, locked: true, raised };
 }
 
-export type SafetyExit = { reason: string; price: number; gain_pct: number } | null;
+/**
+ * Whether the owner's profit lock has taken this trade over. The best price the
+ * trade reached is up by the arm share of its entry — never inside the round trip
+ * the exit pays — and from that moment the lock owns the exit: its raised stop,
+ * the per-trade loss cap, or a ride the horizon cannot cut. No other exit may
+ * pre-empt it, which is what the owner asked for by name, because it made the
+ * good money. That includes the sentiment pass: a run whose lock has armed is not
+ * re-read and flipped out of while its stop already holds the booked share.
+ *
+ * The cycle, the five-minute guard and the sentiment pass all read this one
+ * formula, so a run can never be locked in one place and flipped out in another.
+ */
+export function lockArmed(input: {
+  side?: any;
+  entry?: any;
+  peak?: any;
+  price?: any;
+  armPct?: any;
+}): boolean {
+  const up = String(input && input.side) !== "short";
+  const entry = Number(input && input.entry) || 0;
+  const peak = Number(input && input.peak) || Number(input && input.price) || 0;
+  if (!(entry > 0) || !(peak > 0)) return false;
+  const asked = Math.max(0, Number(input && input.armPct) || 0);
+  if (!(asked > 0)) return false;
+  // never inside the round trip: a lock that armed within the fees books a
+  // "profit" the exit itself eats
+  const arm = Math.max(LOCK_MIN_ARM_PCT, asked);
+  const peakPct = ((up ? peak - entry : entry - peak) / entry) * 100;
+  return peakPct >= arm;
+}
 
+export type SafetyExit = { reason: string; price: number; gain_pct: number } | null;
 /**
  * The two exits a live position can never wait on: a breached stop and the
  * per-trade loss cap. Pure, so the scheduled desk guard and the bot cycle can
@@ -411,12 +442,9 @@ export function singleExit(input: {
   const lockOn = !!(input && input.lockOn);
   if (lockOn && peakPx > 0) {
     const peakPct = e > 0 ? (up ? ((peakPx - e) / e) * 100 : ((e - peakPx) / e) * 100) : 0;
-    // never inside the round trip: an arm under the fees books a "profit" the
-    // exit itself eats. 1h desks arm at 2% (about 3x the 0.68% round trip),
-    // which is what the setting ships with.
-    const asked = Math.max(0, Number(input && input.lockArmPct) || 0);
-    const armPct = asked > 0 ? Math.max(LOCK_MIN_ARM_PCT, asked) : 0;
-    if (armPct > 0 && peakPct >= armPct) {
+    // the arm is the one formula the sentiment pass reads too (lockArmed), never
+    // a second copy of it: a run cannot be locked here and flipped out there
+    if (lockArmed({ side, entry: e, peak: peakPx, armPct: input && input.lockArmPct })) {
       locked = true;
       // a caller that does not state how much to keep gets the setting's own
       // 80%, never a NaN level that would leave neither the lock nor the horizon

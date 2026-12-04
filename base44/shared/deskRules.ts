@@ -66,7 +66,7 @@ export const LIVE_DEFAULTS = {
   correlation_cap_pct: 40,
   correlation_threshold: 0.7,
   // the profit lock: off unless switched on, and when armed it overrides every
-  // other exit, the horizon included
+  // other exit, the horizon and the sentiment flip included
   profit_lock: false,
   lock_arm_pct: 2,
   lock_keep_pct: 80,

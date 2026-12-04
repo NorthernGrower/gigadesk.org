@@ -146,7 +146,7 @@
     "profit_lock": {
       "type": "boolean",
       "default": false,
-      "description": "The owner's profit lock, OFF unless switched on. When on, a trade that runs is chased up: once it is up by lock_arm_pct, its stop moves up to keep lock_keep_pct of the best gain. It overrides every other exit, the 15-bar horizon included, and the five-minute desk guard runs the same rule so it holds while the app is closed. The stop and the per-trade loss cap still apply. Measured on pretend trades over eleven Kraken daily pairs: arm 6% keeping all of the peak, +3.04% a trade at 0.70% a day against +2.71% at 0.31% with it off; arm 3% keeping all of it, +3.90% at 1.24% a day"
+      "description": "The owner's profit lock, OFF unless switched on. When on, a trade that runs is chased up: once it is up by lock_arm_pct, its stop moves up to keep lock_keep_pct of the best gain, and nothing else may close that trade while the lock holds — not the sentiment flip, not the 15-bar horizon. The five-minute desk guard runs the same rule so it holds while the app is closed. The stop and the per-trade loss cap still apply. Measured on pretend trades over eleven Kraken daily pairs: arm 6% keeping all of the peak, +3.04% a trade at 0.70% a day against +2.71% at 0.31% with it off; arm 3% keeping all of it, +3.90% at 1.24% a day"
     },
     "lock_arm_pct": {
       "type": "number",

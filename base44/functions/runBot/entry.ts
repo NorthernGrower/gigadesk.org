@@ -15,7 +15,7 @@ import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
-import { capPositionSize, losingStreak, riskState, seedBaseline, singleExit, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
+import { capPositionSize, losingStreak, riskState, seedBaseline, singleExit, lockArmed, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
 // every live order goes out under an intent: one identity per order, so a retry
 // after a timeout is the same order to the venue and never a duplicate position
 import { sendWithIntent } from "../../shared/intents.ts";
@@ -1261,6 +1261,30 @@ export default async function (req) {
       const row = sentimentReads.get(`${(t.mode || "paper") === "real" ? "live" : "paper"}${quoteOf(t.quote_asset) === "BTC" ? "btc" : ""}:${t.symbol}`);
       if (!row) continue;
       const side = t.side === "short" ? "short" : "long";
+      // ---- the profit lock dominates every other exit on a book that has it on:
+      // the owner's own instruction, because it made the good money. A run whose
+      // lock has armed is not re-read and flipped out of here — its stop has
+      // already been raised to keep the booked share, so only that stop, the
+      // per-trade loss cap or the lock's own end can close it. A book that
+      // leaves the lock off keeps this pass exactly as it was.
+      const posLockView =
+        quoteOf(t.quote_asset) === "BTC"
+          ? ((t.mode || "paper") === "real" ? liveBtcView : paperBtcView)
+          : ((t.mode || "paper") === "real" ? liveView : paperView);
+      const posLock = lockSettings(posLockView);
+      if (
+        posLock.lockOn &&
+        lockArmed({
+          side,
+          entry: Number(t.entry_price) || 0,
+          // the best price the trade reached, in its own quote, so no conversion
+          // of the current price can decide whether the lock has taken over
+          peak: Number(t.mfe_price) || 0,
+          armPct: posLock.lockArmPct,
+        })
+      ) {
+        continue;
+      }
       const flipped =
         side === "long"
           ? row.side === "short" && row.score >= 65

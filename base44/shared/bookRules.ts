@@ -44,7 +44,8 @@ export const BOOK_RULE_KEYS = [
   "failed_exit_bars",
   // the profit lock: the owner's own switch, off by default. Armed once the
   // trade is up lock_arm_pct, the stop keeps lock_keep_pct of the best gain —
-  // and it overrides every other exit, V3's horizon included
+  // and it overrides every other exit, V3's horizon and the sentiment flip
+  // included, because the owner asked for it by name
   "profit_lock",
   "lock_arm_pct",
   "lock_keep_pct",
