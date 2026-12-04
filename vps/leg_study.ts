@@ -26,7 +26,9 @@ const EXT = "/root/candlestick-research/data/raw/kraken_ext";
 const START = 10_000;
 const COST = 0.68;
 const CUTOFF = 1790726400 * 1000; // 2026-09-30, last bar in the archive
-const ZIGZAG_ATR = 1.5;
+// Zigzag threshold in ATR, passed on the command line: 1.5 is too tight on
+// daily bars (a leg every few days), 4-5 is what "swing" means there.
+const ZIGZAG_ATR = Math.max(1, Number(Deno.args[0]) || 4);
 const MIN_LEGS = 20;
 
 function readCsv(path: string): Bar[] {
