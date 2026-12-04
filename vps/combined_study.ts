@@ -367,6 +367,30 @@ const cuts = [0, 0.5, 0.75, 1].map((f) => {
   const idx = Math.floor((allCands.length - 1) * f);
   return allCands[idx].t;
 });
+console.log("\nper calendar year, $10,000 each time");
+console.log("year    control$  combined$");
+let controlUp = 0;
+let combinedUp = 0;
+let counted = 0;
+for (let y = 2014; y <= 2026; y += 1) {
+  const from = Date.UTC(y, 0, 1);
+  const to = Date.UTC(y + 1, 0, 1);
+  const a = simulate(VARIANTS[0], from, to);
+  const b = simulate(VARIANTS[2], from, to);
+  if (!a.trades.length && !b.trades.length) continue;
+  counted += 1;
+  const pa = a.finalEq - START;
+  const pb = b.finalEq - START;
+  if (pa > 0) controlUp += 1;
+  if (pb > 0) combinedUp += 1;
+  console.log(
+    String(y).padEnd(7),
+    `${pa >= 0 ? "+" : ""}${pa.toFixed(0)}`.padStart(8),
+    `${pb >= 0 ? "+" : ""}${pb.toFixed(0)}`.padStart(9),
+  );
+}
+console.log(`positive years: control ${controlUp}/${counted}, combined ${combinedUp}/${counted}`);
+
 console.log("\nthe same variants by segment, each starting from $10,000");
 console.log("variant                           train$   valid$     oos$");
 for (const v of [VARIANTS[0], VARIANTS[1], VARIANTS[2], VARIANTS[4], VARIANTS[5]]) {
