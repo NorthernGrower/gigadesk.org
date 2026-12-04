@@ -182,8 +182,11 @@ for (const mode of ["liveTopOnly", "paperTopOnly", "btcTopPaperOnly", "btcTopLiv
     new RegExp(`const ${mode} = .*always_take_top === true`).test(cycleSrc),
     `${mode} is switched on by this book's own rule`,
   );
+  const guarded =
+    (cycleSrc.match(new RegExp(`!${mode}`, "g")) || []).length +
+    (cycleSrc.match(new RegExp(`${mode}\\s*\\?\\s*\\[\\]`, "g")) || []).length;
   assert(
-    (cycleSrc.match(new RegExp(`!${mode}`, "g")) || []).length === 2,
+    guarded === 2,
     `${mode} stands the gated and harmonic sources down, and both are guarded`,
   );
 }
