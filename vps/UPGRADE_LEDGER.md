@@ -15,6 +15,7 @@ re-litigated and nothing reaches a desk before it is measured. Evidence lives in
 | Trade ownership (`owned`, `Trade.funded_from`), one-pool split | `shared/orders.ts`, `shared/holdings.ts`, `shared/reconcile.ts` | a close sells the quantity the trade bought, split out of the wallet against every claim on that coin |
 | Profit lock (arm 2%, keep 80%), one exit rule | `shared/risk.ts` | measured on our own tape |
 | One position per coin across quote currencies | `shared/sources.ts`, `shared/topPicks.ts`, `runBot` | a book holds ADA/USD or ADA/USDT, never both; measured on Kraken daily bars at $11,880 and 7 points of drawdown saved (vps/PORTFOLIO_RESULTS.md) |
+| Failed-breakout exit, off by default, per book | `shared/v3algo.ts` (`failedBreakoutDue`), rules panel | a V3 trade that has not reached 0.25R in 2 daily bars and lost its breakout level is closed; +$62,233 against $46,340 on the historical tape, forward read inconclusive (vps/FORWARD_RESULTS.md) |
 
 ## On the bench (measured, kept as primitives, wired into nothing)
 
@@ -28,6 +29,7 @@ re-litigated and nothing reaches a desk before it is measured. Evidence lives in
 | Wyckoff event vocabulary and levels (`wyckoffEvents`, `structureStop`) | `shared/wyckoff.ts`, `shared/upgrade.ts` | Wyckoff study | a spring's low and an upthrust's high are exact stop levels even though the events are not entries |
 | One position per coin across quote currencies | `vps/portfolio_study.ts` | portfolio study | $46,340 on 269 trades against $34,460 on 294 with duplicates allowed, and 27.8% drawdown against 34.7%: the only change that improves profit, drawdown and quality together |
 | Failed-breakout exit (2 bars, under 0.5R, closed back under the breakout level) | `vps/portfolio_study.ts` | portfolio study | $53,020 on 326 trades against $46,340 on 269, and still ahead at 1.8x cost ($43,703 against $39,608). Out of sample weaker ($4,894 against $6,854), so one pre-registered run first |
+| Failed-breakout exit, shipped as a per-book setting (default off) | `shared/v3algo.ts`, `runBot`, rules panel | forward study | historical $62,233 at 0.25R/2 bars against $46,340, and **every** cell from 0.25R to 1R beat the control; the 65 forward bars after 2026-09-30 gave 2 trades, both stopped, so the rule never fired and the forward read is inconclusive. `vps/FORWARD_RESULTS.md` |
 | Combined rule: one position per coin + failed exit at 0.25R | `vps/combined_study.ts` | combined study | $63,628 against $46,340 (+37%) with drawdown 25.7% against 27.8% and PF 2.28 against 2.03; 6 positive years of 9 against 7, out of sample $5,809 against $6,854. The 0.25R threshold was chosen after 0.5R on the same window, so the holdout is spent — forward data only from here. `vps/COMBINED_RESULTS.md` |
 
 ## Rejected, with the evidence
