@@ -27,6 +27,12 @@ export default function BotControls({ config, stats, desk = 'live', book = 'USD'
   const exposure = Number(stats?.exposure) || 0;
   const deployPct = cap > 0 ? Math.max(0, Math.min(100, (exposure / cap) * 100)) : 0;
   const paper = desk === 'paper';
+  // the Bitcoin book's realised today leads in bitcoin, with the dollar value
+  // under it — the same treatment the balance box beside it already gives
+  const realizedBtc =
+    book === 'BTC' && stats?.realizedTodayBtc != null
+      ? `${Number(stats.realizedTodayBtc).toFixed(6).replace(/\.?0+$/, '')} BTC`
+      : null;
 
   return (
     <div className="surface space-y-4 p-4">
@@ -123,7 +129,8 @@ export default function BotControls({ config, stats, desk = 'live', book = 'USD'
             />
             <Metric
               label="Today realised (paper)"
-              value={fmtUsd(stats?.realizedToday || 0)}
+              value={realizedBtc || fmtUsd(stats?.realizedToday || 0)}
+              sub={realizedBtc ? `${fmtUsd(stats?.realizedToday || 0)} at the live rate` : null}
               tone={(stats?.realizedToday || 0) >= 0 ? 'up' : 'down'}
               hint={stats?.dailyGoal != null ? `daily goal ${fmtUsd(stats.dailyGoal)}` : 'closed paper trades today'}
             />
@@ -158,7 +165,8 @@ export default function BotControls({ config, stats, desk = 'live', book = 'USD'
             />
             <Metric
               label="Today realised (live)"
-              value={fmtUsd(stats?.realizedToday || 0)}
+              value={realizedBtc || fmtUsd(stats?.realizedToday || 0)}
+              sub={realizedBtc ? `${fmtUsd(stats?.realizedToday || 0)} at the live rate` : null}
               tone={(stats?.realizedToday || 0) >= 0 ? 'up' : 'down'}
               hint="closed real trades today"
             />

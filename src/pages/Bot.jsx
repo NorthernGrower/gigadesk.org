@@ -235,6 +235,12 @@ export default function Bot() {
                   : bot?.exposure,
                 unrealized: isBtc ? bot?.btc_markets?.book?.unrealized : bot?.unrealized,
                 realizedToday: isBtc ? bot?.btc_markets?.book?.realized_today : bot?.realized_today,
+                // the same figure in the money that book holds, so the box can
+                // lead in bitcoin with the dollar value under it
+                realizedTodayBtc:
+                  isBtc && btcRateNow > 0
+                    ? (Number(bot?.btc_markets?.book?.realized_today) || 0) / btcRateNow
+                    : null,
                 dailyGoal: isBtc
                   ? (Number(bot?.btc_markets?.book?.starting_balance) || 0) *
                     (Number(bookRuleSet(config, 'paper', 'BTC')?.daily_target_pct) || 2) / 100
@@ -257,6 +263,11 @@ export default function Bot() {
                   : bot?.live?.budget_left,
                 unrealized: isBtc ? bot?.btc_markets?.book?.live_unrealized : bot?.live?.unrealized,
                 realizedToday: isBtc ? bot?.btc_markets?.book?.live_realized_today : bot?.live?.realized_today,
+                // and the live Bitcoin book's realised today in bitcoin too
+                realizedTodayBtc:
+                  isBtc && btcRateNow > 0
+                    ? (Number(bot?.btc_markets?.book?.live_realized_today) || 0) / btcRateNow
+                    : null,
                 openCount: isBtc ? bot?.btc_markets?.book?.open_live : bot?.live?.open_count,
                 scanned: isBtc
                   ? bot?.btc_markets?.live_board?.scanned ?? bot?.btc_markets?.scanned

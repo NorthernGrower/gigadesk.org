@@ -253,6 +253,13 @@ export default function LiveDesk({
         tradingStart: Number(live.trading_start) || 0,
       };
   const goalPct = view.dailyGoal ? (view.realizedToday / view.dailyGoal) * 100 : 0;
+  // a dollar figure on the Bitcoin book is also shown in the money that book
+  // actually holds: the BTC amount leads, the dollar value sits under it
+  const btcAmount = (usd) => {
+    const amount = Number(usd) || 0;
+    if (!(btcRate > 0)) return null;
+    return `${(amount / btcRate).toFixed(6).replace(/\.?0+$/, '')} BTC`;
+  };
 
   const setPaused = async (paused) => {
     setToggling(true);
@@ -416,9 +423,13 @@ export default function LiveDesk({
           icon={Wallet}
         />
         <StatCard
-          label="Today realised"
-          value={fmtUsd(view.realizedToday)}
-          sub={`${fmtPct(goalPct)} of your ${fmtUsd(view.dailyGoal || 0)} target`}
+          label={btcMode ? 'Today realised (BTC)' : 'Today realised'}
+          value={btcMode ? btcAmount(view.realizedToday) || fmtUsd(view.realizedToday) : fmtUsd(view.realizedToday)}
+          sub={
+            btcMode
+              ? `${fmtUsd(view.realizedToday)} · ${fmtPct(goalPct)} of ${btcAmount(view.dailyGoal) || fmtUsd(view.dailyGoal || 0)} target`
+              : `${fmtPct(goalPct)} of your ${fmtUsd(view.dailyGoal || 0)} target`
+          }
           tone={view.realizedToday >= 0 ? 'up' : 'down'}
         />
         <StatCard
