@@ -5,7 +5,7 @@
 // reader must build a real range (an automatic reaction found over a window of
 // bars, not the bar after the climax), count the tests inside it, and end when
 // the range resolves. Pure functions, synthetic bars, non-zero exit on failure.
-import { structure, confirmedSwings, STRUCT } from "./structure_study.ts";
+import { structure, confirmedSwings, STRUCT } from "./structure_core.ts";
 import { atrSeries } from "../base44/shared/v3algo.ts";
 
 let checks = 0;
@@ -74,7 +74,7 @@ assert(ranges.length === 1, "one schematic at a time: exactly one range in this 
 const r = ranges[0];
 assert(r.kind === "distribution", "a buying climax builds a distribution range");
 assert(r.confirmIdx > r.climaxIdx + cfg.scale, "the range needs a confirmed reaction, not the next bar");
-assert(r.top === 110 && r.floor === 88, "the climax high and the reaction low are the two edges");
+assert(r.top === 110 && r.floor === 88, `the climax high and the reaction low are the two edges (got ${r.top} / ${r.floor}, climax ${r.climaxIdx}, confirmed ${r.confirmIdx})`);
 assert(r.tests >= 5, "the swings inside the range are counted as tests");
 assert(snaps[36] != null, "a reader sees the range from the bar it is confirmed");
 assert(snaps[29] == null, "and sees nothing before it exists");
