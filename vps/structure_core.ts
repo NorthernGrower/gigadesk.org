@@ -131,6 +131,9 @@ export function structure(bars: Bar[], atr: number[], cfg: Cfg = STRUCT) {
     if (open && a > 0) {
       for (const s of here) {
         if (s.idx <= open.confirmIdx) continue;
+        // an event bar's own extreme is a test of the edge, not a new edge: an
+        // upthrust must not drag the ceiling up to its own high
+        if (s.idx === open.eventIdx) continue;
         const inside = s.price <= open.top && s.price >= open.floor;
         if (inside) open.tests += 1;
         else if (s.kind === "H" && s.price > open.top && s.price - open.top <= cfg.tol_atr * a) {
