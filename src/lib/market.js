@@ -125,7 +125,13 @@ let lastScan = null;
 export function scanMarket(payload = {}) {
   const key = JSON.stringify(payload);
   if (lastScan && lastScan.key === key && Date.now() - lastScan.at < 60000) return lastScan.promise;
-  const promise = base44.functions.invoke('scanMarket', payload).then(unwrap);
+  const promise = base44.functions.invoke('scanMarket', payload).then(unwrap).then((board) => {
+    // a board that came back with a reason is not a scan to share: the shared
+    // result kept "no live Bitcoin price" for a minute, so the Try again
+    // button handed the same refusal back without asking the server again
+    if (board && board.error && lastScan && lastScan.promise === promise) lastScan = null;
+    return board;
+  });
   lastScan = { at: Date.now(), key, promise };
   promise.catch(() => {
     if (lastScan && lastScan.promise === promise) lastScan = null;

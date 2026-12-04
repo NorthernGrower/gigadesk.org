@@ -971,7 +971,11 @@ export async function fetchLivePrices(symbols, quoteAsset = "USDT") {
     const extra = await venuePriceFallback(stillMissing);
     for (const [sym, px] of extra) map.set(sym, px);
   }
-  return cacheSet(key, map, 30000);
+  // a read that found nothing is not a price: caching it handed every caller
+  // the same failure for the next half minute, so the retry the desk asks for
+  // ("try the scan again in a moment") repeated it instead of trying again.
+  // Only a read holding at least one price is kept.
+  return map.size ? cacheSet(key, map, 30000) : map;
 }
 
 export function chunk(items, size) {

@@ -44,6 +44,14 @@ export default async function (req) {
     if (quote === "BTC") {
       const prices = await fetchLivePrices(["BTC"]).catch(() => new Map());
       btcUsd = Number(prices.get("BTC")) || 0;
+      // a read that timed out once is not an outage: every source it tries is
+      // keyless, and one more attempt a moment later recovers a blip — so the
+      // board is only refused when the price really is unavailable
+      if (!(btcUsd > 0)) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const retry = await fetchLivePrices(["BTC"]).catch(() => new Map());
+        btcUsd = Number(retry.get("BTC")) || 0;
+      }
       // without a rate a BTC pair's turnover has no dollar meaning and the
       // liquidity gate would pass everything, so show why the board is empty
       if (!(btcUsd > 0))
