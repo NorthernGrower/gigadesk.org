@@ -130,8 +130,8 @@ assert(
 // ---- the wallet sync never hands one book's coins to the other, and never
 // creates a tradable lot: a shared wallet balance proves units, not ownership
 assert(!/Trade\.create\(/.test(syncSrc), "the sync never creates a position from a wallet balance");
-assert(!/status: "closed"/.test(syncSrc), "the sync never closes a position");
-assert(!/status: "open"/.test(syncSrc), "and never opens one");
+assert(!/Trade\.update\(/.test(syncSrc), "and never changes one either");
+assert(!/Trade\.delete\(/.test(syncSrc), "nor deletes one");
 assert(!/funded_from:/.test(syncSrc), "and never books one into a book");
 assert(/discrepancies/.test(syncSrc), "it reports the difference for the desk to review instead");
 
