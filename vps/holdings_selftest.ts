@@ -12,6 +12,12 @@ import {
   ownedQuantity,
   bookQuantity,
   oppositeBook,
+  assetOf,
+  settlementQuote,
+  walletUnits,
+  explicitBook,
+  canUseMarket,
+  canReleaseLot,
 } from "../base44/shared/holdings.ts";
 
 let checks = 0;
@@ -121,17 +127,41 @@ assert(
   "the dollar book still cannot sell bitcoin at the order path",
 );
 
-// ---- the wallet sync never hands one book's coins to the other
-assert(/if \(btcQty > 0\)/.test(syncSrc), "the sync never imports a surplus onto a coin the Bitcoin book holds");
+// ---- the wallet sync never hands one book's coins to the other, and never
+// creates a tradable lot: a shared wallet balance proves units, not ownership
+assert(!/Trade\.create\(/.test(syncSrc), "the sync never creates a position from a wallet balance");
+assert(!/status: "closed"/.test(syncSrc), "the sync never closes a position");
+assert(!/status: "open"/.test(syncSrc), "and never opens one");
+assert(!/funded_from:/.test(syncSrc), "and never books one into a book");
+assert(/discrepancies/.test(syncSrc), "it reports the difference for the desk to review instead");
+
+// ---- a market belongs to exactly one book, and neither book trades the other's
+assert(canUseMarket("USD", "SOL", "USD") === true, "the dollar book trades a dollar market");
+assert(canUseMarket("BTC", "SOL", "BTC") === true, "the Bitcoin book trades a BTC-quoted market");
+assert(canUseMarket("USD", "SOL", "BTC") === false, "the dollar book never trades a BTC-quoted market");
+assert(canUseMarket("BTC", "SOL", "USD") === false, "the Bitcoin book never trades a dollar market");
+assert(canUseMarket("USD", "BTC", "USD") === false, "bitcoin itself is funding, never a trade");
+assert(canUseMarket("BTC", "USDT", "USDT") === false, "nor is a stablecoin");
+assert(canUseMarket("USD", "", "USD") === false, "and a row with no coin is no market");
 assert(
-  /if \(usdQty > 0 && btcQty > 0\)/.test(syncSrc),
-  "and never shrinks a book's row to cover a shortfall it cannot attribute",
+  /if \(!canUseMarket\(wantBook, paramsIn && paramsIn\.symbol, wantQuote\)\)/.test(ordersSrc),
+  "the order path refuses a market the book does not own",
 );
-assert(
-  /const key = `\$\{sym\}\|\$\{bookOf\(t\)\}`/.test(syncSrc),
-  "imported rows are folded per book, never across the two",
-);
-assert(/bookOf\(desk\[i\]\) === book/.test(syncSrc), "and a fold never deletes the other book's row");
+
+// ---- how much of one coin the wallet holds, and what a lot may release
+const wallet = [
+  { asset: "SOL", spot: 4 },
+  { asset: "SOL", total: 7 },
+  { asset: "XBT", total: 0.25 },
+  { asset: "BTC", total: 0.001 },
+  { asset: "USD", total: 500 },
+];
+assert(walletUnits(wallet, "SOL") === 11, "the wallet's units of a coin are its own rows only");
+assert(walletUnits(wallet, "BTC") === 0.251, "and bitcoin is read whatever its spelling");
+assert(walletUnits(wallet, "USD") === 500, "while cash is not a coin holding");
+assert(canReleaseLot(10, 0, 10, 10) === true, "a lot may release what it bought");
+assert(canReleaseLot(10, 10, 10, 5) === false, "but never more than the wallet still frees");
+assert(canReleaseLot(10, 8, 4, 4) === false, "and never beyond what the lot itself bought");
 
 // ---- every opening path records which book paid
 const entitySrc = Deno.readTextFileSync(new URL("../base44/entities/Trade.jsonc", import.meta.url));
@@ -141,6 +171,5 @@ assert(
   "the cycle records the funding on every position it opens",
 );
 assert(/funded_from: snapshotBook/.test(actionSrc), "an approved proposal records its book");
-assert(/funded_from: "USD"/.test(syncSrc), "and a wallet import is the dollar book's");
 
 console.log(`\nholdings selftest passed: ${checks} checks`);

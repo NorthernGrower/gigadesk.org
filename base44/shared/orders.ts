@@ -5,6 +5,7 @@ import { callJson, hmacHex, hmacB64, sha256Hex, b64ToBytes, enc, toBase64, kucoi
 import { decryptSecret } from "./crypto.ts";
 import { round, fetchLivePrices, KRAKEN_HOST } from "./market.ts";
 import { refusesDollarBtcSell } from "./quotes.ts";
+import { assetOf, canUseMarket, settlementQuote } from "./holdings.ts";
 
 export const QUOTE_ASSET = { binance_us: "USD", binance: "USDT", bybit: "USDT", kucoin: "USDT", kraken: "USD" };
 
@@ -87,6 +88,22 @@ export async function placeMarketOrder(cfg, paramsIn) {
       ok: false,
       message:
         "The dollar desk does not sell bitcoin — bitcoin belongs to the Bitcoin book. Sell it from the Bitcoin desk, or on the exchange itself.",
+    };
+  }
+  // A book may only trade a market that settles in its own currency, and this is
+  // the one choke point every order passes through: a dollar-book order on a
+  // BTC-quoted market would buy bitcoin with dollars, and a Bitcoin-book order
+  // on a dollar market would sell dollars for bitcoin. Both are the other book's
+  // trade, so they are refused here before anything is signed or sent.
+  const wantBook = String((paramsIn || {}).book || "").toUpperCase() === "BTC" ? "BTC" : "USD";
+  const wantQuote = String((paramsIn || {}).quote || "").toUpperCase() ||
+    (wantBook === "BTC" ? "BTC" : "USD");
+  if (!canUseMarket(wantBook, paramsIn && paramsIn.symbol, wantQuote)) {
+    return {
+      ok: false,
+      message: `${paramsIn && paramsIn.symbol} settles in ${wantQuote}, so it is the ${
+        wantBook === "BTC" ? "dollar" : "Bitcoin"
+      } book's market — this book never trades it`,
     };
   }
   let params = paramsIn;

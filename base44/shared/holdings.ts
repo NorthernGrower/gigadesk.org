@@ -59,3 +59,51 @@ export function oppositeBook(book: any): Book {
   return fundingBook(book) === "BTC" ? "USD" : "BTC";
 }
 
+
+
+export function assetOf(value: unknown): string {
+  const name = String(value || "").trim().toUpperCase();
+  return /^(?:BTC|XBT|XXBT)$/.test(name) ? "BTC" : name;
+}
+
+/** Exact settlement currency, unlike quote_asset which groups dollar markets. */
+export function settlementQuote(value: unknown): string {
+  const name = assetOf(value);
+  if (name === "ZUSD") return "USD";
+  return /^(?:BTC|USD|USDT|USDC)$/.test(name) ? name : "";
+}
+
+export function walletUnits(balances: any[], symbol: string): number {
+  return (balances || []).reduce((sum, row) => {
+    if (assetOf(row?.asset) !== assetOf(symbol)) return sum;
+    const qty = Number(row.spot ?? row.total);
+    return sum + (Number.isFinite(qty) && qty > 0 ? qty : 0);
+  }, 0);
+}
+
+export function explicitBook(trade: any): Book | null {
+  const quote = settlementQuote(trade?.quote_asset);
+  const funded = trade?.funded_from;
+  const snapshot = trade?.rules_snapshot?.book;
+  if (!quote && (funded === "BTC" || snapshot === "BTC" || trade?.market_quote === "BTC")) return null;
+  const book = quote === "BTC" ? "BTC" : "USD";
+  if ((funded && funded !== book) || (snapshot && snapshot !== book)) return null;
+  const market = settlementQuote(trade?.market_quote);
+  if (trade?.market_quote && (!market || fundingBook(market) !== book)) return null;
+  return book;
+}
+
+export function canUseMarket(book: any, symbol: unknown, quote: unknown): boolean {
+  const asset = assetOf(symbol);
+  const market = settlementQuote(quote);
+  if (!/^[A-Z0-9]+$/.test(asset) || !market) return false;
+  // Reserve BTC and dollar cash as funding, never trade one against the other.
+  if (settlementQuote(asset) || /^(DAI|TUSD|FDUSD|PYUSD|USDP|USDE|USDS|USD1|CAD|EUR|GBP|JPY|CHF|AUD)$/.test(asset)) return false;
+  const mine = String(book || "").toUpperCase() === "BTC" ? "BTC" : "USD";
+  return fundingBook(market) === mine;
+}
+
+export function canReleaseLot(wallet: number, reserved: number, owned: number, requested: number): boolean {
+  return [wallet, reserved, owned, requested].every(Number.isFinite) && requested > 0 &&
+    requested <= owned && wallet + 1e-10 >= reserved + requested;
+}
