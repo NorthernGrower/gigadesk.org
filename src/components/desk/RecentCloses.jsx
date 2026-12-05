@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { base44 } from '@/api/base44Client';
-import { fmtPct, fmtUsd } from '@/lib/format';
+import { fmtPct, fmtUsd, hoursAgo } from '@/lib/format';
 import { sourceLabel } from '@/components/common/SourceBadge';
 
 /**
@@ -54,12 +54,15 @@ export default function RecentCloses({ mode = 'paper', limit = 6, quote = 'USD' 
                   ? 'logged by hand'
                   : null;
           const close = t.exit_reason ? String(t.exit_reason).replace('_', ' ') : null;
+          // how long ago it closed, in hours: the list holds the most recent
+          // closes of any date, so the time is what says whether it was today
+          const since = hoursAgo(t.closed_at);
           return (
             <div key={t.id} className="flex items-center justify-between gap-3 text-[12px]">
               <span className="flex items-center gap-2">
                 <span className="font-semibold">{t.symbol}</span>
                 <span className="num text-[11px] text-muted-foreground">
-                  {[sourceLabel(t), t.exchange, origin, close || 'closed'].filter(Boolean).join(' · ')}
+                  {[sourceLabel(t), t.exchange, origin, close || 'closed', since].filter(Boolean).join(' · ')}
                 </span>
               </span>
               <span className={`num ${Number(t.pnl_usd) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>

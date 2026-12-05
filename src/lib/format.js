@@ -57,6 +57,21 @@ export function timeAgo(iso) {
   }
 }
 
+/**
+ * How long ago a trade closed, in the compact form the desk reads at a glance:
+ * "12h ago", or "42m ago" under an hour. The card used to say "closed today"
+ * on every trade, and the list holds the most recent closes whether or not they
+ * were today — a close from yesterday read as today's. An unreadable time says
+ * nothing rather than "0h ago".
+ */
+export function hoursAgo(iso) {
+  const at = Date.parse(iso || '');
+  if (!Number.isFinite(at)) return '';
+  const minutes = Math.max(0, Math.floor((Date.now() - at) / 60000));
+  if (minutes < 60) return `${minutes}m ago`;
+  return `${Math.floor(minutes / 60)}h ago`;
+}
+
 export function fmtDate(iso) {
   try {
     return format(parseISO(iso), 'MMM d, HH:mm');

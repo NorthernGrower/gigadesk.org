@@ -1,7 +1,7 @@
 import React from 'react';
 import { TrendingDown, TrendingUp } from 'lucide-react';
 import CoinAvatar from '@/components/common/CoinAvatar';
-import { fmtPct, fmtUsd } from '@/lib/format';
+import { fmtPct, fmtUsd, hoursAgo } from '@/lib/format';
 
 function MoverCard({ trade, best }) {
   if (!trade) return null;
@@ -12,6 +12,7 @@ function MoverCard({ trade, best }) {
   // close with no percent shows none rather than a made-up zero.
   const pct =
     trade.pnl_pct == null || !Number.isFinite(Number(trade.pnl_pct)) ? null : fmtPct(trade.pnl_pct);
+  const since = hoursAgo(trade.closed_at);
   const Icon = best ? TrendingUp : TrendingDown;
   return (
     <div className="rounded-xl border border-border/60 bg-secondary/20 p-3">
@@ -40,7 +41,11 @@ function MoverCard({ trade, best }) {
             </span>
           </div>
           <p className="num mt-0.5 text-[11px] text-muted-foreground">
-            {trade.exchange ? `${trade.exchange} · ` : ''}closed today
+            {trade.exchange ? `${trade.exchange} · ` : ''}
+            {/* how long ago it actually closed, in hours — the card said
+                "closed today" on every trade, and the list holds the most
+                recent closes whether or not they were today's */}
+            {since ? `closed ${since}` : 'closed'}
           </p>
         </div>
         <div className="text-right">
