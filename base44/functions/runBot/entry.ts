@@ -424,6 +424,18 @@ export default async function (req) {
       .reduce((a, t) => a + (Number(t.size_usd) || 0), 0);
     const btcLiveCapUsd = btcCapBtc > 0 && btcUsdNow > 0 ? btcCapBtc * btcUsdNow : 0;
     let cash = Number(config.cash_balance) || 0;
+    // Compounding: the paper desk risks its current EQUITY, not the 10k it started
+    // with. Sizing off the starting balance capped every position at a tenth of
+    // the original 10k even after the book had grown past 50k, so a compounding
+    // desk quietly stopped compounding. `cash` is anchored to booked profit (see
+    // the equity block below), so equity is that cash plus what its open
+    // positions cost. At least the starting balance, so a book that never traded
+    // sizes exactly as it did before.
+    const paperStart = Number(config.starting_balance) || 10000;
+    const paperDeployedNow = openTrades
+      .filter((t) => (t.mode || "paper") === "paper" && quoteOf(t.quote_asset) === "USD")
+      .reduce((a, t) => a + (Number(t.size_usd) || 0), 0);
+    const paperEquityBankroll = Math.max(paperStart, cash + paperDeployedNow);
     // the paper Bitcoin book's own bankroll: sized, spent and re-anchored
     // against itself, so the two currencies can never fund one another. It is
     // set in BTC in the rules; the desk's maths stays in dollars, so the entry
@@ -1885,8 +1897,7 @@ export default async function (req) {
           if (series.has(key)) continue;
           series.set(key, await dailyCloses(pos.symbol));
         }
-        const funds =
-          desk === "live" ? (liveBudgetCap > 0 ? liveBudgetCap : 0) : Number(config.starting_balance) || 10000;
+        const funds = desk === "live" ? (liveBudgetCap > 0 ? liveBudgetCap : 0) : paperEquityBankroll;
         const verdict = correlationCap({
           symbol: row.symbol,
           sizeUsd,
@@ -2582,13 +2593,15 @@ export default async function (req) {
         const stopDist = Math.abs(r.entry - tradeStop);
         if (!(stopDist > 0)) continue;
 
-        // paper sizing — also what "match paper" live sizing spends
+        // paper sizing — also what "match paper" live sizing spends. The desk's
+        // own equity is the bankroll, so a compounding book risks more as it
+        // grows rather than being pinned to what it started with.
         const freeSlots = Math.max(
           1,
           paperMaxOpen - paperOpenCount - opened.filter((o) => o.mode === "paper").length - proposed.length,
         );
-        const cap = cash / freeSlots;
-        const riskUsd = (cash * riskPct) / 100;
+        const cap = paperEquityBankroll / freeSlots;
+        const riskUsd = (paperEquityBankroll * riskPct) / 100;
         let qty = riskUsd / stopDist;
         let sizeUsd = qty * r.entry;
         if (sizeUsd > cap) {
@@ -2596,8 +2609,8 @@ export default async function (req) {
           qty = sizeUsd / r.entry;
         }
         // concentration cap: no single position may exceed the desk's share of
-        // equity, whatever the risk maths asked for
-        const riskCapped = capPositionSize(sizeUsd, Number(config.starting_balance) || 10000);
+        // its own equity, whatever the risk maths asked for
+        const riskCapped = capPositionSize(sizeUsd, paperEquityBankroll);
         if (riskCapped < sizeUsd && riskCapped >= 10) {
           sizeUsd = riskCapped;
           qty = sizeUsd / r.entry;
@@ -4161,6 +4174,11 @@ export default async function (req) {
       unrealized: round(unrealized),
       equity: round(equity),
       realized_today: round(realizedToday),
+      // the paper desk's all-time booked result, for the "realised" card: the
+      // dashboard used to read null here, so the total it showed was nothing
+      // even though the book had closed trades. It is the dollar book's own
+      // closed trades, never the Bitcoin book's.
+      realized_total: round(realizedTotal),
       day_best: paperDayTrades[0] || null,
       day_worst: paperDayTrades.length > 1 ? paperDayTrades[paperDayTrades.length - 1] : null,
       daily_goal: round(goal),

@@ -373,7 +373,9 @@ export default function Dashboard() {
         top: bot?.top || [],
         dayBest: bot?.day_best,
         dayWorst: bot?.day_worst,
-        realizedTotal: null,
+        // the paper desk's own all-time booked result: the cycle sends its
+        // closed dollar trades, so the card shows what the desk has realised
+        realizedTotal: bot?.realized_total || 0,
       };
   const goalPct = view.dailyGoal ? (view.realizedToday / view.dailyGoal) * 100 : 0;
   // every dollar figure on the Bitcoin book is also shown in the currency that
