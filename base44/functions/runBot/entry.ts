@@ -487,6 +487,7 @@ export default async function (req) {
           if (!recent.length)
             await base44.entities.Alert.create({
               symbol: t.symbol,
+              quote_asset: quoteOf(t.quote_asset),
               title: `Cannot close ${t.symbol} right now`,
               message: managed.reason || "The exchange connection is unavailable — the position stays open.",
               mode: "live",
@@ -518,6 +519,7 @@ export default async function (req) {
           if (!lockAlert.length)
             await base44.entities.Alert.create({
               symbol: t.symbol,
+              quote_asset: quoteOf(t.quote_asset),
               title: `${t.symbol} close waits out the exchange lockout`,
               message: "The exchange key is temporarily locked after failed attempts — the position stays open and closes once the lock clears.",
               mode: "live",
@@ -591,6 +593,7 @@ export default async function (req) {
           if (!recentFail.length)
             await base44.entities.Alert.create({
               symbol: t.symbol,
+              quote_asset: quoteOf(t.quote_asset),
               title: `Could not close ${t.symbol} on ${managed.conn.label}`,
               message: sell.message,
               mode: "live",
@@ -1447,8 +1450,12 @@ export default async function (req) {
       if (listed) eligibleCount = listed.size;
       // a symbol whose order just failed is left alone for an hour: every
       // refused signed order still counts toward the exchange's temporary
-      // lockout, so re-firing into the same refusal each cycle never happens
-      const failedRecently = asArray(
+      // lockout, so re-firing into the same refusal each cycle never happens.
+      // The hold is per book: a refusal on a Bitcoin market says nothing about
+      // the same coin's dollar market, and the other way round, so each book
+      // holds back only the coins its own orders failed on. An alert saved
+      // before its book was recorded reads as the dollar book it defaulted to.
+      const failedAlerts = asArray(
         await base44.entities.Alert.filter(
           {
             created_by_id: config.created_by_id,
@@ -1458,7 +1465,13 @@ export default async function (req) {
           },
           { limit: 50 },
         ),
-      ).map((a) => a.symbol);
+      );
+      const failedDollar = failedAlerts
+        .filter((a) => quoteOf(a.quote_asset) !== "BTC")
+        .map((a) => a.symbol);
+      const failedBtc = failedAlerts
+        .filter((a) => quoteOf(a.quote_asset) === "BTC")
+        .map((a) => a.symbol);
       board = await scanBoard({
         timeframe: config.timeframe || "1h",
         scope: config.market_cap_scope || "all",
@@ -1572,12 +1585,14 @@ export default async function (req) {
         (t) => (t.created_date || "") >= new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
       );
       // proposals block their own desk only: a live proposal must not freeze the
-      // paper desk's symbol, and the other way around
+      // paper desk's symbol, and the other way around. They block their own book
+      // too: this is the dollar book's list, so a proposal on a Bitcoin market
+      // is left to the Bitcoin books, whose lists below read it with the quote.
       const pendingLive = pending
-        .filter((t) => (t.mode || "paper") === "real")
+        .filter((t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) !== "BTC")
         .map((t) => t.symbol);
       const pendingPaper = pending
-        .filter((t) => (t.mode || "paper") !== "real")
+        .filter((t) => (t.mode || "paper") !== "real" && quoteOf(t.quote_asset) !== "BTC")
         .map((t) => t.symbol);
       const blockedLive = new Set([
         // the dollar book only: a Bitcoin-book position on the same coin is a
@@ -1594,7 +1609,7 @@ export default async function (req) {
           })
           .map((t) => t.symbol),
         ...pendingLive,
-        ...failedRecently,
+        ...failedDollar,
       ]);
       const blockedPaper = new Set([
         // the dollar book only, as above
@@ -1629,7 +1644,7 @@ export default async function (req) {
         ...pending
           .filter((t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "BTC")
           .map((t) => t.symbol),
-        ...failedRecently,
+        ...failedBtc,
       ]);
       const blockedPaperBtc = new Set([
         ...stillOpen
@@ -1867,11 +1882,15 @@ export default async function (req) {
       // own book: decisive candles and the market-cap tiers follow the pair's
       // rank on the BTC market, and its lessons are its own
       const btcTradable = btcBoard ? applyEdges(btcBoard.rows, "BTC") : [];
-      // the live Bitcoin book's rows: its own board when it scans differently,
-      // and nothing at all when the live account cannot trade this market
-      const btcTradableLive = !liveBtcVenue
-        ? []
-        : liveBtcBoard && liveBtcBoard !== btcBoard
+      // the live Bitcoin book's rows: its own board when its scan settings
+      // differ, otherwise the same board the paper book reads. What makes a coin
+      // fire is the desk's rules, so with the same rules on, both Bitcoin books
+      // look at the same candidates. Whether the live account lists the pair,
+      // may trade, or can pay for it decides the fill, never the pick — a thin
+      // balance or an unverified key must not quietly change which coins the
+      // live book chooses, only how many of them it can buy.
+      const btcTradableLive =
+        liveBtcBoard && liveBtcBoard !== btcBoard
           ? applyEdges(liveBtcBoard.rows, "BTC")
           : btcTradable;
 
@@ -2080,8 +2099,12 @@ export default async function (req) {
       // liquidity floor, so it is expressed in bitcoin — $5m of BTC-quoted
       // turnover is the same rule as $5m on the dollar book, not a different
       // one. A failure here costs BTC V3 entries, never the cycle.
+      // One V3 read per book, on that book's own profile. The read itself is the
+      // same whichever desk asked: the venue and the key decide whether an order
+      // can be placed, so they are checked at the order and never here, or the
+      // live book would lose candidates the paper book keeps.
       const btcV3DeskOn = {
-        live: v3On(liveBtcView) && btcMarketsOn(liveView) && liveBtcVenue,
+        live: v3On(liveBtcView) && btcMarketsOn(liveView),
         paper: v3On(paperBtcView) && btcMarketsOn(paperView),
       };
       const btcV3EvalsByDesk = { live: new Map(), paper: new Map() };
@@ -2491,6 +2514,7 @@ export default async function (req) {
         if (!recent.length)
           await base44.entities.Alert.create({
             symbol: liveWanted[0].symbol,
+            quote_asset: "USD",
             title: `No spendable quote currency on ${live.conn.label}`,
             message: `${liveWanted.length} qualifying setup(s) skipped — the account holds no funds in a currency its orders settle in. Deposit the native quote currency, or use the convert button on the connection card, to enable live buys.`,
             mode: "live",
@@ -2696,6 +2720,7 @@ export default async function (req) {
           if (!real.ok) {
             await base44.entities.Alert.create({
               symbol: r.symbol,
+              quote_asset: "USD",
               title: `Real order failed on ${r.symbol}`,
               message: real.message,
               mode: "live",
@@ -3329,6 +3354,7 @@ export default async function (req) {
             if (!order.ok) {
               await base44.entities.Alert.create({
                 symbol: btcLiveRow.symbol,
+                quote_asset: "BTC",
                 title: `Real BTC-market order failed on ${btcLiveRow.symbol}`,
                 message: order.message,
                 mode: "live",

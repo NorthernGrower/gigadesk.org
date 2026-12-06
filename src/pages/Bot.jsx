@@ -291,7 +291,15 @@ export default function Bot() {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <div className="space-y-4">
-          <ProposedTrades trades={proposed} onAction={handleProposal} busyId={busyId} />
+          {/* the proposals belong to the book the page is showing: a
+              Bitcoin-market proposal is not the dollar desk's to approve, and
+              a dollar one is not the Bitcoin book's — the same split the
+              positions below already make */}
+          <ProposedTrades
+            trades={proposed.filter((t) => (isBtc ? t.quote_asset === 'BTC' : t.quote_asset !== 'BTC'))}
+            onAction={handleProposal}
+            busyId={busyId}
+          />
           <PositionsPanel
             title={isBtc ? 'Bitcoin book positions' : desk === 'paper' ? 'Paper positions' : 'Live positions'}
             positions={(desk === 'paper'

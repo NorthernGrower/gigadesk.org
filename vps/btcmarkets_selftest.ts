@@ -403,4 +403,69 @@ assert(/live\.account_usd/.test(livePanel), "and the account total apart from it
 const savedHook = Deno.readTextFileSync(new URL("../src/hooks/useSavedBalance.js", import.meta.url));
 assert(/cashUsd:/.test(savedHook), "a skipped cycle still shows the cash, not the total");
 
+// ---- 13. a failure on one book never holds back the other. The recent-failure
+// list was one set for both live books, so an order refused on a coin's Bitcoin
+// market froze that coin's dollar market for the hour, and the other way round;
+// a pending Bitcoin proposal did the same to the dollar book. The books are
+// separate money on separate markets, so each holds back only its own.
+assert(!cycleSrc.includes("failedRecently"), "the one hold list shared by both live books is gone");
+assert(
+  /const failedDollar = failedAlerts\s*\.filter\(\(a\) => quoteOf\(a\.quote_asset\) !== "BTC"\)/.test(cycleSrc),
+  "the dollar book holds back only the coins its own orders failed on",
+);
+assert(
+  /const failedBtc = failedAlerts\s*\.filter\(\(a\) => quoteOf\(a\.quote_asset\) === "BTC"\)/.test(cycleSrc),
+  "and the Bitcoin book only its own",
+);
+assert(
+  /filter\(\(t\) => \(t\.mode \|\| "paper"\) === "real" && quoteOf\(t\.quote_asset\) !== "BTC"\)/.test(cycleSrc),
+  "a live proposal on a Bitcoin market blocks no dollar coin",
+);
+assert(
+  /filter\(\(t\) => \(t\.mode \|\| "paper"\) !== "real" && quoteOf\(t\.quote_asset\) !== "BTC"\)/.test(cycleSrc),
+  "and a paper one neither",
+);
+// every failure alert records the book it was raised on, or the hold has nothing
+// to sort by and the bleed comes straight back
+const alertSrc = Deno.readTextFileSync(new URL("../base44/entities/Alert.jsonc", import.meta.url));
+assert(alertSrc.includes('"quote_asset"'), "an alert records which book it is about");
+assert(/quote_asset: "BTC",/.test(cycleSrc), "a failed Bitcoin-market order says which book it was on");
+assert(/quote_asset: "USD",/.test(cycleSrc), "and a failed dollar order says so too");
+assert(/quote_asset: bookOf\(openTrade\),/.test(sellSrc), "a refused close records the position's own book");
+const guardSrc = Deno.readTextFileSync(new URL("../base44/functions/deskGuard/entry.ts", import.meta.url));
+assert(/quote_asset: quote,/.test(guardSrc), "and so does the one the scheduled guard raises");
+
+// ---- 14. the same rules pick the same coins on both Bitcoin books. The live
+// book's candidate list went empty whenever the live account was not on the
+// Bitcoin venue, and its V3 read switched off with it — so a key, a venue or a
+// thin balance changed which coins the book chose, not merely how many it could
+// buy. A pick is the rules' decision; the venue, the key and the Bitcoin to
+// spend decide whether that pick becomes an order.
+assert(
+  !cycleSrc.includes("const btcTradableLive = !liveBtcVenue"),
+  "the live Bitcoin book keeps the candidates its rules pick",
+);
+assert(
+  /const btcTradableLive =\s*liveBtcBoard && liveBtcBoard !== btcBoard/.test(cycleSrc),
+  "and reads its own board only when its scan settings differ",
+);
+assert(
+  !/live: v3On\(liveBtcView\) && btcMarketsOn\(liveView\) && liveBtcVenue/.test(cycleSrc),
+  "the live V3 read no longer waits on the venue",
+);
+assert(
+  /live: v3On\(liveBtcView\) && btcMarketsOn\(liveView\),/.test(cycleSrc),
+  "it runs on the book's own rules alone",
+);
+assert(
+  /liveBtcVenue && btcMarketsOn\(liveView\) && liveReady && btcUsdNow > 0/.test(cycleSrc),
+  "while the venue, the key and the Bitcoin to spend decide the order",
+);
+
+const botSrc = Deno.readTextFileSync(new URL("../src/pages/Bot.jsx", import.meta.url));
+assert(
+  /trades=\{proposed\.filter\(\(t\) => \(isBtc \? t\.quote_asset === 'BTC' : t\.quote_asset !== 'BTC'\)\)\}/.test(botSrc),
+  "the proposals list shows only the book the page is showing",
+);
+
 console.log("all BTC-market self-tests passed");

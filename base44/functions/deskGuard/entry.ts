@@ -241,6 +241,7 @@ export default async function (req) {
         if (!order.ok && !order.dust) {
           await base44.asServiceRole.entities.Alert.create({
             symbol: t.symbol,
+            quote_asset: quote,
             title: `Could not close ${t.symbol} on the desk guard`,
             message: order.message,
             mode: "live",

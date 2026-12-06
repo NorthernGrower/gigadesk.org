@@ -234,6 +234,7 @@ export default async function (req) {
           if (!live.conn) {
             await base44.entities.Alert.create({
               symbol: openTrade.symbol,
+              quote_asset: bookOf(openTrade),
               title: `Could not close ${openTrade.symbol} on the exchange`,
               message: live.reason,
               mode: "live",
@@ -263,6 +264,7 @@ export default async function (req) {
           if (!sell.ok && !sell.dust) {
             await base44.entities.Alert.create({
               symbol: openTrade.symbol,
+              quote_asset: bookOf(openTrade),
               title: `Could not close ${openTrade.symbol} on ${live.conn.label}`,
               message: sell.message,
               mode: "live",

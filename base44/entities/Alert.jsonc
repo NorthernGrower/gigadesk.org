@@ -5,6 +5,14 @@
     "symbol": {
       "type": "string"
     },
+    "quote_asset": {
+      "type": "string",
+      "enum": [
+        "USD",
+        "BTC"
+      ],
+      "description": "Which book the alert is about \u2014 the dollar book or the Bitcoin book. A failure on one book never blocks a coin on the other."
+    },
     "title": {
       "type": "string"
     },
