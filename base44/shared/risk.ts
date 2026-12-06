@@ -253,6 +253,18 @@ export function profitLock(input: {
  * The cycle, the five-minute guard and the sentiment pass all read this one
  * formula, so a run can never be locked in one place and flipped out in another.
  */
+/**
+ * The best price a trade has reached, read from whichever field carries it. A
+ * row marked this cycle has `mfe_price`; an older or imported one may only have
+ * `peak_price`; a row with neither is measured at the price in front of it. The
+ * fallback matters because the lock only takes a trade over once it can see the
+ * run — a missing field must not leave an armed lock unarmed while another exit
+ * closes the position.
+ */
+export function lockPeak(trade: any, price: any) {
+  return Number(trade && trade.mfe_price) || Number(trade && trade.peak_price) || Number(price) || 0;
+}
+
 export function lockArmed(input: {
   side?: any;
   entry?: any;
@@ -414,8 +426,11 @@ export function singleExit(input: {
   const barsHeld = openedMs ? Math.floor((nowMs - openedMs) / barMs) : 0;
   const gainPct = e > 0 && px > 0 ? ((up ? px - e : e - px) / e) * 100 : 0;
   const cap = Number(input && input.maxLossPct) || 0;
-  // set when the profit lock has armed: the horizon never cuts a locked run
-  let locked = false;
+  // the lock's own switch: on, and armed at a positive figure. An arm of 0 is
+  // the switch that turns it off, so the horizon still frees that trade.
+  const lockOn = !!(input && input.lockOn);
+  const lockArmPct = Number(input && input.lockArmPct) || 0;
+  const lockActive = lockOn && lockArmPct > 0;
   if (s > 0 && px > 0 && (up ? px <= s : px >= s)) {
     return { exit: true, reason: "stop", price: s, bars_held: barsHeld };
   }
@@ -442,13 +457,11 @@ export function singleExit(input: {
   // arm; the stop only decides who exits first.
   const peakPx = Number(input && input.peak) || px;
   const unit = e > 0 && s > 0 ? Math.abs(e - s) : 0;
-  const lockOn = !!(input && input.lockOn);
-  if (lockOn && peakPx > 0) {
+  if (lockActive && peakPx > 0) {
     const peakPct = e > 0 ? (up ? ((peakPx - e) / e) * 100 : ((e - peakPx) / e) * 100) : 0;
-    // the arm is the one formula the sentiment pass reads too (lockArmed), never
-    // a second copy of it: a run cannot be locked here and flipped out there
-    if (lockArmed({ side, entry: e, peak: peakPx, armPct: input && input.lockArmPct })) {
-      locked = true;
+    // the arm is the one formula the rest of the desk reads too (lockArmed),
+    // never a second copy of it
+    if (lockArmed({ side, entry: e, peak: peakPx, armPct: lockArmPct })) {
       // a caller that does not state how much to keep gets the setting's own
       // 80%, never a NaN level that would leave neither the lock nor the horizon
       // able to price this trade
@@ -470,9 +483,11 @@ export function singleExit(input: {
       }
     }
   }
-  // a trade that has gone nowhere frees its slot after the horizon; a locked
-  // run is the exception — the lock owns that exit, so the clock never cuts it
-  if (openedMs && barsHeld >= horizon && !locked) {
+  // the horizon frees a slot from a trade that has gone nowhere — but never on a
+  // book whose lock is on: the clock could stop the run before the lock had its
+  // chance to arm, which is exactly what the owner asked it not to do. Stop and
+  // loss cap above still protect the position at every moment.
+  if (openedMs && barsHeld >= horizon && !lockActive) {
     return { exit: true, reason: "time", price: px, bars_held: barsHeld };
   }
   return { exit: false, reason: null, price: px, bars_held: barsHeld };

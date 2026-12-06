@@ -2,7 +2,7 @@
 //   deno run vps/risk_selftest.ts
 // Pure functions, synthetic inputs, non-zero exit on the first failed assertion.
 
-import { capPositionSize, drawdownPct, losingStreak, lockArmed, profitLock, riskState, safetyExit, trailingStop, riskUnitPct, pctFromR, seedBaseline, singleExit } from "../base44/shared/risk.ts";
+import { capPositionSize, drawdownPct, losingStreak, lockArmed, lockPeak, profitLock, riskState, safetyExit, trailingStop, riskUnitPct, pctFromR, seedBaseline, singleExit } from "../base44/shared/risk.ts";
 import { v3ExitDue } from "../base44/shared/v3algo.ts";
 
 function assert(ok: boolean, label: string) {
@@ -231,7 +231,7 @@ assert(halfPeak.exit === false, "keeping half lets a pullback to +6% stand");
 const halfBooked = singleExit({ ...lockBase, price: 104, peak: 110, lockOn: true, lockArmPct: 6, lockKeepPct: 50 });
 assert(halfBooked.exit === true && Math.abs(halfBooked.price - 105) < 0.01, "and books at half the peak gain");
 const underArm = singleExit({ ...lockBase, price: 104, peak: 104, lockOn: true, lockArmPct: 6, lockKeepPct: 100 });
-assert(underArm.exit === true && underArm.reason === "time", "a trade that never reached the arm still ends at the horizon");
+assert(underArm.exit === false && underArm.reason === null, "a lock that is on keeps the clock off a trade before it arms — the run gets its chance");
 const running = singleExit({ ...lockBase, price: 108, peak: 109, lockOn: true, lockArmPct: 6, lockKeepPct: 50 });
 assert(running.exit === false && running.bars_held > 15, "a locked run is never cut by the clock");
 assert(
@@ -307,7 +307,8 @@ assert(!lockArmed({ side: "long", entry: 100, peak: 106, armPct: 0 }), "an arm o
 // and the exit that used to pre-empt it reads the same formula
 const sentiment = runBot.slice(runBot.indexOf("const sentimentReads"), runBot.indexOf("const closedIds"));
 assert(sentiment.length > 0, "the sentiment pass is found in the cycle");
-assert(sentiment.includes("lockArmed("), "the sentiment pass yields to an armed profit lock");
+assert(sentiment.includes("posLock.lockOn"), "the sentiment pass yields to a book whose lock is on");
+assert(runBot.includes("!v3LockActive"), "and the failed-breakout exit yields to the same book");
 assert(sentiment.includes("lockSettings("), "reading the lock of the book the position belongs to");
 assert(!sentiment.includes("profitLock("), "and running no lock function of its own");
 
@@ -321,5 +322,13 @@ assert(freshBase.baseline === 1000 && freshBase.seeded === true, "the first read
 const emptyBase = seedBaseline(0, 0, 0);
 assert(emptyBase.seeded === false && emptyBase.baseline === 0, "an empty book seeds nothing");
 assert(seedBaseline(-5, 10, 0).baseline === 10, "a negative stored value is not a baseline");
+
+// ---- the lock must be able to see the run whichever field carries it: a
+// missing mfe must not leave an armed lock unarmed while another exit closes
+// the position it was meant to protect
+assert(lockPeak({ mfe_price: 103, peak_price: 104 }, 100) === 103, "the excursion is the first peak read");
+assert(lockPeak({ peak_price: 104 }, 100) === 104, "a row with only the stored peak still arms the lock");
+assert(lockPeak({}, 100) === 100, "a row with neither peak is measured at the price in front of it");
+assert(lockArmed({ side: "long", entry: 100, peak: lockPeak({ peak_price: 103 }, 100), armPct: 2 }) === true, "and that fallback is enough to arm a +3% run at a 2% arm");
 
 console.log("risk selftest passed");

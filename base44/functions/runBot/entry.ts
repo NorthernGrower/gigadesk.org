@@ -15,7 +15,7 @@ import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
-import { capPositionSize, losingStreak, riskState, seedBaseline, singleExit, lockArmed, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
+import { capPositionSize, losingStreak, riskState, seedBaseline, singleExit, lockPeak, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
 // every live order goes out under an intent: one identity per order, so a retry
 // after a timeout is the same order to the venue and never a duplicate position
 import { sendWithIntent } from "../../shared/intents.ts";
@@ -871,13 +871,21 @@ export default async function (req) {
         // horizon — the same call the plain branch and the five-minute guard
         // make, so no trade can be closed two ways
         const v3Lock = lockSettings(deskCfg);
+        // the run the lock can see: mfe first, then the peak, then the price.
+        // A locked run must not be disarmed by a missing field while another
+        // exit closes the position
+        const v3Peak = lockPeak(t, price);
+        // the lock's own switch: on at a positive arm. It owns this trade from
+        // the moment it is on — no other rule may close it before it has its
+        // chance to arm, or after
+        const v3LockActive = v3Lock.lockOn && Number(v3Lock.lockArmPct) > 0;
         const v3Rule = singleExit({
           side,
           entry,
           stop: stopNow,
           price,
           openedAt: t.opened_at,
-          peak: Number(t.mfe_price) || 0,
+          peak: v3Peak,
           // V3 reads daily bars: 15 bars is fifteen days, not a month
           barMs: barMsFor("1d"),
           horizonBars: EXIT_HORIZON_BARS,
@@ -904,8 +912,10 @@ export default async function (req) {
         }
         // the failed-breakout exit (shared/v3algo.ts): a V3 trade that has not
         // moved in its first bars and has lost the level it broke out of is dead
-        // weight in a slot the book is short of. Off unless this book turns it on
-        if (deskCfg.failed_exit === true) {
+        // weight in a slot the book is short of. Off unless this book turns it on,
+        // and it never closes a run the owner's lock has taken over: the lock is
+        // the exit, and no other rule may prevent it arming or executing
+        if (deskCfg.failed_exit === true && !v3LockActive) {
           const fb = failedBreakoutDue({
             trade: t,
             price,
@@ -998,13 +1008,15 @@ export default async function (req) {
       // is the one that measured better, and only on the book that switches it
       // on. The V3 branch above and the five-minute guard make the same call.
       const deskLock = lockSettings(deskCfg);
+      // the run the lock can see, from whichever peak field the row carries
+      const deskPeak = lockPeak(t, price);
       const decision = singleExit({
         side,
         entry,
         stop,
         price,
         openedAt: t.opened_at,
-        peak: Number(t.mfe_price) || 0,
+        peak: deskPeak,
         // 15 bars of the desk's own scan timeframe: 15 hours on 1h, two days
         // on 4h — the horizon is bars, never calendar days
         barMs: barMsFor(deskCfg.timeframe),
@@ -1284,19 +1296,11 @@ export default async function (req) {
           ? ((t.mode || "paper") === "real" ? liveBtcView : paperBtcView)
           : ((t.mode || "paper") === "real" ? liveView : paperView);
       const posLock = lockSettings(posLockView);
-      if (
-        posLock.lockOn &&
-        lockArmed({
-          side,
-          entry: Number(t.entry_price) || 0,
-          // the best price the trade reached, in its own quote, so no conversion
-          // of the current price can decide whether the lock has taken over
-          peak: Number(t.mfe_price) || 0,
-          armPct: posLock.lockArmPct,
-        })
-      ) {
-        continue;
-      }
+      // a book whose lock is on yields no position to this pass at all: a flip
+      // or a thesis-decay close would stop the run before the lock had its chance
+      // to arm, and the owner asked that no rule prevent it arming or executing.
+      // The stop and the per-trade loss cap still protect the position.
+      if (posLock.lockOn && Number(posLock.lockArmPct) > 0) continue;
       const flipped =
         side === "long"
           ? row.side === "short" && row.score >= 65
