@@ -2389,8 +2389,11 @@ export default async function (req) {
               ? liveShorts && view.allow_shorts !== false
               : view.allow_shorts !== false,
           count: topPickRoom({ count, open: openTop }),
-          // wait for a good entry into the pick rather than chasing it
-          requireEntry: true,
+          // the point of top picks is to force the trades: the pick arms on this
+          // cycle instead of waiting for price to come back to its mean. The
+          // book's own score bar is what selects them — a board with nothing at
+          // or over it opens nothing. 70 is the default when none is saved.
+          minScore: Number.isFinite(Number(view.score_bar)) && Number(view.score_bar) > 0 ? Number(view.score_bar) : 70,
         });
       };
       // ---- the harmonic tool's own setups. A pattern that completed at the

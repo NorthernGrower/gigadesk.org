@@ -23,6 +23,8 @@ export type TopPickOptions = {
   allowShorts?: boolean;
   count?: number;
   requireEntry?: boolean;
+  /** the book's score bar: rows under it are not picks. Omitted, there is none. */
+  minScore?: number;
 };
 
 /**
@@ -71,9 +73,9 @@ export function entryReady(row: any): boolean {
  *
  * A row is skipped when its symbol is blocked (cooldown, open position,
  * proposal), already held, missing a usable entry/stop pair, a short on a venue
- * that cannot short, or — when `requireEntry` is set — too extended from its
- * 20 EMA to be a good entry today. The result is deduplicated by symbol and
- * never longer than `count`.
+ * that cannot short, under the caller's score bar (`minScore`), or — when
+ * `requireEntry` is set — too extended from its 20 EMA to be a good entry today.
+ * The result is deduplicated by symbol and never longer than `count`.
  *
  * A desk that takes both sides never lists one alone: when the picks all came
  * out one way and the other side had a qualifying setup, that side's best joins
@@ -88,6 +90,11 @@ export function pickTopPicks(rows: any[], options: TopPickOptions): any[] {
   const openBases = basesOf(open);
   const pickedBases = new Set<string>();
   const allowShorts = options.allowShorts === true;
+  // the user's own score bar: top picks selects among the setups that clear it,
+  // so a book whose board never clears the bar opens nothing. With no bar passed
+  // the pure function stays a plain ranked selection — 0 floors nothing.
+  const raw = Number(options.minScore);
+  const minScore = Number.isFinite(raw) && raw > 0 ? raw : 0;
   const count = Math.max(0, Math.min(10, Number(options.count) || 0));
   if (!count) return [];
 
@@ -97,6 +104,7 @@ export function pickTopPicks(rows: any[], options: TopPickOptions): any[] {
     .filter((row) => !blocked.has(row.symbol) && !open.has(row.symbol) && !openBases.has(baseAsset(row.symbol)))
     .filter((row) => Number(row.entry) > 0 && Number(row.stop) > 0 && row.entry !== row.stop)
     .filter((row) => allowShorts || row.side !== "short")
+    .filter((row) => (Number(row.score) || 0) >= minScore)
     .filter((row) => options.requireEntry !== true || entryReady(row))
     .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0))
     .filter((row) => {

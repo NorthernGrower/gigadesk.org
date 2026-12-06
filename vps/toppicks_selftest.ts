@@ -174,6 +174,37 @@ assert(
   "counting the picks the rule opened, never a hand buy or an import",
 );
 
+// ---- the picks force the trades: the cycle applies no entry-readiness wait of
+// its own. minScore is each book's own score bar, and a board with nothing over
+// it opens nothing — those two rules together are what the owner turned on
+assert(
+  !/requireEntry:\s*true/.test(cycleSrc),
+  "the bot cycle never waits for entry timing before taking a top pick",
+);
+// the picks arm on score, not on a chase: a setup stretched from its mean still
+// buys, while the same board under the book's score bar opens nothing
+const forcedPicks = pickTopPicks([row("STRETCH", 99, { price: 110, entry: 110, indicators: { ema20: 100, atr: 2, rsi: 60 } }), row("MEAN", 70)], {
+  blocked: new Set(),
+  openSymbols: new Set(),
+  count: 5,
+  minScore: 70,
+});
+assert(forcedPicks.length === 2 && forcedPicks[0].symbol === "STRETCH", "the stretched setup buys without waiting for its entry");
+const barredPicks = pickTopPicks([row("STRETCH", 99, { price: 110, entry: 110, indicators: { ema20: 100, atr: 2, rsi: 60 } }), row("MEAN", 70)], {
+  blocked: new Set(),
+  openSymbols: new Set(),
+  count: 5,
+  minScore: 80,
+});
+assert(barredPicks.length === 1 && barredPicks[0].symbol === "STRETCH", "and a row under the score bar is not bought");
+const noPicks = pickTopPicks([row("A", 55), row("B", 60)], { blocked: new Set(), openSymbols: new Set(), count: 5, minScore: 70 });
+assert(noPicks.length === 0, "and with nothing over the user's score bar no position opens");
+assert(
+  /const view = btc\n\s+\? \(desk === "live" \? liveBtcView : paperBtcView\)\n\s+: \(desk === "live" \? liveView : paperView\)/.test(cycleSrc) &&
+    /minScore: Number\.isFinite\(Number\(view\.score_bar\)\) && Number\(view\.score_bar\) > 0 \? Number\(view\.score_bar\) : 70/.test(cycleSrc),
+  "every book's picks read its own score bar, defaulting to 70 when none is saved",
+);
+
 // ---- the option is a mode, not one more source: with it on, the picks are the
 // desk's only buys — no scored gate, V3 plan or harmonic pattern may add a coin
 // or take a pick's place, on any of the four books

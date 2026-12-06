@@ -272,6 +272,13 @@ const chased = [{ symbol: "D", side: "long", score: 99, entry: 12, stop: 11, pri
 assert(entryReady(chased[0]) === false, "entryReady refuses a chase far from the mean");
 assert(picked({ count: 5, requireEntry: true, openSymbols: new Set(["A", "B", "C"]) }).length === 0, "always_take_top waits for its entry");
 assert(pickTopPicks(chased, { blocked: new Set(), openSymbols: new Set(), count: 5, requireEntry: true }).length === 0, "and refuses the extended row");
+// the picks force their trades: an extended pick is bought without requireEntry,
+// and only the user's own score bar can keep it out
+assert(pickTopPicks(chased, { blocked: new Set(), openSymbols: new Set(), count: 5 }).length === 1, "an extended pick is taken without the entry wait");
+assert(picked({ count: 5, minScore: 70 }).every((row) => row.score >= 70), "a pick under the score bar is not taken");
+assert(picked({ count: 5, minScore: 96 }).length === 0, "and a board with nothing over the bar opens nothing");
+assert(picked({ count: 5, minScore: 0 }).length === 2, "a bar of 0 floors nothing");
+assert(picked({ count: 5 }).length === 2, "while the pure selection takes no bar of its own");
 
 // a trending tape: a setup running with its own trend is the trend, not a
 // chase, so both sides are considered — the flat test used to refuse every

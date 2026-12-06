@@ -142,7 +142,7 @@ export function ScoreBarField({ form, setNum }) {
   return (
     <Field
       label="Entry score bar"
-      hint="The minimum coin score the engine trades. 70 is the default. Lowering it also eases the trend and volume gates automatically — no other settings to touch."
+      hint="The minimum coin score the engine trades, and the bar its top picks must clear too — with top picks on, nothing under this score opens. 70 is the default. Lowering it also eases the trend and volume gates automatically — no other settings to touch."
     >
       <Select
         value={String(Number.isFinite(value) ? value : 70)}
@@ -214,7 +214,7 @@ export function entryFields(form, setNum, setV) {
       <ScoreBarField form={form} setNum={setNum} />
       <Toggle
         label="Always take the top picks"
-        hint={`Buys only this book's ${Number(form.always_take_count) || 5} highest scoring coins: with it on, every other buy signal — the scored gates, the V3 plan and the harmonic tool — is overridden for that pass, so nothing is bought but the picks. That number is the total this desk and book keep open, not one per cycle: with that many open nothing more is taken until one closes. Stops, targets, trailing, exits and risk sizing are unchanged — it changes what is bought, not how it is managed.`}
+        hint={`Buys only this book's ${Number(form.always_take_count) || 5} highest scoring coins, on the cycle it is switched on — no waiting for price to pull back to its average. Only coins at or over the entry score bar above are bought; if none clears the bar, nothing opens. That number is the total this desk and book keep open, not one per cycle: with that many open nothing more is taken until one closes. Every other buy signal — the scored gates, the V3 plan and the harmonic tool — is overridden for that pass. Stops, targets, exits and risk sizing are unchanged — it changes what is bought, not how it is managed.`}
         checked={form.always_take_top === true}
         onChange={setV('always_take_top')}
       />
