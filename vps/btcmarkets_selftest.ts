@@ -462,7 +462,6 @@ assert(
   "while the venue, the key and the Bitcoin to spend decide the order",
 );
 
-const botSrc = Deno.readTextFileSync(new URL("../src/pages/Bot.jsx", import.meta.url));
 assert(
   /trades=\{proposed\.filter\(\(t\) => \(isBtc \? t\.quote_asset === 'BTC' : t\.quote_asset !== 'BTC'\)\)\}/.test(botSrc),
   "the proposals list shows only the book the page is showing",
