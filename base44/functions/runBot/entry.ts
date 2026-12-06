@@ -9,13 +9,13 @@ import { entryMinimum, liveEntrySize } from "../../shared/entryRules.ts";
 import { loadSmartBias } from "../../shared/smartmoney.ts";
 import { liveRule, liveRulesView, lockSettings } from "../../shared/deskRules.ts";
 import { syncExchangePositions } from "../../shared/reconcile.ts";
-import { btcTrendUp, evaluateV3, failedBreakoutDue, v3ExitDue, v3Plan, V3 } from "../../shared/v3algo.ts";
+import { btcTrendUp, evaluateV3, failedBreakoutDue, v3ExitDue, v3Plan, v3Profile, V3 } from "../../shared/v3algo.ts";
 import { legPosition } from "../../shared/legs.ts";
 import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
-import { capPositionSize, losingStreak, riskState, seedBaseline, singleExit, lockPeak, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
+import { capPositionSize, losingStreak, riskState, seedBaseline, singleExit, lockArmed, lockPeak, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
 // every live order goes out under an intent: one identity per order, so a retry
 // after a timeout is the same order to the venue and never a duplicate position
 import { sendWithIntent } from "../../shared/intents.ts";
@@ -875,10 +875,14 @@ export default async function (req) {
         // A locked run must not be disarmed by a missing field while another
         // exit closes the position
         const v3Peak = lockPeak(t, price);
-        // the lock's own switch: on at a positive arm. It owns this trade from
-        // the moment it is on — no other rule may close it before it has its
-        // chance to arm, or after
-        const v3LockActive = v3Lock.lockOn && Number(v3Lock.lockArmPct) > 0;
+        // dormant until it arms: before that, every other exit manages the
+        // trade; after it, the lock owns it
+        const v3Locked = v3Lock.lockOn && lockArmed({
+          side,
+          entry,
+          peak: v3Peak,
+          armPct: v3Lock.lockArmPct,
+        });
         const v3Rule = singleExit({
           side,
           entry,
@@ -915,7 +919,7 @@ export default async function (req) {
         // weight in a slot the book is short of. Off unless this book turns it on,
         // and it never closes a run the owner's lock has taken over: the lock is
         // the exit, and no other rule may prevent it arming or executing
-        if (deskCfg.failed_exit === true && !v3LockActive) {
+        if (deskCfg.failed_exit === true && !v3Locked) {
           const fb = failedBreakoutDue({
             trade: t,
             price,
@@ -1296,11 +1300,21 @@ export default async function (req) {
           ? ((t.mode || "paper") === "real" ? liveBtcView : paperBtcView)
           : ((t.mode || "paper") === "real" ? liveView : paperView);
       const posLock = lockSettings(posLockView);
-      // a book whose lock is on yields no position to this pass at all: a flip
-      // or a thesis-decay close would stop the run before the lock had its chance
-      // to arm, and the owner asked that no rule prevent it arming or executing.
-      // The stop and the per-trade loss cap still protect the position.
-      if (posLock.lockOn && Number(posLock.lockArmPct) > 0) continue;
+      // dormant until it arms: a run the lock has taken over is not re-read and
+      // flipped out, but one that has not armed is managed by every other exit
+      // exactly as before
+      if (
+        posLock.lockOn &&
+        lockArmed({
+          side,
+          entry: Number(t.entry_price) || 0,
+          // the best price the trade reached, whichever field carries it
+          peak: lockPeak(t, toQuote(Number(priceMap.get(t.symbol)?.price) || 0, t.quote_asset, btcUsdNow)),
+          armPct: posLock.lockArmPct,
+        })
+      ) {
+        continue;
+      }
       const flipped =
         side === "long"
           ? row.side === "short" && row.score >= 65
@@ -2079,7 +2093,11 @@ export default async function (req) {
       if ((btcTradable.length || btcTradableLive.length) && (btcV3DeskOn.live || btcV3DeskOn.paper)) {
         try {
           const btcWanted = [...new Set([...btcTradable, ...btcTradableLive].map((r) => r.symbol).filter(Boolean))].slice(0, 40);
-          const btcFloorBtc = usdInQuote(V3.min_adv_usd, "BTC", btcUsdNow);
+          // the liquidity floor is the profile's own, expressed in bitcoin. A
+          // loose book trades at $1m, not at V3's $5m default: the floor is a
+          // rule the profile sets, and the Bitcoin book must read the same one
+          // the dollar book does rather than the constant
+          const btcFloorBtc = usdInQuote(v3Profile(v3ProfileOf(paperBtcView)).min_adv_usd, "BTC", btcUsdNow);
           const btcAbove = btcTrendUp(
             await fetchCandles("BTC", "1d", 260, btcFeed).catch(() => null),
           );
@@ -2092,11 +2110,13 @@ export default async function (req) {
               if (res.status !== "fulfilled" || !res.value) return;
               btcLegPctBySymbol.set(group[i], legPosition(res.value).pct);
               for (const desk of ["paper", "live"]) {
+                const profName = v3ProfileOf(desk === "live" ? liveBtcView : paperBtcView);
+                const prof = v3Profile(profName);
                 const ev = evaluateV3({
                   candles: res.value,
                   btcAboveSma200: btcAbove,
-                  minAdvUsd: btcFloorBtc,
-                  profile: v3ProfileOf(desk === "live" ? liveBtcView : paperBtcView),
+                  minAdvUsd: usdInQuote(prof.min_adv_usd, "BTC", btcUsdNow),
+                  profile: profName,
                 });
                 btcV3EvalsByDesk[desk].set(group[i], ev);
               }

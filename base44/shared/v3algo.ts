@@ -265,7 +265,13 @@ export function evaluateV3({ candles, btcAboveSma200 = false, minAdvUsd, profile
   let reason = null;
   if (!passed) {
     if (!gates.entry_signal) reason = "No daily breakout or Keltner thrust on the last closed bar";
-    else if (!gates.liquidity) reason = "Average daily dollar volume is below the $5m floor";
+    else if (!gates.liquidity) {
+      // the floor is whatever the profile (or the caller) set, in this
+      // market's own quote: a loose book reads $1m, a strict one $5m, and a
+      // Bitcoin book the same figure counted in bitcoin
+      const floorText = advFloor >= 1_000_000 ? `$${(advFloor / 1_000_000).toFixed(1)}m` : advFloor.toFixed(2);
+      reason = `Average daily volume is below the ${floorText} liquidity floor`;
+    }
     else if (!gates.regime) reason = "BTC is below its 200-day average";
     else if (!gates.volatility)
       reason = `Daily range ${atrPct.toFixed(1)}% is outside the ${band[0]}-${band[1]}% band the 2xATR stop is measured in`;

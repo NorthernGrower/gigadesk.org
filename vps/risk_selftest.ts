@@ -231,7 +231,7 @@ assert(halfPeak.exit === false, "keeping half lets a pullback to +6% stand");
 const halfBooked = singleExit({ ...lockBase, price: 104, peak: 110, lockOn: true, lockArmPct: 6, lockKeepPct: 50 });
 assert(halfBooked.exit === true && Math.abs(halfBooked.price - 105) < 0.01, "and books at half the peak gain");
 const underArm = singleExit({ ...lockBase, price: 104, peak: 104, lockOn: true, lockArmPct: 6, lockKeepPct: 100 });
-assert(underArm.exit === false && underArm.reason === null, "a lock that is on keeps the clock off a trade before it arms — the run gets its chance");
+assert(underArm.exit === true && underArm.reason === "time", "before it arms the lock is dormant, so the horizon still manages the trade");
 const running = singleExit({ ...lockBase, price: 108, peak: 109, lockOn: true, lockArmPct: 6, lockKeepPct: 50 });
 assert(running.exit === false && running.bars_held > 15, "a locked run is never cut by the clock");
 assert(
@@ -307,8 +307,8 @@ assert(!lockArmed({ side: "long", entry: 100, peak: 106, armPct: 0 }), "an arm o
 // and the exit that used to pre-empt it reads the same formula
 const sentiment = runBot.slice(runBot.indexOf("const sentimentReads"), runBot.indexOf("const closedIds"));
 assert(sentiment.length > 0, "the sentiment pass is found in the cycle");
-assert(sentiment.includes("posLock.lockOn"), "the sentiment pass yields to a book whose lock is on");
-assert(runBot.includes("!v3LockActive"), "and the failed-breakout exit yields to the same book");
+assert(sentiment.includes("lockArmed("), "the sentiment pass yields to a lock that has armed");
+assert(runBot.includes("!v3Locked"), "and the failed-breakout exit yields to the same armed lock");
 assert(sentiment.includes("lockSettings("), "reading the lock of the book the position belongs to");
 assert(!sentiment.includes("profitLock("), "and running no lock function of its own");
 

@@ -426,11 +426,11 @@ export function singleExit(input: {
   const barsHeld = openedMs ? Math.floor((nowMs - openedMs) / barMs) : 0;
   const gainPct = e > 0 && px > 0 ? ((up ? px - e : e - px) / e) * 100 : 0;
   const cap = Number(input && input.maxLossPct) || 0;
-  // the lock's own switch: on, and armed at a positive figure. An arm of 0 is
-  // the switch that turns it off, so the horizon still frees that trade.
+  // the lock's own switch: on, and armed at a positive figure. Until it arms it
+  // is dormant: every other exit still manages the trade.
   const lockOn = !!(input && input.lockOn);
   const lockArmPct = Number(input && input.lockArmPct) || 0;
-  const lockActive = lockOn && lockArmPct > 0;
+  let locked = false;
   if (s > 0 && px > 0 && (up ? px <= s : px >= s)) {
     return { exit: true, reason: "stop", price: s, bars_held: barsHeld };
   }
@@ -457,11 +457,12 @@ export function singleExit(input: {
   // arm; the stop only decides who exits first.
   const peakPx = Number(input && input.peak) || px;
   const unit = e > 0 && s > 0 ? Math.abs(e - s) : 0;
-  if (lockActive && peakPx > 0) {
+  if (lockOn && peakPx > 0) {
     const peakPct = e > 0 ? (up ? ((peakPx - e) / e) * 100 : ((e - peakPx) / e) * 100) : 0;
     // the arm is the one formula the rest of the desk reads too (lockArmed),
     // never a second copy of it
     if (lockArmed({ side, entry: e, peak: peakPx, armPct: lockArmPct })) {
+      locked = true;
       // a caller that does not state how much to keep gets the setting's own
       // 80%, never a NaN level that would leave neither the lock nor the horizon
       // able to price this trade
@@ -483,11 +484,11 @@ export function singleExit(input: {
       }
     }
   }
-  // the horizon frees a slot from a trade that has gone nowhere — but never on a
-  // book whose lock is on: the clock could stop the run before the lock had its
-  // chance to arm, which is exactly what the owner asked it not to do. Stop and
-  // loss cap above still protect the position at every moment.
-  if (openedMs && barsHeld >= horizon && !lockActive) {
+  // the horizon frees a slot from a trade that has gone nowhere. An armed lock
+  // is the exception: from that moment the lock owns the exit, and the clock
+  // never cuts it. Before it arms, every exit manages the trade as it always
+  // did. Stop and loss cap above still protect the position at every moment.
+  if (openedMs && barsHeld >= horizon && !locked) {
     return { exit: true, reason: "time", price: px, bars_held: barsHeld };
   }
   return { exit: false, reason: null, price: px, bars_held: barsHeld };
