@@ -2393,7 +2393,11 @@ export default async function (req) {
         // Anything not closed counts — a proposal becomes a position when it is
         // taken — so two proposals can never become a third position.
         const openBook = btc ? "BTC" : "USD";
-        const openTop = openTrades.filter(
+        // ... and a proposal counts: it becomes a position the moment it is
+        // taken, so the count is what is open OR waiting. Reading only the open
+        // rows let approve mode open two more every cycle until the desk ran
+        // past the number it set — the same over-count the open rows alone gave.
+        const openTop = [...openTrades, ...pending].filter(
           (t) =>
             t &&
             String(t.status || "open") !== "closed" &&

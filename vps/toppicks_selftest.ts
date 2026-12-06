@@ -169,6 +169,12 @@ assert(
   /count: topPickRoom\(\{ count, open: openTop \}\)/.test(cycleSrc),
   "every desk and book caps its picks at what it already has open",
 );
+// a proposal is a position the moment it is taken: counting only the open rows
+// let approve mode open two more each cycle, so the desk ran past its number
+assert(
+  /const openTop = \[\.\.\.openTrades, \.\.\.pending\]\.filter\(/.test(cycleSrc),
+  "and the count includes what is waiting to be taken, not only what is open",
+);
 assert(
   /t\.entry_source === "top_pick"/.test(cycleSrc),
   "counting the picks the rule opened, never a hand buy or an import",
