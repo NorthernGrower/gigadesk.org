@@ -445,7 +445,8 @@ assert(/t\.v3_algo === true\) \{[\s\S]*?Math\.max\(stop, v3Stop\)/.test(guard), 
 assert(/singleExit\(\{[\s\S]{0,200}?openedAt: t\.opened_at/.test(guard), "and closes on the same horizon");
 assert(!/profile: config\.v3_profile/.test(cycle), "no V3 evaluation reads the shared config-level profile");
 assert(/profile: v3ProfileOf\(desk === "live" \? liveView : paperView\)/.test(cycle), "each dollar desk evaluates with its own V3 profile");
-assert(/profile: v3ProfileOf\(desk === "live" \? liveBtcView : paperBtcView\)/.test(cycle), "each Bitcoin book evaluates with its own V3 profile");
+assert(/const profName = v3ProfileOf\(desk === "live" \? liveBtcView : paperBtcView\)/.test(cycle), "each Bitcoin book evaluates with its own V3 profile");
+assert(/minAdvUsd: usdInQuote\(prof\.min_adv_usd, "BTC"/.test(cycle), "and its own profile's liquidity floor, counted in bitcoin");
 assert(/v3EvalsByDesk\[desk\]\.get\(row\.symbol\)/.test(cycle), "a V3 entry is read from its own desk's evaluation");
 assert(/btcV3EvalsByDesk\[desk\]\.get\(r\.symbol\)/.test(cycle), "a Bitcoin V3 entry is read from its own book's evaluation");
 assert(/const trigger = 1\.5;/.test(cycle), "the pyramid trigger is baked in at 1.5%");
