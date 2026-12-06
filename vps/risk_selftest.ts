@@ -254,7 +254,7 @@ assert(
   "while an arm of 3% leaves the same 1.6% peak alone",
 );
 assert(
-  singleExit({ ...lockBase, price: 100, peak: 110, lockOn: true, lockArmPct: 0, lockKeepPct: 100 }).reason === "time",
+  singleExit({ ...lockBase, price: 100, peak: 102, lockOn: true, lockArmPct: 0, lockKeepPct: 100 }).reason === "time",
   "and an arm of 0 never arms, so the horizon still ends the trade",
 );
 // every branch that can close a position reads the lock from that position's
