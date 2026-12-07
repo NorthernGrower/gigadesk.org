@@ -497,6 +497,15 @@ export default function LiveDesk({
                   {btc.live_on ? 'BTC markets on' : 'BTC markets off'}
                 </span>
               </div>
+              {/* why this book is idle, in the cycle's own words: the switch, the
+                  venue, the key, the Bitcoin to spend, its slots, its brake, the
+                  score bar or a pick waiting for approval. It was only on the Bot
+                  page's rules panel, so an idle Bitcoin desk looked broken. */}
+              {btc.blocked_reason ? (
+                <p className="mt-2 rounded-lg border border-amber-400/30 bg-amber-400/5 px-2.5 py-1.5 text-[11px] leading-snug text-amber-300">
+                  {btc.blocked_reason}
+                </p>
+              ) : null}
               <div className="mt-2 grid grid-cols-2 gap-3">
                 <div>
                   <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Bitcoin held</p>

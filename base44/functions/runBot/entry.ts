@@ -3173,13 +3173,17 @@ export default async function (req) {
                 ? "The exchange key is not verified for trading — reconnect it under Settings."
                 : isBackedOff(connRow)
                   ? "The exchange locked this key after failed reads — no order can fire until the lock clears or the key is reconnected."
-                  : !(btcUsdNow > 0)
-                    ? "The Bitcoin rate is missing this cycle, so nothing can be sized."
-                    : !(btcSpendableNow > 0)
-                      ? "No Bitcoin on the exchange to spend — the book spends only the spot Bitcoin it holds."
-                      : !(btcSpendableNow * btcUsdNow >= 10)
-                        ? `The usable Bitcoin (${round(btcSpendableNow, 8)} BTC ≈ ${round(btcSpendableNow * btcUsdNow)} USD) is under the 10 USD minimum entry — raise the share or the hard cap.`
-                        : null;
+                  : liveBtcOpen >= liveBtcMaxOpen
+                    ? `All ${liveBtcMaxOpen} Bitcoin-book positions are open — a close frees the next place.`
+                    : liveBtcRisk && liveBtcRisk.block_entries
+                      ? "The Bitcoin book's own risk brake is on — its drawdown, its day's loss or a losing streak paused new entries. It clears as its own trades recover."
+                      : !(btcUsdNow > 0)
+                        ? "The Bitcoin rate is missing this cycle, so nothing can be sized."
+                        : !(btcSpendableNow > 0)
+                          ? "No Bitcoin on the exchange to spend — the book spends only the spot Bitcoin it holds."
+                          : !(btcSpendableNow * btcUsdNow >= 10)
+                            ? `The usable Bitcoin (${round(btcSpendableNow, 8)} BTC ≈ ${round(btcSpendableNow * btcUsdNow)} USD) is under the 10 USD minimum entry — raise the share or the hard cap.`
+                            : null;
         // the five gates above are read before a scan. With all of them clear
         // the book can still be idle, and then the reason is in its own scan —
         // which the desk's card could not show, so the reader was left to guess.
@@ -3188,7 +3192,15 @@ export default async function (req) {
         // no scored gate left to explain an empty scan.
         if (!btcBlocked && !dryRun) {
           const onBoard = btcTradable.length + btcTradableLive.length;
-          if (!onBoard) {
+          // a pick waiting for approval is not an idle desk: in approve mode the
+          // cycle files proposals, and this book takes nothing more until they
+          // are taken or skipped
+          const btcPending = pending.filter(
+            (t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "BTC",
+          ).length;
+          if (btcPending > 0) {
+            btcBlocked = `${btcPending} Bitcoin-market pick${btcPending === 1 ? " is" : "s are"} waiting for approval — take or skip ${btcPending === 1 ? "it" : "them"} on the Bot page.`;
+          } else if (!onBoard) {
             btcBlocked =
               "No Bitcoin-market setup on the board this scan — no BTC-quoted pair passed this desk's filters.";
           } else if (liveBtcView.always_take_top === true) {

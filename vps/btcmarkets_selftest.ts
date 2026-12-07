@@ -467,4 +467,23 @@ assert(
   "the proposals list shows only the book the page is showing",
 );
 
+// ---- 15. the live Bitcoin book says why it is idle, on the desk itself.
+assert(
+  /liveBtcOpen >= liveBtcMaxOpen[\s\S]*?Bitcoin-book positions are open/.test(cycleSrc),
+  "a full Bitcoin book names its slots",
+);
+assert(
+  /liveBtcRisk && liveBtcRisk\.block_entries[\s\S]*?risk brake is on/.test(cycleSrc),
+  "and its own risk brake",
+);
+assert(
+  /btcPending > 0[\s\S]*?waiting for approval/.test(cycleSrc),
+  "a pick waiting for approval is named, not read as an idle desk",
+);
+const liveDeskSrc = Deno.readTextFileSync(new URL("../src/components/desk/LiveDesk.jsx", import.meta.url));
+assert(
+  /btc\.blocked_reason \?[\s\S]*?\{btc\.blocked_reason\}/.test(liveDeskSrc),
+  "the live desk shows the Bitcoin book's blocked reason",
+);
+
 console.log("all BTC-market self-tests passed");
