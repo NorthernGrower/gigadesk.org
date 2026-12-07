@@ -1415,6 +1415,10 @@ export default async function (req) {
     // why the live Bitcoin book could not open an entry this pass — the desk
     // shows this line instead of leaving a book that never trades unexplained
     let btcBlocked = null;
+    // what the live Bitcoin book may actually deploy this pass — its share of
+    // the spot Bitcoin, under its own cap — so the desk shows the figure the
+    // entries are sized from beside the holding it comes out of
+    let liveBtcSpendable = null;
     // portfolio risk state for the paper desk: filled in when this cycle
     // actually looks for entries, surfaced in the response for the bot page
     let paperRisk = null;
@@ -3124,6 +3128,7 @@ export default async function (req) {
         // under its hard cap. The rest stays on the exchange untouched, so a 50%
         // setting or a small cap never spends the whole holding
         const btcSpendableNow = btcSpendLimit(pickBtcBalance(btcBalances), btcUsePct, btcCapBtc);
+        liveBtcSpendable = btcSpendableNow;
         // the live Bitcoin book's brake, measured from its own Bitcoin equity
         // and its own closed trades. The dollar book's baseline never reaches
         // it, and it uses the same thresholds every other book uses.
@@ -3180,9 +3185,9 @@ export default async function (req) {
                       : !(btcUsdNow > 0)
                         ? "The Bitcoin rate is missing this cycle, so nothing can be sized."
                         : !(btcSpendableNow > 0)
-                          ? "No Bitcoin on the exchange to spend — the book spends only the spot Bitcoin it holds."
+                          ? `This book spends the account's spot Bitcoin, not its USD cash: the exchange holds ${round(pickBtcBalance(btcBalances), 8)} BTC. Deposit or buy Bitcoin, or sell dollars for it with Sell BTC on this desk.`
                           : !(btcSpendableNow * btcUsdNow >= 10)
-                            ? `The usable Bitcoin (${round(btcSpendableNow, 8)} BTC ≈ ${round(btcSpendableNow * btcUsdNow)} USD) is under the 10 USD minimum entry — raise the share or the hard cap.`
+                            ? `The usable Bitcoin is under the 10 USD minimum entry: ${round(btcSpendableNow, 8)} BTC ≈ ${round(btcSpendableNow * btcUsdNow, 2)} USD, out of ${round(pickBtcBalance(btcBalances), 8)} BTC held (share ${btcUsePct}%${btcCapBtc > 0 ? `, cap ${round(btcCapBtc, 8)} BTC` : ""}). Raise the share or the hard cap.`
                             : null;
         // the five gates above are read before a scan. With all of them clear
         // the book can still be idle, and then the reason is in its own scan —
@@ -3287,6 +3292,11 @@ export default async function (req) {
           // the budget is the Bitcoin the account actually holds — this book
           // has no dollar cap, and the dollar cap never limits it
           let btcBudgetUsd = btcSpendableNow * btcUsdNow;
+          // what the pass actually did, so an idle book can say which step
+          // stopped it: a pick that cleared the bar but sized under the
+          // exchange minimum looked exactly like a desk that found nothing
+          let btcSized = 0;
+          let btcUnderMinimum = 0;
           for (const seed of btcSeeds) {
             if (!(btcSlots > 0)) break;
             // only this book's own openings count against its slots: a dollar
@@ -3317,11 +3327,20 @@ export default async function (req) {
               floor: floorBtc,
               decimals: 8,
             });
-            if (!(sizeBtc > 0)) continue;
+            if (!(sizeBtc > 0)) {
+              btcUnderMinimum += 1;
+              continue;
+            }
             const sizeBtcUsd = round(sizeBtc * btcUsdNow, 2);
-            if (!(sizeBtcUsd >= 10)) continue;
+            if (!(sizeBtcUsd >= 10)) {
+              btcUnderMinimum += 1;
+              continue;
+            }
             const baseQty = round(sizeBtc / btcLiveRow.entry, 8);
-            if (!(baseQty > 0)) continue;
+            if (!(baseQty > 0)) {
+              btcUnderMinimum += 1;
+              continue;
+            }
             const btcTargetLive = btcLiveRow.v3
               ? null
               : btcLiveRow.harmonic
@@ -3390,6 +3409,12 @@ export default async function (req) {
                 score: btcLiveRow.score,
                 size_usd: sizeBtcUsd,
               });
+              // a proposal is a pick the owner has not taken yet, and it spends
+              // the same Bitcoin when taken: counting it against what is left is
+              // what stops approve mode proposing more than the book can fund
+              btcSized += 1;
+              btcLeft -= sizeBtc * 1.005;
+              btcBudgetUsd -= sizeBtcUsd;
               continue;
             }
             // the price and the pair travel with the order: Kraken names a
@@ -3503,6 +3528,19 @@ export default async function (req) {
               severity: "info",
               trade_id: btcCreatedLive.id,
             });
+            btcSized += 1;
+          }
+          // still nothing this pass: name the step that stopped it. A pick that
+          // cleared the bar but could not be sized is the one case a reader can
+          // do nothing about from the desk, so it says the figures out loud.
+          if (!btcBlocked && btcTopLiveOnly && btcSized === 0) {
+            const btcBarNow = scoreBarFor(liveBtcView);
+            const btcBestNow = btcTradableLive.reduce((a, r) => Math.max(a, Number(r.score) || 0), 0);
+            btcBlocked = btcTopLive.length
+              ? `${btcTopLive.length} Bitcoin-market pick${btcTopLive.length === 1 ? "" : "s"} cleared your ${btcBarNow} bar, but the size came out under the exchange minimum: ${btcUnderMinimum} of ${btcSeeds.length} seed${btcSeeds.length === 1 ? "" : "s"} sized below the floor. The book holds ${round(btcSpendableNow, 8)} BTC (≈ ${round(btcSpendableNow * btcUsdNow, 2)} USD) across ${Math.max(1, btcSlots)} free slot${btcSlots === 1 ? "" : "s"} — raise the share, the cap, or the position count.`
+              : btcBestNow >= btcBarNow
+                ? `The best Bitcoin-market score this cycle is ${round(btcBestNow)}, over your ${btcBarNow} bar, but every coin over it is already open, in cooldown, or held back by a recent failed order on this book.`
+                : `No Bitcoin-market coin reached your ${btcBarNow} score bar this cycle — the best scored ${round(btcBestNow)}. Top picks take nothing below the bar.`;
           }
         }
       } catch (err) {
@@ -4208,6 +4246,12 @@ export default async function (req) {
         // why no live Bitcoin entry could fire this pass, or null when the road
         // was clear and the desk simply found nothing that qualified
         blocked_reason: btcBlocked,
+        // the money the live Bitcoin book sizes from: the share of the spot
+        // Bitcoin it may deploy, and the rules that cut it down
+        spendable_btc: liveBtcSpendable == null ? null : round(liveBtcSpendable, 8),
+        spendable_usd: liveBtcSpendable == null ? null : round(liveBtcSpendable * btcUsdNow, 2),
+        use_pct: btcUsePct,
+        cap_btc: round(btcCapBtc, 8),
         // the live Bitcoin book's own board, only when it scans differently
         live_board: liveBtcBoard && liveBtcBoard !== btcBoard
           ? {

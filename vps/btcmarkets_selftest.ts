@@ -486,4 +486,42 @@ assert(
   "the live desk shows the Bitcoin book's blocked reason",
 );
 
+// ---- 16. the live Bitcoin book's money and its silence. A pick that clears the
+// bar but sizes under the exchange minimum must say so, and an approve-mode
+// proposal must count against the Bitcoin it will spend — otherwise the desk
+// proposes more than the account can fund and looks like it ignored its rules.
+assert(
+  /btcSized \+= 1;[\s\S]*?btcLeft -= sizeBtc \* 1\.005;[\s\S]*?btcBudgetUsd -= sizeBtcUsd;/.test(cycleSrc),
+  "a proposal spends the same Bitcoin a fill would, so it counts against what is left",
+);
+assert(
+  /btcUnderMinimum \+= 1;/.test(cycleSrc),
+  "a seed that sized under the minimum is counted, not dropped in silence",
+);
+assert(
+  /btcTopLive\.length[\s\S]*?cleared your \$\{btcBarNow\} bar, but the size came out under the exchange minimum/.test(cycleSrc),
+  "and the desk names that case with its figures",
+);
+assert(
+  /This book spends the account's spot Bitcoin, not its USD cash/.test(cycleSrc),
+  "a holding with no Bitcoin says which money this book spends",
+);
+assert(
+  /out of \$\{round\(pickBtcBalance\(btcBalances\), 8\)\} BTC held \(share \$\{btcUsePct\}%/.test(cycleSrc),
+  "and the under-minimum message shows the holding, the share and the cap",
+);
+// the desk shows the figure the entries are sized from, not only the holding
+assert(
+  /spendable_btc: liveBtcSpendable == null \? null : round\(liveBtcSpendable, 8\)/.test(cycleSrc),
+  "the cycle reports the spendable Bitcoin the entries size from",
+);
+assert(
+  /liveBtcSpendable = btcSpendableNow;/.test(cycleSrc),
+  "taken from the same spend limit the sizing reads",
+);
+assert(
+  /Usable for entries: \{btc\.spendable_btc\} BTC/.test(liveDeskSrc),
+  "and the live desk shows it beside the holding",
+);
+
 console.log("all BTC-market self-tests passed");

@@ -526,6 +526,17 @@ export default function LiveDesk({
                   <p className="num mt-1 text-base font-semibold">{view.openCount}</p>
                 </div>
               </div>
+              {/* the figure the entries are actually sized from, beside the
+                  holding it comes out of: the share of the spot Bitcoin this
+                  book may deploy, under its own cap */}
+              {btc.spendable_btc != null ? (
+                <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
+                  Usable for entries: {btc.spendable_btc} BTC
+                  {btcRate > 0 ? ` (${fmtUsd(Number(btc.spendable_usd) || 0)})` : ''} ·{' '}
+                  {Number(btc.use_pct) || 100}% of the holding
+                  {Number(btc.cap_btc) > 0 ? `, capped at ${btc.cap_btc} BTC` : ''}
+                </p>
+              ) : null}
               {/* Selling is this book's own action: the account's bitcoin is
                   what it is funded from, and the dollar desk is refused the
                   same sale by the order path itself. */}
