@@ -1433,6 +1433,10 @@ export default async function (req) {
     // "riskError is not defined" and took the whole call down with a 500.
     let riskError = null;
     let v3Error = null;
+    // why the live desk could not fire an entry, for the page. Declared here for
+    // the same reason as the two above: the response reads it whether or not the
+    // scan block ran, and a light cycle skips that block
+    let liveEntryBlocked = null;
 
     const scanGateOpen =
       paperOpenCount < paperMaxOpen ||
@@ -2511,7 +2515,7 @@ export default async function (req) {
       // it can. The account decides a fill, never a pick — so the one place it
       // may stop the desk is stated on the desk rather than left as a hidden
       // gate a qualifying top pick disappears behind.
-      const liveEntryBlocked = !live.conn
+      liveEntryBlocked = !live.conn
         ? live.reason || "No verified exchange account"
         : isBackedOff(connRow)
           ? `The exchange key is locked until ${connRow.backoff_until} — no order can fire`

@@ -245,8 +245,13 @@ assert(
   "when the account cannot fire, the cycle says which gate is in the way",
 );
 assert(
-  /const liveEntryBlocked = !live\.conn/.test(cycleSrc),
-  "the gate is read off the account, listed in order of what stops the desk",
+  /const liveEntryBlocked = !live\.conn/.test(cycleSrc) === false,
+  "the gate is not a const inside the scan block the response cannot read",
+);
+assert(
+  cycleSrc.indexOf("let liveEntryBlocked = null;") > 0 &&
+    cycleSrc.indexOf("let liveEntryBlocked = null;") < cycleSrc.indexOf('stage = "scan"'),
+  "it is declared outside the scan block, so a light cycle still reports it",
 );
 
 // ---- the cycle imports every shared name it uses. topPickRoom was called in
