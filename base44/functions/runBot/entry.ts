@@ -2378,6 +2378,15 @@ export default async function (req) {
       // apply. Every rule on the desk runs beside the others: a desk with V3 on
       // and the picks on buys both, and a coin both agree on is one trade.
       const topCount = (view) => Math.max(1, Math.min(10, Number(view.always_take_count) || 5));
+      // The book's score bar, read one way everywhere — the picks and the desk's
+      // own reason for standing down. A saved figure is used exactly as the owner
+      // typed it: 0 means no bar, 100 means only a perfect score. Only a missing
+      // or unreadable value falls back to 70, which is the tested default.
+      const scoreBarFor = (view) => {
+        const raw = Number(view && view.score_bar);
+        if (!Number.isFinite(raw)) return 70;
+        return Math.max(0, Math.min(100, raw));
+      };
       // a Bitcoin book's picks use its own blocked set, its own open positions
       // and its own shorts setting; the dollar book's picks are unchanged
       const topPicksFor = (rows, desk, count, exclude, btc = false) => {
@@ -2423,8 +2432,8 @@ export default async function (req) {
           // the point of top picks is to force the trades: the pick arms on this
           // cycle instead of waiting for price to come back to its mean. The
           // book's own score bar is what selects them — a board with nothing at
-          // or over it opens nothing. 70 is the default when none is saved.
-          minScore: Number.isFinite(Number(view.score_bar)) && Number(view.score_bar) > 0 ? Number(view.score_bar) : 70,
+          // or over it opens nothing, so every pick below the bar means no trade.
+          minScore: scoreBarFor(view),
         });
       };
       // ---- the harmonic tool's own setups. A pattern that completed at the
@@ -2515,6 +2524,8 @@ export default async function (req) {
       // it can. The account decides a fill, never a pick — so the one place it
       // may stop the desk is stated on the desk rather than left as a hidden
       // gate a qualifying top pick disappears behind.
+      const liveBar = scoreBarFor(liveView);
+      const liveBestScore = tradableLive.reduce((a, r) => Math.max(a, Number(r.score) || 0), 0);
       liveEntryBlocked = !live.conn
         ? live.reason || "No verified exchange account"
         : isBackedOff(connRow)
@@ -2528,7 +2539,12 @@ export default async function (req) {
                 : !(btcUsdNow > 0)
                   ? "The Bitcoin rate is missing this cycle, so nothing can be sized"
                   : liveWanted.length === 0
-                    ? "No coin cleared every gate this cycle"
+                    // with the picks on, the score bar is what selects them: name
+                    // it, so a board that never clears it reads as the bar doing
+                    // its job rather than as a desk that ignored its rules
+                    ? liveTopOnly && liveBestScore < liveBar
+                      ? `No coin reached your ${liveBar} score bar this cycle — the best setup scored ${round(liveBestScore)}. Top picks take nothing below the bar.`
+                      : "No coin cleared every gate this cycle"
                     : null;
       // a desk with qualifying setups but nothing to pay with should say so
       // once (throttled), instead of firing order attempts into a wall of
@@ -3175,6 +3191,15 @@ export default async function (req) {
           if (!onBoard) {
             btcBlocked =
               "No Bitcoin-market setup on the board this scan — no BTC-quoted pair passed this desk's filters.";
+          } else if (liveBtcView.always_take_top === true) {
+            // with the picks on, the score bar is what selects them: say so when
+            // nothing on the board clears it, rather than letting the V3 message
+            // below suggest a gate the desk was not running
+            const btcBar = scoreBarFor(liveBtcView);
+            const btcBest = btcTradableLive.reduce((a, r) => Math.max(a, Number(r.score) || 0), 0);
+            if (btcBest < btcBar) {
+              btcBlocked = `No Bitcoin-market coin reached your ${btcBar} score bar this cycle — the best scored ${round(btcBest)}. Top picks take nothing below the bar.`;
+            }
           } else if (btcV3DeskOn.live || btcV3DeskOn.paper) {
             const summary = btcV3Summary;
             if (summary && summary.error) {

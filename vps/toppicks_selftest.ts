@@ -205,10 +205,40 @@ const barredPicks = pickTopPicks([row("STRETCH", 99, { price: 110, entry: 110, i
 assert(barredPicks.length === 1 && barredPicks[0].symbol === "STRETCH", "and a row under the score bar is not bought");
 const noPicks = pickTopPicks([row("A", 55), row("B", 60)], { blocked: new Set(), openSymbols: new Set(), count: 5, minScore: 70 });
 assert(noPicks.length === 0, "and with nothing over the user's score bar no position opens");
+// a score exactly ON the bar is taken: the bar is a floor, not a ceiling to beat
+const onTheBar = pickTopPicks([row("ON", 70), row("UNDER", 69.5)], {
+  blocked: new Set(),
+  openSymbols: new Set(),
+  count: 5,
+  minScore: 70,
+});
+assert(onTheBar.length === 1 && onTheBar[0].symbol === "ON", "a coin scoring exactly the bar is taken, one under it is not");
+// a bar of 0 is the owner switching the bar off, so nothing is filtered by score
+const noBar = pickTopPicks([row("A", 10), row("B", 5)], { blocked: new Set(), openSymbols: new Set(), count: 5, minScore: 0 });
+assert(noBar.length === 2, "a bar of 0 filters nothing by score");
 assert(
   /const view = btc\n\s+\? \(desk === "live" \? liveBtcView : paperBtcView\)\n\s+: \(desk === "live" \? liveView : paperView\)/.test(cycleSrc) &&
-    /minScore: Number\.isFinite\(Number\(view\.score_bar\)\) && Number\(view\.score_bar\) > 0 \? Number\(view\.score_bar\) : 70/.test(cycleSrc),
-  "every book's picks read its own score bar, defaulting to 70 when none is saved",
+    /minScore: scoreBarFor\(view\)/.test(cycleSrc),
+  "every book's picks read its own score bar, through the one reader",
+);
+// the reader takes the owner's figure exactly: 0 is no bar and 100 is a perfect
+// score, and only a missing or unreadable value falls back to the tested 70
+assert(
+  /const scoreBarFor = \(view\) => \{[\s\S]*?if \(!Number\.isFinite\(raw\)\) return 70;[\s\S]*?Math\.max\(0, Math\.min\(100, raw\)\)/.test(cycleSrc),
+  "the score bar is used exactly as saved, defaulting to 70 only when it is unreadable",
+);
+// and the desk says when the bar is what stood it down, on both live books
+assert(
+  /liveTopOnly && liveBestScore < liveBar/.test(cycleSrc),
+  "the live dollar book names its score bar when nothing on the board reaches it",
+);
+assert(
+  /No coin reached your \$\{liveBar\} score bar this cycle/.test(cycleSrc),
+  "in words that say the bar did its job, with the best score beside it",
+);
+assert(
+  /liveBtcView\.always_take_top === true[\s\S]*?btcBest < btcBar/.test(cycleSrc),
+  "and the live Bitcoin book says the same of its own bar",
 );
 
 // ---- the option is a mode, not one more source: with it on, the picks are the
