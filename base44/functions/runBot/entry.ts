@@ -2479,8 +2479,15 @@ export default async function (req) {
       // overridden for that pass, so no other engine can add a coin or take a
       // pick's place. A live desk with it off keeps every source exactly as it
       // ran before.
-      const liveTopOnly = liveReady && liveView.always_take_top === true;
-      const liveGated = liveReady && !liveTopOnly
+      //
+      // The switch is the rules', never the account's: with the same rules on,
+      // paper and live pick the same coins. Whether the venue, the key or the
+      // budget can pay for a pick decides the order below — a locked key or an
+      // account on another venue must not quietly change which coins the live
+      // book chose. The account-level gate stays on the order, where a refusal
+      // is reported.
+      const liveTopOnly = liveView.always_take_top === true;
+      const liveGated = !liveTopOnly
         ? tradableLive
             .filter((r) => qualifies(r, "live"))
             .map((r) => withV3(r, "live"))
@@ -2488,7 +2495,7 @@ export default async function (req) {
       const liveTop = liveTopOnly
         ? topPicksFor(tradableLive, "live", topCount(liveView))
         : [];
-      const liveHarmonic = liveReady && !liveTopOnly
+      const liveHarmonic = !liveTopOnly
         ? harmonicCandidates(tradableLive, liveView, harmonicHits, blockedLive, "live")
         : [];
       // every rule that found a coin is recorded on the one trade it opens
@@ -2500,6 +2507,25 @@ export default async function (req) {
         .map((r) => withDominance(r, liveView))
         .sort(byLegThenScore)
         .slice(0, Math.max(0, liveMaxOpen - liveOpenCount));
+      // Why the live desk cannot fire an entry this cycle, in words, or null when
+      // it can. The account decides a fill, never a pick — so the one place it
+      // may stop the desk is stated on the desk rather than left as a hidden
+      // gate a qualifying top pick disappears behind.
+      const liveEntryBlocked = !live.conn
+        ? live.reason || "No verified exchange account"
+        : isBackedOff(connRow)
+          ? `The exchange key is locked until ${connRow.backoff_until} — no order can fire`
+          : !liveVerified
+            ? "The exchange key is not verified for trading — reconnect it under Settings"
+            : spendableQuote < 10
+              ? "No spendable quote currency on the account — deposit it, or convert with the connection card"
+              : liveOpenCount >= liveMaxOpen
+                ? `All ${liveMaxOpen} live positions are open`
+                : !(btcUsdNow > 0)
+                  ? "The Bitcoin rate is missing this cycle, so nothing can be sized"
+                  : liveWanted.length === 0
+                    ? "No coin cleared every gate this cycle"
+                    : null;
       // a desk with qualifying setups but nothing to pay with should say so
       // once (throttled), instead of firing order attempts into a wall of
       // exchange-side insufficient-funds failures every cycle
@@ -4244,6 +4270,9 @@ export default async function (req) {
         enabled: config.real_orders_enabled === true,
         paused: config.real_orders_enabled !== true,
         entry_ready: config.real_orders_enabled === true && live.conn != null && liveVerified,
+        // and, when it cannot, the one account gate standing in the way — shown
+        // on the desk, so a qualifying pick is never silently skipped
+        entry_blocked: liveEntryBlocked,
         connection: managed.info
           ? {
               label: managed.info.label,

@@ -228,6 +228,27 @@ for (const mode of ["liveTopOnly", "paperTopOnly", "btcTopPaperOnly", "btcTopLiv
   );
 }
 
+// ---- the live mode is the book's own rule, never the account's: with the same
+// rules on, the live desk picks the same coins as paper. A locked key or an
+// account on another venue decides the order, not the pick — and when it blocks,
+// the desk names the gate in the way instead of a pick vanishing silently
+assert(
+  /const liveTopOnly = liveView\.always_take_top === true/.test(cycleSrc),
+  "the live top-picks mode is the book's own rule",
+);
+assert(
+  !/const liveTopOnly = liveReady &&/.test(cycleSrc),
+  "and never the account's, so a locked key does not change the picks",
+);
+assert(
+  /entry_blocked: liveEntryBlocked/.test(cycleSrc),
+  "when the account cannot fire, the cycle says which gate is in the way",
+);
+assert(
+  /const liveEntryBlocked = !live\.conn/.test(cycleSrc),
+  "the gate is read off the account, listed in order of what stops the desk",
+);
+
 // ---- the cycle imports every shared name it uses. topPickRoom was called in
 // the entry pass and never imported, so every cycle threw "scan: topPickRoom is
 // not defined" before it could buy anything. Named, so the next one is caught

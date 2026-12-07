@@ -391,6 +391,14 @@ export default function LiveDesk({
         </div>
       ) : null}
 
+      {/* why a qualifying setup can't become an order: the account gate in the
+          way is named here, never left as a hidden reason a pick vanished for */}
+      {live.entry_blocked && !live.paused ? (
+        <p className="rounded-xl border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-[11px] leading-snug text-amber-300">
+          {live.entry_blocked}
+        </p>
+      ) : null}
+
       {/* the money the bot can actually spend leads the desk: in the Bitcoin
           book that is the Bitcoin the account holds, with its dollar value */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
