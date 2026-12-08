@@ -62,3 +62,13 @@ Keep entries short: the date, what was decided or found, the evidence, and what 
 - `deno check` on `entry.ts`: 999 errors, identical to `main`'s baseline. Zero in `v2algo.ts`. The one code-count change is `liveRulesView`'s index type gaining a key, which is the new rule.
 - The VPS clone had drifted once (my patch applied to a copy, not the commit); reset to `FETCH_HEAD` and re-ran everything before merging. Lesson: reset the test clone to the pushed SHA, then test.
 
+
+
+## Live Bitcoin book: parity and pending picks (branch `fix/live-btc-parity-and-pending`)
+
+- Commit `b7fd6da`, not yet merged to `main`. Two changes in `runBot/entry.ts`:
+  1. The live Bitcoin board is rescanned on the book's scan settings alone. The venue and the verified-key checks were removed from that condition, so they no longer change which coins the book reads. Parity with `DESK_PARITY.md` invariant 4.
+  2. Pending Bitcoin picks (approve mode) hold a slot and reduce the spendable Bitcoin, as dollar picks already do. Before, each cycle could propose a fresh set from the full balance.
+- Verified on the VPS at `b7fd6da`: all 28 self-test suites exit 0; `deno check` on the cycle gives 999 errors, identical to `main` in the same environment, none on the changed lines; a targeted arithmetic check of the pending sum passes.
+- Note: `deno check` on a fresh clone needs `deno.json` with `"nodeModulesDir": "auto"` to fetch `@base44/sdk`. Without it the check fails before reading any code. This is a test-environment setting, not a repo change.
+- Still open: the response block after line 4300 and the Bitcoin exit code were not reviewed.

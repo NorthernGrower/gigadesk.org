@@ -3929,15 +3929,18 @@ export default async function (req) {
     const liveDayPct = Number(lrVal("daily_target_pct", 2)) || 2;
     // the goal is a percent of the money THIS book trades with, never the
     // account total: the Bitcoin the account holds is the other book's funding,
-    // and a percent of the total made the dollar desk's target include it
+    // and a percent of the total made the dollar desk's target include it.
+    // Both fallbacks below used to be that total — `exchangeBalance` prices
+    // every holding and `balance_usd` stores the same figure — so an account
+    // funded in bitcoin alone gave the dollar desk a goal, and a big one, out
+    // of money it does not trade with. The dollar cash is the fallback; no
+    // dollars is no goal.
     const liveGoalBase =
       liveTradingBalance > 0
         ? liveTradingBalance
-        : exchangeBalance != null
-          ? exchangeBalance
-          : managed.info?.balance_usd != null
-            ? Number(managed.info.balance_usd)
-            : null;
+        : liveCashUsd > 0
+          ? liveCashUsd
+          : null;
     const liveGoal = liveGoalBase != null ? round((liveGoalBase * liveDayPct) / 100) : null;
     // the live dollar desk's own day movers. This was the one list without a
     // quote filter, so a Bitcoin-book close — same mode, other book — was shown
