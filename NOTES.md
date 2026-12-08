@@ -77,7 +77,10 @@ Fixed on 8 December: the live day goal fell back to the account total (`exchange
 
 - `vps/desk_separation_selftest.ts` (38 assertions) holds the property: funding never returns bitcoin, the market and sale rules refuse bitcoin and the other book's markets, closes name their book, the spend figures and bankroll are dollar-only, and the goal base never reads the account total.
 
-Known, not fixed: the pyramiding add (`runBot/entry.ts`, the `add:` order) passes no `book`, so a Bitcoin-book add is refused by `canUseMarket` — the BTC book cannot pyramid. It fails closed, so the dollar desk cannot spend bitcoin through it, but the feature is dead for the BTC book until the add names `addQuote`.
+Fixed on 8 December (commit `199ceaf`): the live Bitcoin-book **entry** order and its pyramiding **add** passed no `book`, so `placeMarketOrder` read them as the dollar book's — and a dollar book naming a BTC market is refused. Every live Bitcoin-book entry therefore failed with "SOL settles in BTC, so it is the dollar book's market", and its adds failed with it. Both now name `book: "BTC"`; the live dollar entry names `book: "USD"` rather than leaning on the default. The desk-separation test now asserts that every `placeMarketOrder` call site names a book (11 across the four files).
+
+Still open: the response block after the stats section and the Bitcoin exit code were not reviewed.
+
 
 
 ## Live Bitcoin book: parity and pending picks (merged to `main` at `aff7abf`)
