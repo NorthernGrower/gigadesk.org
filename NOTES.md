@@ -64,11 +64,27 @@ Keep entries short: the date, what was decided or found, the evidence, and what 
 
 
 
-## Live Bitcoin book: parity and pending picks (branch `fix/live-btc-parity-and-pending`)
+## The wall between the books (merged to `main` at `aff7abf`)
 
-- Commit `b7fd6da`, not yet merged to `main`. Two changes in `runBot/entry.ts`:
+The dollar desk must never spend the Bitcoin book's positions, or bitcoin itself. Where that is enforced:
+
+- `placeMarketOrder` (`orders.ts`) is the choke point every order passes: `canUseMarket` refuses a book trading a market that settles in another currency, and refuses bitcoin itself as a market (it is funding); `refusesDollarBtcSell` (`quotes.ts`) refuses a dollar-book sale of bitcoin or of a BTC-quoted position.
+- Sizing: the live dollar desk funds from `pickFundingQuote`, which only reads USD/USDT/USDC, and spends `quoteLeft`/`liveBudget`/`live_cap_usd`. The paper bankroll is `cash + paperDeployedNow`, and both deployed figures filter `quoteOf(...) === "USD"`. The paper cash anchor subtracts the Bitcoin book's aggregates.
+- Every close names the book that owns the position: `book: posBook` (cycle), `book: quote` (desk guard), `book: closeBook` (manual action). A close that names none defaults to the dollar book, so a BTC-book sale is refused rather than taken.
+- `syncPositions` only reports discrepancies and skips bitcoin itself; it never imports a holding as a trade.
+
+Fixed on 8 December: the live day goal fell back to the account total (`exchangeBalance`, and `balance_usd`, both of which price every holding including bitcoin), so an account funded in bitcoin alone gave the dollar desk a goal. It now falls back to `liveCashUsd`; no dollars is no goal.
+
+- `vps/desk_separation_selftest.ts` (38 assertions) holds the property: funding never returns bitcoin, the market and sale rules refuse bitcoin and the other book's markets, closes name their book, the spend figures and bankroll are dollar-only, and the goal base never reads the account total.
+
+Known, not fixed: the pyramiding add (`runBot/entry.ts`, the `add:` order) passes no `book`, so a Bitcoin-book add is refused by `canUseMarket` — the BTC book cannot pyramid. It fails closed, so the dollar desk cannot spend bitcoin through it, but the feature is dead for the BTC book until the add names `addQuote`.
+
+
+## Live Bitcoin book: parity and pending picks (merged to `main` at `aff7abf`)
+
+- Commit `b7fd6da`, two changes in `runBot/entry.ts`:
   1. The live Bitcoin board is rescanned on the book's scan settings alone. The venue and the verified-key checks were removed from that condition, so they no longer change which coins the book reads. Parity with `DESK_PARITY.md` invariant 4.
   2. Pending Bitcoin picks (approve mode) hold a slot and reduce the spendable Bitcoin, as dollar picks already do. Before, each cycle could propose a fresh set from the full balance.
 - Verified on the VPS at `b7fd6da`: all 28 self-test suites exit 0; `deno check` on the cycle gives 999 errors, identical to `main` in the same environment, none on the changed lines; a targeted arithmetic check of the pending sum passes.
-- Note: `deno check` on a fresh clone needs `deno.json` with `"nodeModulesDir": "auto"` to fetch `@base44/sdk`. Without it the check fails before reading any code. This is a test-environment setting, not a repo change.
+- `deno check` on a fresh clone needs `--node-modules-dir=auto` to fetch `@base44/sdk`. Without it the check fails before reading any code. This is a test-environment flag, not a repo change.
 - Still open: the response block after line 4300 and the Bitcoin exit code were not reviewed.
