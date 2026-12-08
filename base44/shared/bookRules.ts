@@ -29,6 +29,9 @@ export const BOOK_RULE_KEYS = [
   "sentiment_watch",
   "confluence_v2",
   "engine_v2",
+  // the V2 structural engine as a strategy of its own: its own entries from the
+  // scanned board, beside V3 rather than in front of it
+  "v2_engine",
   "max_trade_loss_pct",
   // the correlation cap: how much of a book one cluster of positions that move
   // together may take, and how closely two daily charts must move to be one
@@ -87,6 +90,10 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   sentiment_watch: true,
   confluence_v2: true,
   engine_v2: true,
+  // the V2 structural engine is its own entry engine and off unless a desk asks
+  // for it: with the switch off nothing of it runs, so a table that never turned
+  // it on trades exactly as it did before the engine existed
+  v2_engine: false,
   max_trade_loss_pct: 20,
   // the correlation cap: a cluster of positions that move together may take at
   // most this share of the book, and two daily charts count as one bet at this
@@ -145,6 +152,9 @@ export function seedBookRules(view: any): Record<string, any> {
   // copies the mode the other one had on, and its count starts at the default
   out.always_take_top = BOOK_RULE_DEFAULTS.always_take_top;
   out.always_take_count = BOOK_RULE_DEFAULTS.always_take_count;
+  // the V2 engine is each book's own switch too: a book seeded from a desk that
+  // runs it starts with it off, so one desk's choice never trades for another
+  out.v2_engine = BOOK_RULE_DEFAULTS.v2_engine;
   return out;
 }
 
@@ -172,6 +182,7 @@ export function btcBookView(base: any, saved: any): any {
     "failed_exit_bars",
     "always_take_top",
     "always_take_count",
+    "v2_engine",
   ]) {
     rules[key] = saved && saved[key] != null ? saved[key] : BOOK_RULE_DEFAULTS[key];
   }

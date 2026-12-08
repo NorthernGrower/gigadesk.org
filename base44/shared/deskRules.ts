@@ -31,6 +31,9 @@ export const LIVE_DEFAULTS = {
   sentiment_watch: true,
   confluence_v2: true,
   engine_v2: true,
+  // the V2 structural engine as an entry engine of its own: off unless this desk
+  // turns it on, so a desk that never asked for it is unchanged
+  v2_engine: false,
   margin_engine: false,
   margin_leverage: 2,
   v3_profile: "loose",

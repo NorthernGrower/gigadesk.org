@@ -5,6 +5,8 @@ const USD_KEYS = [
   'profit_mode', 'score_bar', 'risk_per_trade_pct', 'max_open_positions', 'daily_target_pct',
   'cooldown_minutes', 'allow_shorts', 'trading_style', 'timeframe', 'market_cap_scope',
   'confluence_v2', 'max_trade_loss_pct',
+  // the V2 structural engine, an entry engine of its own: each book's own switch
+  'v2_engine',
   'pyramid', 'v3_profile', 'harmonics', 'always_take_top',
   // the profit lock: off unless switched on, and its two settings
   'profit_lock', 'lock_arm_pct', 'lock_keep_pct',

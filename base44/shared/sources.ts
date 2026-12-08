@@ -15,14 +15,16 @@
 //     open once in each — never twice in the same one.
 import { quoteOf } from "./quotes.ts";
 
-export type SourceName = "v3" | "gated" | "top_pick" | "harmonic";
+export type SourceName = "v3" | "gated" | "top_pick" | "harmonic" | "v2";
 
 export const SOURCE_LABEL: Record<SourceName, string> = {
   v3: "V3",
   gated: "the scored gates",
   top_pick: "top picks",
   harmonic: "harmonic patterns",
+  v2: "the V2 engine",
 };
+
 
 /**
  * A BTC/USD trade on the dollar desk: bitcoin itself, quoted in dollars. That
@@ -42,6 +44,7 @@ export function sourceOfRow(row: any): SourceName {
   if (row && row.v3 === true) return "v3";
   if (row && row.harmonic) return "harmonic";
   if (row && row.top_pick === true) return "top_pick";
+  if (row && row.v2 === true) return "v2";
   return "gated";
 }
 

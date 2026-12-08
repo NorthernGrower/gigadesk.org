@@ -10,6 +10,10 @@ import { loadSmartBias } from "../../shared/smartmoney.ts";
 import { liveRule, liveRulesView, lockSettings } from "../../shared/deskRules.ts";
 import { syncExchangePositions } from "../../shared/reconcile.ts";
 import { btcTrendUp, evaluateV3, failedBreakoutDue, v3ExitDue, v3Plan, v3Profile, V3 } from "../../shared/v3algo.ts";
+// the V2 structural engine: the old gate stack's setup checks, as an entry
+// engine of its own beside V3. It reads the same scanned board and keeps each
+// candidate's own entry, stop and target, so the desk's exits run unchanged
+import { v2Candidates } from "../../shared/v2algo.ts";
 import { legPosition } from "../../shared/legs.ts";
 import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
@@ -2440,6 +2444,45 @@ export default async function (req) {
           minScore: scoreBarFor(view),
         });
       };
+      // ---- the V2 structural engine's own setups. It reads the same scanned
+      // board as every other rule and takes its own candidates from it: the
+      // higher timeframe must agree, ADX 15 or better, the trade's DI pair owned,
+      // 3 confluences, no more than 5% stretch and no chasing. A desk with
+      // v2_engine off runs nothing here, and one with it on gains these entries
+      // beside V3's, the picks' and the tool's — never instead of them.
+      //
+      // Exits are the desk's existing ones, unchanged: the candidate keeps the
+      // entry, stop and target the scan already planned, so stops, targets,
+      // trailing, the profit lock and the horizon manage it as they manage any
+      // other trade. Nothing here rewrites a stop.
+      const v2For = (rows, desk, exclude, btc = false) => {
+        const view = btc
+          ? (desk === "live" ? liveBtcView : paperBtcView)
+          : (desk === "live" ? liveView : paperView);
+        if (view.v2_engine !== true) return [];
+        const blocked = btc
+          ? (desk === "live" ? blockedLiveBtc : blockedPaperBtc)
+          : (desk === "live" ? blockedLive : blockedPaper);
+        // only this book's own open positions keep a coin out, and a Bitcoin book
+        // takes longs only: a short there is a margin position on a market this
+        // book has not been measured on
+        const openSymbols = new Set(openSetFor(desk, btc));
+        if (exclude) for (const symbol of exclude) openSymbols.add(symbol);
+        const picked = v2Candidates(rows, {
+          blocked,
+          openSymbols,
+          // a dollar desk takes the side its own rules and venue allow
+          allowShorts: btc
+            ? false
+            : desk === "live"
+              ? liveShorts && view.allow_shorts !== false
+              : view.allow_shorts !== false,
+          // the desk's own score bar is the owner's floor and still applies: it
+          // is not one of the structural checks this engine took over
+          minScore: scoreBarFor(view),
+        });
+        return btc ? picked.filter((r) => r.side === "long") : picked;
+      };
       // ---- the harmonic tool's own setups. A pattern that completed at the
       // price is an entry in its own right: the tool sets the entry, the stop
       // beyond the reversal zone and the target in R, and the desk's ordinary
@@ -2515,8 +2558,12 @@ export default async function (req) {
       const liveHarmonic = !liveTopOnly
         ? harmonicCandidates(tradableLive, liveView, harmonicHits, blockedLive, "live")
         : [];
+      // the V2 engine's own list, beside the others: with the top-pick mode on
+      // the picks are this desk's only buys, so it stands down exactly as the
+      // gates and the tool's patterns do
+      const liveV2 = liveTopOnly ? [] : v2For(tradableLive, "live");
       // every rule that found a coin is recorded on the one trade it opens
-      const liveWanted = mergeCandidates([liveGated, liveTop, liveHarmonic])
+      const liveWanted = mergeCandidates([liveGated, liveTop, liveHarmonic, liveV2])
         .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
         // the pattern and the tape weights are applied here, then the best score
         // goes first: they decide which setups are taken when more qualify than
@@ -2646,7 +2693,10 @@ export default async function (req) {
       const paperHarmonic = paperTopOnly
         ? []
         : harmonicCandidates(tradable, paperView, harmonicHits, blockedPaper, "paper");
-      const paperWanted = mergeCandidates([paperGated, paperTop, paperHarmonic])
+      // the V2 engine's own list on the paper desk, with the coins the live desk
+      // already claimed left out, exactly as the gated list does
+      const paperV2 = paperTopOnly ? [] : v2For(tradable, "paper", liveSymbols);
+      const paperWanted = mergeCandidates([paperGated, paperTop, paperHarmonic, paperV2])
         .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
         .map((r) => withDominance(r, paperView))
         .sort(byLegThenScore)
@@ -2818,7 +2868,7 @@ export default async function (req) {
             risk_pct: round(riskPctAt(real.avg_price || rl.entry, measured ? measured.v3_stop : r.stop), 2),
             score: r.score,
             pattern: `${r.side}/${r.market_cap_bucket}`,
-            entry_source: r.v3 ? "v3" : r.harmonic ? "harmonic" : r.top_pick ? "top_pick" : "gated",
+            entry_source: r.v3 ? "v3" : r.harmonic ? "harmonic" : r.top_pick ? "top_pick" : r.v2 ? "v2" : "gated",
             // the live desk's rules as they stood at the entry, copied onto
             // the trade: a closed row is then read against what opened it
             rules_snapshot: rulesSnapshot({ desk: "live", book: "USD", view: liveView, btcAbove200d }),
@@ -2902,7 +2952,7 @@ export default async function (req) {
           risk_pct: round(riskPctAt(r.entry, measured ? measured.v3_stop : r.stop), 2),
           score: r.score,
           pattern: `${r.side}/${r.market_cap_bucket}`,
-          entry_source: r.v3 ? "v3" : r.harmonic ? "harmonic" : r.top_pick ? "top_pick" : "gated",
+          entry_source: r.v3 ? "v3" : r.harmonic ? "harmonic" : r.top_pick ? "top_pick" : r.v2 ? "v2" : "gated",
           // the paper desk's rules as they stood at the entry
           rules_snapshot: rulesSnapshot({ desk: "paper", book: "USD", view: paperView, btcAbove200d }),
           funded_from: "USD",
@@ -2991,7 +3041,8 @@ export default async function (req) {
               "paper",
               true,
             );
-        const btcCandidates = mergeCandidates([btcGatedPaper, btcTopPaper, btcHarmonicPaper])
+        const btcV2Paper = btcTopPaperOnly ? [] : v2For(btcTradable, "paper", undefined, true);
+        const btcCandidates = mergeCandidates([btcGatedPaper, btcTopPaper, btcHarmonicPaper, btcV2Paper])
           .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
           .filter((r) => !already.has(r.symbol))
           .map((r) => withDominance(r, paperBtcView))
@@ -3057,7 +3108,7 @@ export default async function (req) {
             risk_pct: round(riskPctAt(btcRow.entry, btcMeasured ? btcMeasured.v3_stop : btcRow.stop), 2),
             score: btcRow.score,
             pattern: patternFor(btcRow.side, btcRow.market_cap_bucket, "BTC"),
-            entry_source: btcRow.v3 ? "v3" : btcRow.harmonic ? "harmonic" : btcRow.top_pick ? "top_pick" : "gated",
+            entry_source: btcRow.v3 ? "v3" : btcRow.harmonic ? "harmonic" : btcRow.top_pick ? "top_pick" : btcRow.v2 ? "v2" : "gated",
             // the paper Bitcoin book's own rules, never the dollar desk's
             rules_snapshot: rulesSnapshot({ desk: "paper", book: "BTC", view: paperBtcView, btcAbove200d }),
             // the bitcoin that paid for it: the Bitcoin book's own cash
@@ -3279,7 +3330,8 @@ export default async function (req) {
                 "live",
                 true,
               );
-          const btcSeeds = mergeCandidates([btcGatedLive, btcTopLive, btcHarmonicLive])
+          const btcV2Live = btcTopLiveOnly ? [] : v2For(btcTradableLive, "live", undefined, true);
+          const btcSeeds = mergeCandidates([btcGatedLive, btcTopLive, btcHarmonicLive, btcV2Live])
             .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
             .filter((r) => !takenBtc.has(r.symbol))
             .map((r) => withDominance(r, liveBtcView))
@@ -3383,7 +3435,7 @@ export default async function (req) {
                 risk_pct: round(riskPctAt(btcLiveRow.entry, btcLiveMeasured ? btcLiveMeasured.v3_stop : btcLiveRow.stop), 2),
                 score: btcLiveRow.score,
                 pattern: patternFor(btcLiveRow.side, btcLiveRow.market_cap_bucket, "BTC"),
-                entry_source: btcLiveRow.v3 ? "v3" : btcLiveRow.harmonic ? "harmonic" : btcLiveRow.top_pick ? "top_pick" : "gated",
+                entry_source: btcLiveRow.v3 ? "v3" : btcLiveRow.harmonic ? "harmonic" : btcLiveRow.top_pick ? "top_pick" : btcLiveRow.v2 ? "v2" : "gated",
                 // the live Bitcoin book's own rules, copied at the proposal
                 rules_snapshot: rulesSnapshot({ desk: "live", book: "BTC", view: liveBtcView, btcAbove200d }),
                 // the account's bitcoin funds it, never the dollar quote's cash
@@ -3492,7 +3544,7 @@ export default async function (req) {
               risk_pct: round(riskPctAt(fillPx, btcLiveMeasured ? btcLiveMeasured.v3_stop : btcLiveRow.stop), 2),
               score: btcLiveRow.score,
               pattern: patternFor(btcLiveRow.side, btcLiveRow.market_cap_bucket, "BTC"),
-              entry_source: btcLiveRow.v3 ? "v3" : btcLiveRow.harmonic ? "harmonic" : btcLiveRow.top_pick ? "top_pick" : "gated",
+              entry_source: btcLiveRow.v3 ? "v3" : btcLiveRow.harmonic ? "harmonic" : btcLiveRow.top_pick ? "top_pick" : btcLiveRow.v2 ? "v2" : "gated",
               // the live Bitcoin book's own rules, copied at the fill
               rules_snapshot: rulesSnapshot({ desk: "live", book: "BTC", view: liveBtcView, btcAbove200d }),
               // funded from the account's bitcoin, never the dollar quote's cash

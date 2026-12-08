@@ -356,7 +356,7 @@ export function scanEngineFields(form, setNum, setV, market = null) {
         V3 decides this desk's entries: a 55-bar breakout or a Keltner thrust on a liquid pair, BTC above its 200-day
         average, and a survivor candle formation behind it. Long only, and it exits on its own plan — a 2xATR stop and a
         bar horizon. The score bar and the structure engine below order the board and explain a setup; they no longer open
-        or block a trade.
+        or block a trade. The only other switch here that opens one is the V2 entry engine.
       </p>
       <div className="grid gap-2.5 sm:grid-cols-2">
         <Toggle
@@ -364,6 +364,12 @@ export function scanEngineFields(form, setNum, setV, market = null) {
           hint="Adds Fibonacci pullback zones, Elliott wave counts and multi-touch support/resistance to scoring, with stale-breakout discounts. Turn off to revert to the previous engine."
           checked={form.confluence_v2}
           onChange={setV('confluence_v2')}
+        />
+        <Toggle
+          label="V2 entry engine"
+          hint="The old structural rules as a strategy of their own: it takes its own setups off the scanned board — the higher timeframe agreeing, ADX 15 or better, the trade's DI pair owned, 3 confluences, no chasing and under 5% stretch — beside V3, the picks and the pattern tool, not instead of them. Each entry keeps the stop and target the scan planned, so your existing exits manage it. Off by default, and the desk's score bar still applies."
+          checked={form.v2_engine === true}
+          onChange={setV('v2_engine')}
         />
         <Toggle
           label="BTC dominance"
