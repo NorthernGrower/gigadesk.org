@@ -111,4 +111,24 @@ assert(/toUpperCase\(\) !== "BTC"/.test(cycleSrc), "the scanned board leaves bit
 assert(/book: "USD"/.test(buySrc), "a manual ticket funds the dollar book");
 assert(!/book: "BTC"/.test(buySrc), "and never the Bitcoin book");
 
+// ---- 11. every order names the book that places it. The order path defaults a
+// missing book to the dollar book, so a Bitcoin-book order that named none was
+// read as the dollar book's and refused as a dollar trade on a BTC market: the
+// live Bitcoin book could not open a position or add to one at all.
+for (const [name, src] of [
+  ["the bot cycle", cycleSrc],
+  ["the manual action", actionSrc],
+  ["the desk guard", guardSrc],
+  ["the manual buy", buySrc],
+] as [string, string][]) {
+  const calls = src.match(/placeMarketOrder\([\s\S]*?\}\)[,;]/g) || [];
+  assert(calls.length > 0, `${name} places orders`);
+  const missing = calls.filter((call) => !/book:/.test(call));
+  assert(
+    missing.length === 0,
+    `every order ${name} places names its book (${calls.length} call sites)`,
+  );
+}
+assert(/book: "BTC"/.test(cycleSrc), "the live Bitcoin entry and add are the Bitcoin book's");
+
 console.log("all desk-separation assertions passed");

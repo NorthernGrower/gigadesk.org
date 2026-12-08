@@ -1126,6 +1126,12 @@ export default async function (req) {
                       symbol: t.symbol,
                       side: side === "short" ? "sell" : "buy",
                       clientId,
+                      // which book is adding: a Bitcoin-book leg spends the
+                      // account's bitcoin and a dollar leg its dollar cash.
+                      // Without this the order was read as the dollar book's,
+                      // so a Bitcoin-book add named a BTC market for the
+                      // dollar book and every one of them was refused
+                      book: addQuote === "BTC" ? "BTC" : "USD",
                       // a Bitcoin market is bought with bitcoin: the venue is given
                       // the leg in BTC, while the desk keeps counting in dollars
                       ...(addQuote === "BTC"
@@ -2818,6 +2824,10 @@ export default async function (req) {
                 usd: realSizeUsd,
                 price: rl.entry,
                 clientId,
+                // which book is buying, named rather than left to the default:
+                // this list is the dollar book's, and a market only trades in
+                // the book that quotes it
+                book: "USD",
                 // a live short is a Kraken margin order: the account sells an
                 // asset it holds none of, backed by the margin account
                 ...(isShort ? { margin: true, leverage: liveEngine.leverage } : {}),
@@ -3499,6 +3509,11 @@ export default async function (req) {
                 placeMarketOrder(live.conn, {
                   symbol: btcLiveRow.symbol,
                   side: "buy",
+                  // which book is buying. Without this the order was read as
+                  // the dollar book's, and a dollar book naming a BTC market
+                  // is refused — so every live Bitcoin-book entry failed with
+                  // "SOL settles in BTC, so it is the dollar book's market"
+                  book: "BTC",
                   // the order spends this market's own quote, which is bitcoin:
                   // passing the dollar value here would buy btcUsd times too much
                   usd: round(sizeBtc, 8),
