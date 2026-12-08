@@ -37,11 +37,28 @@ Keep entries short: the date, what was decided or found, the evidence, and what 
 - The VPS shell can time out on long commands. Start long runs with `nohup ... &` and read the output in a separate short call.
 
 
-## Entry engines, as read (2026-era, before the V2 engine is built)
+## Entry engines, as read (2026-era)
 
 - The bot cycle (`base44/functions/runBot/entry.ts`) opens positions from:
-  V3 (always on, `v3On = () => true`), top picks (`pickTopPicks`, with the book's `score_bar` as `minScore`), and the harmonic tool (`harmonic_algo`, off by default).
+  V3 (always on, `v3On = () => true`), top picks (`pickTopPicks`, with the book's `score_bar` as `minScore`), the harmonic tool (`harmonic_algo`, off by default), and — new — the V2 structural engine (`v2_engine`, off by default).
 - `gateReason` in `entryRules.ts` is NOT called by the live cycle. It is used only by VPS studies and self-tests. Earlier notes that said every live coin passes `gateReason` were wrong.
-- `engine_v2` (BotConfig, bookRules, deskRules) only sets `deskEngine(...).engineV2` in the cycle. The V2 structural checks themselves live in `gateReason`, which the cycle does not call.
-- The V2 checks that lift scan quality (Fibonacci, Elliott, zones) are in `strategy.ts` under `confluence_v2`, which the scan always reads.
-- Open decision: whether the V2 engine replaces `engine_v2` or sits beside it. The user asked for V2 as a separate entry engine with no toggle for the scanner's own V2 pieces, and a toggle only for the engine.
+- `engine_v2` (BotConfig, bookRules, deskRules) only sets `deskEngine(...).engineV2` in the cycle, which feeds `targetR`. The V2 structural checks themselves live in `gateReason`, which the cycle does not call. `engine_v2` is therefore inert for entries; left in place, untouched.
+- The V2 checks that lift scan quality (Fibonacci, Elliott, zones) are in `strategy.ts` under `confluence_v2`, which the scan always reads. Untouched.
+
+## The V2 entry engine (built)
+
+- `base44/shared/v2algo.ts`: the six old structural checks as a pure module — `v2Reason`, `v2LevelsOk`, `v2Candidates`, `v2Stretch`. Thresholds in `V2` (ADX 15, 3 confluences, 5% stretch).
+- The cycle calls it through `v2For(rows, desk, exclude, btc)`, which stands down when `v2_engine` is off or when the top-pick mode is on (the picks are then the desk's only buys, as with every other source).
+- Candidates keep the scan's own entry, stop and target, so the desk's existing exits manage them. No new stop, no new target, no exit change.
+- The desk's `score_bar` still gates them (`minScore`), and the desk's blocked symbols, open positions, slots, cooldowns, brakes, sizing and approve mode all still apply.
+- Wired on all four books: dollar paper/live and Bitcoin paper/live (Bitcoin book longs only).
+- `entry_source` is now `v2` for these trades, and `sources.ts` names the source so agreement lines count it.
+- Switch: `v2_engine`, default **false**, in `bookRules.ts`, `deskRules.ts`, `BotConfig.jsonc`, `src/lib/bookRules.js`, and a toggle in `ruleFields.jsx`. Off means the desk behaves exactly as before.
+
+## Verification, V2 engine (branch `v2-entry-engine`, merged to main)
+
+- `vps/v2algo_selftest.ts`: 32 assertions, all pass.
+- Full suite: 28/28 selftests pass on `main` at `bdb7130`.
+- `deno check` on `entry.ts`: 999 errors, identical to `main`'s baseline. Zero in `v2algo.ts`. The one code-count change is `liveRulesView`'s index type gaining a key, which is the new rule.
+- The VPS clone had drifted once (my patch applied to a copy, not the commit); reset to `FETCH_HEAD` and re-ran everything before merging. Lesson: reset the test clone to the pushed SHA, then test.
+
