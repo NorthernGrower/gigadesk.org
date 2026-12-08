@@ -1560,7 +1560,9 @@ export default async function (req) {
         (a.confluence_v2 !== false) === (b.confluence_v2 !== false) &&
         (Number(a.daily_target_pct) || 2) === (Number(b.daily_target_pct) || 2);
       liveBtcBoard = btcBoard;
-      if (btcBoard && liveBtcVenue && liveVerified && btcMarketsOn(liveView) && !btcSameScan(paperBtcView, liveBtcView)) {
+      // the live Bitcoin book's board follows its scan settings alone: the venue
+      // and the key decide the fill at the order, never which coins it reads
+      if (btcBoard && btcMarketsOn(liveView) && !btcSameScan(paperBtcView, liveBtcView)) {
         try {
           liveBtcBoard = await scanBoard({
             timeframe: liveBtcView.timeframe || "1h",
@@ -3338,12 +3340,19 @@ export default async function (req) {
             .sort(byLegThenScore)
             .slice(0, 5);
           // this book's slots are its own: the dollar plans were sized against
-          // the dollar book, and neither can take the other's room
-          const btcSlots = liveBtcMaxOpen - liveBtcOpen;
-          let btcLeft = btcSpendableNow;
+          // the dollar book, and neither can take the other's room. A proposal
+          // waiting for approval holds a slot and spends its Bitcoin when taken,
+          // so it is counted here too: approve mode would otherwise propose a
+          // fresh set of Bitcoin entries every cycle from the full balance
+          const btcPendingList = pending.filter(
+            (t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "BTC",
+          );
+          const btcSlots = liveBtcMaxOpen - liveBtcOpen - btcPendingList.length;
+          const btcPendingBtc = btcPendingList.reduce((a, t) => a + (Number(t.quantity) || 0) * (Number(t.entry_price) || 0), 0);
+          let btcLeft = btcSpendableNow - btcPendingBtc * 1.005;
           // the budget is the Bitcoin the account actually holds — this book
           // has no dollar cap, and the dollar cap never limits it
-          let btcBudgetUsd = btcSpendableNow * btcUsdNow;
+          let btcBudgetUsd = (btcSpendableNow - btcPendingBtc) * btcUsdNow;
           // what the pass actually did, so an idle book can say which step
           // stopped it: a pick that cleared the bar but sized under the
           // exchange minimum looked exactly like a desk that found nothing
