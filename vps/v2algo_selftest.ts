@@ -93,8 +93,10 @@ assert(v2Candidates(board, { allowShorts: false, minScore: 70 }).every((r: any) 
   "a long-only desk takes no short from this engine");
 assert(v2Candidates(board, { allowShorts: true, minScore: 90 }).length === 0,
   "a board under the desk's score bar opens nothing");
-assert(v2Candidates(board, { allowShorts: true, minScore: 70, blocked: new Set(["GOOD", "SHORTY"]) }).length === 0,
+assert(v2Candidates([row("GOOD")], { blocked: new Set(["GOOD"]) }).length === 0,
   "a blocked symbol is never a candidate");
+assert(v2Candidates([row("HELD")], { openSymbols: new Set(["HELD"]) }).length === 0,
+  "a coin already open in the book is never a candidate");
 assert(v2Candidates([], {}).length === 0, "nothing scanned is nothing to take");
 assert(v2Candidates([null, {}, { symbol: "" }], {}).length === 0, "rows without a symbol are skipped");
 

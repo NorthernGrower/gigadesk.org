@@ -17,9 +17,10 @@ function assert(ok: boolean, label: string) {
 assert(sourceOfRow({ symbol: "ETH", v3: true }) === "v3", "a V3 plan is the V3 source");
 assert(sourceOfRow({ symbol: "ETH", harmonic: { name: "Gartley" } }) === "harmonic", "a pattern row is the harmonic source");
 assert(sourceOfRow({ symbol: "ETH", top_pick: true }) === "top_pick", "a top-pick row is the top-pick source");
+assert(sourceOfRow({ symbol: "ETH", v2: true }) === "v2", "a structural-engine row is the V2 source");
 assert(sourceOfRow({ symbol: "ETH" }) === "gated", "anything else came through the scored gates");
 assert(sourceOfRow(null) === "gated", "an empty row is not a source");
-assert(Object.keys(SOURCE_LABEL).length === 4, "every source is named for the record");
+assert(Object.keys(SOURCE_LABEL).length === 5, "every source is named for the record");
 
 // ---- one candidate per coin, from the first rule that claimed it
 const gated = [{ symbol: "eth", entry: 100, stop: 97, reasons: ["gates"] }];

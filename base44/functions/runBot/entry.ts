@@ -2455,7 +2455,7 @@ export default async function (req) {
       // entry, stop and target the scan already planned, so stops, targets,
       // trailing, the profit lock and the horizon manage it as they manage any
       // other trade. Nothing here rewrites a stop.
-      const v2For = (rows, desk, exclude, btc = false) => {
+      const v2For = (rows: any[], desk: string, exclude: any = null, btc = false) => {
         const view = btc
           ? (desk === "live" ? liveBtcView : paperBtcView)
           : (desk === "live" ? liveView : paperView);
@@ -2466,7 +2466,7 @@ export default async function (req) {
         // only this book's own open positions keep a coin out, and a Bitcoin book
         // takes longs only: a short there is a margin position on a market this
         // book has not been measured on
-        const openSymbols = new Set(openSetFor(desk, btc));
+        const openSymbols = new Set<string>(openSetFor(desk, btc));
         if (exclude) for (const symbol of exclude) openSymbols.add(symbol);
         const picked = v2Candidates(rows, {
           blocked,

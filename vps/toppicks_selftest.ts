@@ -253,8 +253,8 @@ for (const mode of ["liveTopOnly", "paperTopOnly", "btcTopPaperOnly", "btcTopLiv
     (cycleSrc.match(new RegExp(`!${mode}`, "g")) || []).length +
     (cycleSrc.match(new RegExp(`${mode}\\s*\\?\\s*\\[\\]`, "g")) || []).length;
   assert(
-    guarded === 2,
-    `${mode} stands the gated and harmonic sources down, and both are guarded`,
+    guarded === 3,
+    `${mode} stands the gated, harmonic and V2 sources down, and all three are guarded`,
   );
 }
 
