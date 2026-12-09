@@ -2601,7 +2601,9 @@ export default async function (req) {
       // gate a qualifying top pick disappears behind.
       const liveBar = scoreBarFor(liveView);
       const liveBestScore = tradableLive.reduce((a, r) => Math.max(a, Number(r.score) || 0), 0);
-      liveEntryBlocked = !live.conn
+      liveEntryBlocked = dryRun
+        ? "This pass only refreshed the desk — entries are taken on a full cycle, not on a light one."
+        : !live.conn
         ? live.reason || "No verified exchange account"
         : isBackedOff(connRow)
           ? `The exchange key is locked until ${connRow.backoff_until} — no order can fire`
@@ -3282,6 +3284,11 @@ export default async function (req) {
                             ? `BTC is below its 200-day average — no Bitcoin-market setup is taken while that holds (${worstGate[1]} stood down).`
                             : `No Bitcoin-market setup cleared V3's daily gates this cycle (${worstGate[0]}: ${worstGate[1]} stood down).`
                           : null;
+      } else {
+        // a light pass refreshes the desk and takes no entries: say so, or the
+        // desk looks idle between the full cycles that actually trade
+        paperBtcBlocked =
+          "This pass only refreshed the desk — entries are taken on a full cycle, not on a light one.";
       }
       // ---- BTC-quoted leg (live). The same switch on the live desk, and this
       // one places a real order on Kraken's Bitcoin market: sized from the
