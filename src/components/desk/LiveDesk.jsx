@@ -544,12 +544,12 @@ export default function LiveDesk({
               {btc.picks && btc.picks.length ? (
                 <div className="mt-3 space-y-1 border-t border-border/50 pt-2">
                   <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                    Bitcoin longs on the board · bar {btc.score_bar ?? '—'}
+                    Bitcoin picks on the board · bar {btc.score_bar ?? '—'}
                   </p>
                   {btc.picks.map((p) => (
                     <p key={p.symbol} className="flex items-baseline justify-between gap-2 text-[11px]">
                       <span className={`num ${p.over_bar ? 'text-foreground' : 'text-muted-foreground'}`}>
-                        {p.symbol} · {p.score}
+                        {p.symbol} · {p.side || 'long'} · {p.score}
                       </span>
                       <span className="text-right text-muted-foreground">{p.outcome}</span>
                     </p>

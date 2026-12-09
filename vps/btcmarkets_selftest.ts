@@ -583,4 +583,31 @@ assert(
   "and a coin taken, proposed or refused says which",
 );
 
+// ---- 19. the panel's own numbers are the only caps, and the paper Bitcoin
+// book takes the side its own rules allow. A fixed five per pass opened five
+// whatever number the owner set, and a longs-only paper book could never short.
+assert(
+  /allowShorts: btc\n\s+\? desk === "paper" && view\.allow_shorts !== false/.test(cycleSrc),
+  "the paper Bitcoin book may short when its own rule allows",
+);
+assert(
+  /return btc && !\(desk === "paper" && view\.allow_shorts !== false\)/.test(cycleSrc),
+  "and the second engine gives it the same side",
+);
+assert(
+  !/\.slice\(0, 5\);\n\s+for \(const btcRow of paperBtcOn/.test(cycleSrc) &&
+    /\.slice\(0, Math\.max\(0, paperBtcMaxOpen - paperBtcOpen\)\);/.test(cycleSrc),
+  "the paper Bitcoin book opens its own slot count, not a fixed five",
+);
+assert(
+  /\.slice\(0, Math\.max\(0, liveBtcMaxOpen - liveBtcOpen\)\);/.test(cycleSrc),
+  "and so does the live one",
+);
+// a proposal names its desk and book, so one desk's slots count only its own
+// waiting picks
+assert(
+  /proposed\.filter\(\n\s+\(p\) =>\n\s+\(p\.mode \|\| "paper"\) === "paper" && String\(p\.quote \|\| "USD"\)\.toUpperCase\(\) !== "BTC",/.test(cycleSrc),
+  "the paper desk's free slots count only its own waiting picks",
+);
+
 console.log("all BTC-market self-tests passed");

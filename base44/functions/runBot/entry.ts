@@ -2445,10 +2445,11 @@ export default async function (req) {
         return pickTopPicks(rows, {
           blocked,
           openSymbols,
-          // a Bitcoin book takes longs only, so its picks never consider a
-          // short; a dollar desk takes the side its own rules and venue allow
+          // a Bitcoin book takes the side its own rules allow: the paper book is
+          // simulated and can short from its own bankroll, while a live short is a
+          // margin order on a market this book has not been measured on
           allowShorts: btc
-            ? false
+            ? desk === "paper" && view.allow_shorts !== false
             : desk === "live"
               ? liveShorts && view.allow_shorts !== false
               : view.allow_shorts !== false,
@@ -2497,7 +2498,11 @@ export default async function (req) {
           // is not one of the structural checks this engine took over
           minScore: scoreBarFor(view),
         });
-        return btc ? picked.filter((r) => r.side === "long") : picked;
+        // the paper Bitcoin book is simulated money and takes the side its own
+        // rules allow; the live one is real and stays long only
+        return btc && !(desk === "paper" && view.allow_shorts !== false)
+          ? picked.filter((r) => r.side === "long")
+          : picked;
       };
       // ---- the harmonic tool's own setups. A pattern that completed at the
       // price is an entry in its own right: the tool sets the entry, the stop
@@ -2767,9 +2772,15 @@ export default async function (req) {
         // paper sizing — also what "match paper" live sizing spends. The desk's
         // own equity is the bankroll, so a compounding book risks more as it
         // grows rather than being pinned to what it started with.
+        // the paper desk's own slots, its own openings and its own proposals:
+        // counting every proposal of both books here under-sized this desk
         const freeSlots = Math.max(
           1,
-          paperMaxOpen - paperOpenCount - opened.filter((o) => o.mode === "paper").length - proposed.length,
+          paperMaxOpen - paperOpenCount - opened.filter((o) => o.mode === "paper").length -
+            proposed.filter(
+              (p) =>
+                (p.mode || "paper") === "paper" && String(p.quote || "USD").toUpperCase() !== "BTC",
+            ).length,
         );
         const cap = paperEquityBankroll / freeSlots;
         const riskUsd = (paperEquityBankroll * riskPct) / 100;
@@ -2937,6 +2948,10 @@ export default async function (req) {
               stop: r.stop,
               score: r.score,
               size_usd: round(realSizeUsd),
+              // which desk and book it is waiting for, so each one's slots
+              // count only its own waiting picks
+              mode: "real",
+              quote: "USD",
             });
           }
           continue;
@@ -3016,6 +3031,8 @@ export default async function (req) {
             stop: r.stop,
             score: r.score,
             size_usd: round(sizeUsd),
+            mode: "paper",
+            quote: "USD",
           });
         }
       }
@@ -3067,7 +3084,9 @@ export default async function (req) {
           .filter((r) => !already.has(r.symbol))
           .map((r) => withDominance(r, paperBtcView))
           .sort(byLegThenScore)
-          .slice(0, 5);
+          // the panel's own slot count is the only cap: a fixed five here
+          // opened five whatever number the owner set
+          .slice(0, Math.max(0, paperBtcMaxOpen - paperBtcOpen));
         for (const btcRow of paperBtcOn ? btcCandidates : []) {
           const btcTaken = opened.filter((o) => o.mode === "paper" && o.quote === "BTC").length;
           if (btcTaken >= Math.max(0, paperBtcMaxOpen - paperBtcOpen)) break;
@@ -3177,6 +3196,8 @@ export default async function (req) {
               stop: btcRow.stop,
               score: btcRow.score,
               size_usd: round(btcSizeUsd),
+              mode: "paper",
+              quote: "BTC",
             });
           }
         }
@@ -3400,7 +3421,8 @@ export default async function (req) {
             .filter((r) => !takenBtc.has(r.symbol))
             .map((r) => withDominance(r, liveBtcView))
             .sort(byLegThenScore)
-            .slice(0, 5);
+            // the panel's slot count is the only cap here too
+            .slice(0, Math.max(0, liveBtcMaxOpen - liveBtcOpen));
           // this book's slots are its own: the dollar plans were sized against
           // the dollar book, and neither can take the other's room. A proposal
           // waiting for approval holds a slot and spends its Bitcoin when taken,
@@ -3536,6 +3558,8 @@ export default async function (req) {
                 stop: btcLiveRow.stop,
                 score: btcLiveRow.score,
                 size_usd: sizeBtcUsd,
+                mode: "real",
+                quote: "BTC",
               });
               // a proposal is a pick the owner has not taken yet, and it spends
               // the same Bitcoin when taken: counting it against what is left is
@@ -3693,6 +3717,7 @@ export default async function (req) {
               return {
                 symbol,
                 score,
+                side: r.side === "short" ? "short" : "long",
                 over_bar: score >= btcPickBar,
                 outcome:
                   noted ||

@@ -32,6 +32,13 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Decisions
 
+- The paper Bitcoin book takes **shorts** as well as longs, when its own
+  `allow_shorts` rule is on: it is simulated money on its own bankroll. The live
+  Bitcoin book stays long only — a live short is a Kraken margin order on a market
+  it has not been measured on. Owner's call, 2026-12-08.
+- A book's open-position count is its own panel's `max_open_positions`: no fixed
+  number in code may cap it (the BTC books held a fixed five per pass).
+
 - Study files live in `vps/`, not `base44/`, so nothing deploys from them.
 - A rule passes a forward test only if out-of-sample beats the baseline, validation is positive and out-of-sample has 30+ trades (pre-declared in `vps/score_study.ts`).
 - The VPS runs studies from `/tmp/st` at a named commit. Verify the commit before reading results.
