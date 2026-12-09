@@ -3265,7 +3265,7 @@ export default async function (req) {
                 noted ||
                 (score < paperBar
                   ? `below your ${paperBar} bar`
-                  : already.has(symbol)
+                  : paperBtcHeld.has(symbol)
                     ? "already open here, or held back by a cooldown or a failed order"
                     : "not taken this pass"),
             };

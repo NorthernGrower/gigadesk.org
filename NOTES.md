@@ -73,6 +73,20 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Findings
 
+- **Every full cycle threw at its entries stage (found and proven 2026-12-08).**
+  The paper Bitcoin book's report read `already`, which was declared inside its
+  own `try` — so after the entries the name was not defined, and the cycle
+  threw `already is not defined` every pass. The dollar paper entries were
+  created and then the whole cycle died: no response, no scan line, no Bitcoin
+  entry, and the page only ever showed the light refresh. It now reads
+  `paperBtcHeld`, the same set, declared outside the `try`.
+- Run off-device with the real cycle (an in-memory data layer seeded with the
+  desk's own rules: top picks on, 5, bar 60, shorts on, 2 BTC, 8 slots, auto):
+  before the fix, `stage entries`, `already is not defined`, no response; after
+  it, `scanned 23`, `venue kraken`, `paper_blocked_reason null`, and the paper
+  Bitcoin book opens DOGE, LTC, GRT, ANKR and ETH as shorts at $9,997.70 each.
+  The dollar paper book opens its five the same pass.
+
 - **A full cycle could lose its own claim (found 2026-12-08).** The cycle writes
   `last_cycle_started_at` and then verified it by reading the newest row of a
   list sorted by `updated_date` — not the row it had just written — so a row that
