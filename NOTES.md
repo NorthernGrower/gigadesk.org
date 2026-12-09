@@ -73,6 +73,18 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Findings
 
+- **Bybit was never read (found 2026-12-08).** Bybit's v5 answers in `result`
+  at the top level, never under `data`, and `base44/shared/market.ts` read every
+  Bybit row as `((res && res.data) || {}).result?.list`. On that venue the board
+  came back with zero rows, no candles arrived and no price was found, so an
+  account connected there scanned nothing at all — its Bitcoin book included,
+  which showed a bankroll and a rate and said only "0 coins scanned". Measured on
+  the VPS before the fix: `scanBoard({quote:'BTC', feed:{exchange:'bybit'}})`
+  gave 0 rows from a universe of 0; after it, 7 rows from 7 pairs. Four reads
+  were wrong (the spot ticker, the BTC ticker, the klines and the USDT price
+  fallback), all now through `bybitList(res)`, which reads `result` and still
+  accepts a body wrapped in `data`.
+
 - Why the Bitcoin books opened nothing with the bar at 60 (2026-12-08, live board
   read on the VPS): `scanBoard` with `quote:'BTC'` on Kraken gives 24 pairs, 7
   longs and 17 shorts, best long 66 and best short 72; `pickTopPicks` at bar 60

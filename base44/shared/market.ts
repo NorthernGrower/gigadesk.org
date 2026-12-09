@@ -44,6 +44,17 @@ export async function fetchJson(url, timeoutMs = 12000) {
   return res.json();
 }
 
+// Bybit's v5 answers its rows in `result` at the top level, never under `data`.
+// Every read here went to `res.data.result`, so on that venue the board came
+// back empty, no candles arrived and no price was found: an account connected
+// to Bybit scanned nothing at all, its Bitcoin book included, while the panel
+// showed a bankroll and a rate and said only "0 coins scanned". A body that is
+// wrapped in `data` is still read, so nothing that worked changes.
+function bybitList(res: any): any[] {
+  const body = (res && res.result) || (res && res.data && res.data.result) || {};
+  return Array.isArray(body.list) ? body.list : [];
+}
+
 // Kraken rate limits its public API per address, and an address that keeps
 // going over stays refused at its edge — the signed account reads and orders
 // included — long after the burst. Every request this module makes to Kraken
@@ -420,7 +431,7 @@ export async function fetchVenueMarkets(feed) {
     }
   } else if (ex === "bybit") {
     const res = await fetchJson(`${base}/v5/market/tickers?category=spot`, 15000);
-    for (const t of ((res && res.data) || {}).result?.list || []) {
+    for (const t of bybitList(res)) {
       const sym = String(t.symbol || "").toUpperCase();
       const quote = VENUE_QUOTES.find((q) => sym.endsWith(q));
       const price = Number(t.lastPrice) || 0;
@@ -546,7 +557,7 @@ export async function fetchBtcMarkets(db = null, feed = null, btcUsd = 0) {
     }
   } else if (ex === "bybit") {
     const res = await fetchJson(`${base}/v5/market/tickers?category=spot`, 15000);
-    for (const t of ((res && res.data) || {}).result?.list || []) {
+    for (const t of bybitList(res)) {
       const sym = String(t.symbol || "").toUpperCase();
       const price = Number(t.lastPrice) || 0;
       if (!sym.endsWith("BTC") || sym === "BTC" || !(price > 0)) continue;
@@ -636,7 +647,7 @@ export async function fetchVenueCandles(feed, symbol, interval = "1h", limit = 3
         `${base}/v5/market/kline?category=spot&symbol=${sym}${wantBtc ? "BTC" : "USDT"}&interval=${iv}&limit=${limit}`,
         12000,
       );
-      const rows = ((res && res.data) || {}).result?.list || [];
+      const rows = bybitList(res);
       return rows
         .map((r) => ({ t: Number(r[0]), o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] }))
         .sort((a, b) => a.t - b.t);
@@ -669,7 +680,7 @@ async function venuePriceFallback(symbols) {
   if (out.size < missing.length) {
     try {
       const res = await fetchJson(`${VENUE_BASE.bybit}/v5/market/tickers?category=spot`, 10000);
-      for (const t of ((res && res.data) || {}).result?.list || []) {
+      for (const t of bybitList(res)) {
         const sym = String(t.symbol || "").toUpperCase();
         if (!sym.endsWith("USDT")) continue;
         take(sym.slice(0, -4), Number(t.lastPrice) || 0);
