@@ -20,14 +20,15 @@ books). Anything that changes behaviour and is not settled goes here as well.
 - Does the setup score rank forward returns? First study (`vps/score_study.ts`, 1h, 12 bars, no stops or targets) says no: correlation about zero, and every bucket loses net of cost. No control (all-candidate mean) yet, so the market's own drift is not separated out.
 - Which extra inputs should the score use (chart patterns, volume profile, funding, higher-timeframe trend, the market's trend)? Owner to supply ideas.
 - Should the study measure the score against the desk's real stops and targets rather than a fixed 12-bar hold?
-- **Bitcoin book direction.** It goes long only. In a board where the shorts
-  outscore the longs (measured 2026-12-08: best long 66, best short 72), the book
-  takes nothing however low the bar. Should it take shorts on Bitcoin markets?
-  That is a design change and needs a study first — not yet run.
+- **Bitcoin book direction.** Answered 2026-12-08: the paper Bitcoin book takes
+  shorts when its own `allow_shorts` rule is on. Still open for the **live** book:
+  a live short is a Kraken margin order on a market it has not been measured on,
+  so it stays long only until the owner says otherwise. Should it short too?
 - **Bitcoin position sizing.** The live book divides its spendable Bitcoin across
   its free slots, so with 7 free slots a $46 holding sizes ~$6.5 a pick and drops
   under the $10 floor. Owner to decide: fewer slots, a larger share, or size each
   pick against the whole book instead of per slot.
+
 
 
 ## Decisions
