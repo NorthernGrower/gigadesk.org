@@ -3,6 +3,8 @@ import { Loader2, RotateCcw, Save } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { pageItems, roundTo } from '@/lib/market';
@@ -27,6 +29,9 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
       starting_balance: isBtc ? c?.btc_starting_balance ?? 10000 : c?.starting_balance ?? 10000,
       profit_mode: view.profit_mode || 'compound',
       score_bar: view.score_bar ?? 70,
+      // the owner's notes and the agent's questions: one box for the desk, as
+      // on the live panel, so both books read the same record
+      desk_notes: c?.desk_notes || '',
       risk_per_trade_pct: view.risk_per_trade_pct ?? 4,
       max_open_positions: view.max_open_positions ?? 8,
       daily_target_pct: view.daily_target_pct ?? 2,
@@ -162,6 +167,8 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
             : {}),
           btc_markets: paper.btc_markets === true,
           analyst_on: paper.analyst_on === true,
+          // notes are the desk's, not a book's: one box both read
+          desk_notes: String(paper.desk_notes || '').slice(0, 2000),
         });
       } else {
         const saved = pick(bookRuleKeys('paper', 'USD'), all);
@@ -171,6 +178,8 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
           target_pct: roundTo(paper.daily_target_pct, 2),
           btc_markets: paper.btc_markets === true,
           analyst_on: paper.analyst_on === true,
+          // notes are the desk's, not a book's: one box both read
+          desk_notes: String(paper.desk_notes || '').slice(0, 2000),
         });
       }
       toast({ title: `${isBtc ? 'Bitcoin' : 'Dollar'} paper rules saved`, description: 'The other book’s rules are untouched.' });
@@ -312,6 +321,22 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
       {exitFields(paper, setPaperNum, setPaperV)}
 
       <WarningsBox warnings={deskRuleWarnings(paper)} />
+
+      {/* the owner's own notes and the agent's open questions, saved with the
+          rules so a setting's intent and the questions about it live beside it.
+          One box for the desk, as on the live panel: both books read it. */}
+      <div className="space-y-1.5">
+        <Label htmlFor="paper-desk-notes" className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
+          Notes and questions
+        </Label>
+        <Textarea
+          id="paper-desk-notes"
+          className="min-h-[76px] text-[12px]"
+          value={paper.desk_notes || ''}
+          onChange={(e) => setPaper((prev) => ({ ...prev, desk_notes: e.target.value }))}
+          placeholder={'Selections, decisions and open questions live here. Type an answer or a question and it saves with the rules.'}
+        />
+      </div>
 
       <Button className="w-full" onClick={savePaper} disabled={saving === 'paper'}>
         {saving === 'paper' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}

@@ -566,6 +566,13 @@ export default function Dashboard() {
                       {btc.paper_blocked_reason}
                     </p>
                   ) : null}
+                  {/* the bar this book reads, from its own rules — never a
+                      default: it is the figure its top picks are measured on */}
+                  {btc.paper_score_bar != null ? (
+                    <p className="mt-1.5 text-[11px] text-muted-foreground">
+                      Top picks and entries use this book's score bar: {btc.paper_score_bar}
+                    </p>
+                  ) : null}
                 </div>
                 <EquityPanel
                   desk="paper"

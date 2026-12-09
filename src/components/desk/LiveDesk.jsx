@@ -537,6 +537,25 @@ export default function LiveDesk({
                   {Number(btc.cap_btc) > 0 ? `, capped at ${btc.cap_btc} BTC` : ''}
                 </p>
               ) : null}
+              {/* the Bitcoin longs on the board, best first, each with what became
+                  of it, against the bar this book reads from its own rules. The
+                  bar is never guessed: it is the one on the rules page, printed
+                  beside the scores it was measured against. */}
+              {btc.picks && btc.picks.length ? (
+                <div className="mt-3 space-y-1 border-t border-border/50 pt-2">
+                  <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                    Bitcoin longs on the board · bar {btc.score_bar ?? '—'}
+                  </p>
+                  {btc.picks.map((p) => (
+                    <p key={p.symbol} className="flex items-baseline justify-between gap-2 text-[11px]">
+                      <span className={`num ${p.over_bar ? 'text-foreground' : 'text-muted-foreground'}`}>
+                        {p.symbol} · {p.score}
+                      </span>
+                      <span className="text-right text-muted-foreground">{p.outcome}</span>
+                    </p>
+                  ))}
+                </div>
+              ) : null}
               {/* Selling is this book's own action: the account's bitcoin is
                   what it is funded from, and the dollar desk is refused the
                   same sale by the order path itself. */}

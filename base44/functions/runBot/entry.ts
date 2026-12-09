@@ -1432,6 +1432,11 @@ export default async function (req) {
     // the spot Bitcoin, under its own cap — so the desk shows the figure the
     // entries are sized from beside the holding it comes out of
     let liveBtcSpendable = null;
+    // every Bitcoin-market long on the board and what became of it this pass:
+    // the bar it was measured against, its score, and the step that took it or
+    // stopped it. The desk shows this so a quiet book is never a guess — and so
+    // the bar it uses is the one on the rules page, visible beside the scores
+    let btcPicks: any[] | null = null;
     // portfolio risk state for the paper desk: filled in when this cycle
     // actually looks for entries, surfaced in the response for the bot page
     let paperRisk = null;
@@ -3415,6 +3420,8 @@ export default async function (req) {
           // exchange minimum looked exactly like a desk that found nothing
           let btcSized = 0;
           let btcUnderMinimum = 0;
+          // what became of each seed, by symbol, for the desk's own list
+          const btcNote = new Map<string, string>();
           for (const seed of btcSeeds) {
             if (!(btcSlots > 0)) break;
             // only this book's own openings count against its slots: a dollar
@@ -3447,16 +3454,19 @@ export default async function (req) {
             });
             if (!(sizeBtc > 0)) {
               btcUnderMinimum += 1;
+              btcNote.set(btcLiveRow.symbol, "sized under the exchange minimum");
               continue;
             }
             const sizeBtcUsd = round(sizeBtc * btcUsdNow, 2);
             if (!(sizeBtcUsd >= 10)) {
               btcUnderMinimum += 1;
+              btcNote.set(btcLiveRow.symbol, `sized at ${round(sizeBtcUsd, 2)} USD, under the 10 USD floor`);
               continue;
             }
             const baseQty = round(sizeBtc / btcLiveRow.entry, 8);
             if (!(baseQty > 0)) {
               btcUnderMinimum += 1;
+              btcNote.set(btcLiveRow.symbol, "sized to no quantity at this price");
               continue;
             }
             const btcTargetLive = btcLiveRow.v3
@@ -3533,6 +3543,7 @@ export default async function (req) {
               btcSized += 1;
               btcLeft -= sizeBtc * 1.005;
               btcBudgetUsd -= sizeBtcUsd;
+              btcNote.set(btcLiveRow.symbol, "waiting for your approval");
               continue;
             }
             // the price and the pair travel with the order: Kraken names a
@@ -3652,6 +3663,7 @@ export default async function (req) {
               trade_id: btcCreatedLive.id,
             });
             btcSized += 1;
+            btcNote.set(btcLiveRow.symbol, "bought");
           }
           // still nothing this pass: name the step that stopped it. A pick that
           // cleared the bar but could not be sized is the one case a reader can
@@ -3665,6 +3677,32 @@ export default async function (req) {
                 ? `The best Bitcoin-market score this cycle is ${round(btcBestNow)}, over your ${btcBarNow} bar, but every coin over it is already open, in cooldown, or held back by a recent failed order on this book.`
                 : `No Bitcoin-market coin reached your ${btcBarNow} score bar this cycle — the best scored ${round(btcBestNow)}. Top picks take nothing below the bar.`;
           }
+          // the board's Bitcoin longs, best first, each with what became of it.
+          // The bar shown is the one this book reads from its own rules, so the
+          // desk never has to be told what it is: it is on screen beside the
+          // scores it was measured against.
+          const btcPickBar = scoreBarFor(liveBtcView);
+          btcPicks = btcTradableLive
+            .filter((r) => r.side !== "short")
+            .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0))
+            .slice(0, 8)
+            .map((r) => {
+              const symbol = String(r.symbol || "").toUpperCase();
+              const score = round(Number(r.score) || 0);
+              const noted = btcNote.get(symbol);
+              return {
+                symbol,
+                score,
+                over_bar: score >= btcPickBar,
+                outcome:
+                  noted ||
+                  (score < btcPickBar
+                    ? `below your ${btcPickBar} bar`
+                    : takenBtc.has(symbol)
+                      ? "already open here, or held back by a cooldown or a failed order"
+                      : "not taken this pass"),
+              };
+            });
         }
       } catch (err) {
         console.log(`BTC-quoted live leg failed: ${String((err && err.message) || err)}`);
@@ -4372,6 +4410,12 @@ export default async function (req) {
         // why no live Bitcoin entry could fire this pass, or null when the road
         // was clear and the desk simply found nothing that qualified
         blocked_reason: btcBlocked,
+        // the bar this book actually reads, from its own saved rules, and every
+        // Bitcoin long on the board with what became of it — so the bar on the
+        // desk is the bar on the rules page, and a quiet book is explained
+        score_bar: liveBtcView.score_bar == null ? null : Number(liveBtcView.score_bar),
+        paper_score_bar: paperBtcView.score_bar == null ? null : Number(paperBtcView.score_bar),
+        picks: btcPicks,
         // and the paper book's own reason, so its desk says why too
         paper_blocked_reason: paperBtcBlocked,
         // the money the live Bitcoin book sizes from: the share of the spot

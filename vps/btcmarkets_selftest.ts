@@ -557,4 +557,30 @@ assert(
   "the paper Bitcoin desk shows its reason",
 );
 
+// ---- 18. the bar on the desk is the bar on the rules page, and every Bitcoin
+// long on the board is accounted for. A bar read from a default rather than the
+// saved rules is the mistake this guards: the desk shows the figure it used.
+assert(
+  /score_bar: liveBtcView\.score_bar == null \? null : Number\(liveBtcView\.score_bar\)/.test(cycleSrc),
+  "the live Bitcoin book reports the score bar it read from its own saved rules",
+);
+assert(
+  /paper_score_bar: paperBtcView\.score_bar == null \? null : Number\(paperBtcView\.score_bar\)/.test(cycleSrc),
+  "and the paper book reports its own",
+);
+assert(/picks: btcPicks,/.test(cycleSrc), "the board's Bitcoin longs are reported with what became of them");
+assert(
+  /const btcPickBar = scoreBarFor\(liveBtcView\);/.test(cycleSrc),
+  "each is measured against that book's own bar",
+);
+assert(
+  /score < btcPickBar[\s\S]*?below your \$\{btcPickBar\} bar/.test(cycleSrc),
+  "a coin under the bar says so, with the bar it was measured against",
+);
+assert(
+  /btcNote\.set\(btcLiveRow\.symbol, \"bought\"\)/.test(cycleSrc) &&
+    /btcNote\.set\(btcLiveRow\.symbol, \"waiting for your approval\"\)/.test(cycleSrc),
+  "and a coin taken, proposed or refused says which",
+);
+
 console.log("all BTC-market self-tests passed");

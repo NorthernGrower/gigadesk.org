@@ -142,8 +142,7 @@ export function ScoreBarField({ form, setNum }) {
   return (
     <Field
       label="Entry score bar"
-      hint="The minimum coin score the engine trades, and the bar its top picks must clear too — with top picks on, nothing under this score opens. 70 is the default. Lowering it also eases the trend and volume gates automatically — no other settings to touch."
-    >
+      hint="The minimum coin score the engine trades, and the bar its top picks must clear too — with top picks on, nothing under this score opens. 70 is the default. Lowering it also eases the trend and volume gates automatically — no other settings to touch."    >
       <Select
         value={String(Number.isFinite(value) ? value : 70)}
         onValueChange={(v) => setNum('score_bar')({ target: { value: v } })}
@@ -173,10 +172,10 @@ export function deskRuleWarnings(rules) {
   const w = [];
   if ((Number(rules.risk_per_trade_pct) || 0) > 15)
     w.push(`Risk per trade ${rules.risk_per_trade_pct}% is very high — a short run of stops can halve the desk.`);
-  // the score bar is the scan's ranking, not an entry gate: V3 decides the
-  // entries, so moving the bar cannot open a trade the gates would refuse
+  // the bar is what selects top picks when that mode is on, so a book set to
+  // anything other than 70 should say so plainly
   if (rules.score_bar != null && Number(rules.score_bar) !== 70)
-    w.push(`Score bar ${Number(rules.score_bar)} differs from the tested optimum of 70. It orders the setups the scan ranks; V3's daily gates decide which are taken.`);
+    w.push(`Score bar ${Number(rules.score_bar)} differs from the tested optimum of 70. With top picks on, nothing under this score is bought; with it off, V3's daily gates decide the entries.`);
   // the standalone harmonic tool no longer has a switch on this panel: a book
   // still carrying the old one is running a strategy that measured break-even
   // at best, so it is named here and the reset is the way out
