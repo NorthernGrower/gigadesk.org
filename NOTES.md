@@ -33,6 +33,18 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Decisions
 
+- One rules page per desk and per book, with no bleed: the paper rules panel no
+  longer shows the account's exchange holding (the live Bitcoin book's funding is
+  the only thing that spends it), and "Reset paper stats" resets **that book
+  only** — its trades, its equity candle (`candleOwner(user, 'paper', book)`),
+  the lessons filed under its key (a BTC-book result is stored as
+  `side/tier/BTC`) and its own cash. Before, a reset on the Bitcoin page deleted
+  every paper trade and left the Bitcoin equity candle behind.
+- The desk shows "no market scan on the last pass" instead of "0 coins scanned"
+  when the pass was a light refresh (`scanned: null`), and the Bot page prints
+  the book's own `paper_blocked_reason` / `blocked_reason`, so an idle Bitcoin
+  book says why in the book it is on.
+
 - The top-pick mode and its count are the **desk's** rules, read the same on
   every book: `btcBookView` no longer hides a copy inside the Bitcoin book, the
   panel shows the desk's switch on the Bitcoin book's page too, and a save or a

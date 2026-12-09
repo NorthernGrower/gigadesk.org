@@ -190,7 +190,8 @@ export default function BotControls({ config, stats, desk = 'live', book = 'USD'
       ) : null}
 
       <p className="text-[11px] text-muted-foreground">
-        {stats?.openCount || 0} {paper ? 'paper' : 'live'} positions open · {stats?.scanned || 0} coins scanned on the last cycle
+        {stats?.openCount || 0} {paper ? 'paper' : 'live'} positions open ·{' '}
+        {stats?.scanned == null ? 'no market scan on the last pass' : `${stats.scanned} coins scanned on the last cycle`}
         {book === 'BTC' ? ' · Bitcoin book' : ''}
         {stats?.v3?.evaluated
           ? ` · V3 ${stats.v3.entries || 0} setups from ${stats.v3.evaluated} daily checks${stats.v3.btc_above === false ? ' (BTC below its 200-day average)' : ''}`

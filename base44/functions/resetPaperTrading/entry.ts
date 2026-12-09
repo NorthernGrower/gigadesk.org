@@ -1,9 +1,13 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
 import { asArray, fetchLivePrices } from '../../shared/market.ts';
+import { quoteOf } from '../../shared/quotes.ts';
+import { candleOwner } from '../../shared/equityChart.ts';
 
-// Full paper-desk reset: wipes every paper trade, the equity chart history,
-// the bot's lessons and the alerts those trades raised, then sets the paper
-// balance back to the starting amount. Live (real) trades are never touched.
+// Full paper-desk reset for ONE book: wipes that paper book's trades, its
+// equity history, its lessons and the alerts those trades raised, then sets its
+// balance back to the starting amount. The other book and every live (real)
+// trade are never touched: the dollar book and the Bitcoin book are two markets
+// on two bankrolls, so resetting one must never empty the other.
 export default async function (req) {
   try {
     const base44 = createClientFromRequest(req);
@@ -12,6 +16,8 @@ export default async function (req) {
 
     const body = await req.json().catch(() => ({}));
     const dryRun = body.dry_run === true;
+    // the book this reset owns: the dollar book unless the page asks for BTC
+    const book = String(body.book || '').toUpperCase() === 'BTC' ? 'BTC' : 'USD';
 
     const configs = asArray(
       await base44.asServiceRole.entities.BotConfig.filter(
@@ -22,7 +28,8 @@ export default async function (req) {
     const config = configs[0];
     if (!config) return Response.json({ error: 'No bot rules found' }, { status: 404 });
 
-    // page through every paper trade: the alert cleanup needs their ids
+    // page through the paper trades and keep this book's: the alert cleanup
+    // needs their ids, and a deletion by id can never reach the other book
     const tradeIds = [];
     let cursor;
     do {
@@ -30,12 +37,14 @@ export default async function (req) {
         { created_by_id: user.id, mode: 'paper' },
         { sort: '-created_date', limit: 200, ...(cursor ? { cursor } : {}) },
       );
-      for (const t of asArray(page)) tradeIds.push(t.id);
+      for (const t of asArray(page)) {
+        if (quoteOf(t && t.quote_asset) === book) tradeIds.push(t.id);
+      }
       cursor = page && page.next_cursor;
     } while (cursor);
 
     const starting = Number(config.starting_balance) || 10000;
-    const counts = { paper_trades: tradeIds.length, alerts: 0, equity_candles: 0, lessons: 0 };
+    const counts = { paper_trades: 0, alerts: 0, equity_candles: 0, lessons: 0 };
     const btcStartingBtc = Number(config.btc_starting_btc) || 0;
     let btcStartingUsd = Number(config.btc_starting_balance) || 10000;
     if (btcStartingBtc > 0) {
@@ -51,34 +60,61 @@ export default async function (req) {
         const res = await base44.asServiceRole.entities.Alert.deleteMany({ trade_id: { $in: batch } });
         counts.alerts += countOf(res);
       }
-      const dailyGoal = await base44.asServiceRole.entities.Alert.deleteMany({
-        created_by_id: user.id,
-        kind: 'daily_goal',
+      // the day-goal alert belongs to the book it was raised for
+      const goals = asArray(
+        await base44.asServiceRole.entities.Alert.filter(
+          { created_by_id: user.id, kind: 'daily_goal' },
+          { limit: 50 },
+        ),
+      ).filter((a) => quoteOf(a && a.quote_asset) === book);
+      if (goals.length) {
+        const res = await base44.asServiceRole.entities.Alert.deleteMany({
+          id: { $in: goals.map((a) => a.id) },
+        });
+        counts.alerts += countOf(res);
+      }
+      for (const batch of chunkIds(tradeIds)) {
+        const res = await base44.asServiceRole.entities.Trade.deleteMany({ id: { $in: batch } });
+        counts.paper_trades += countOf(res);
+      }
+      // the book's own equity candle: the owner carries the book (u1, u1|btc)
+      const candles = await base44.asServiceRole.entities.EquityCandle.deleteMany({
+        owner: candleOwner(user.id, 'paper', book),
       });
-      counts.alerts += countOf(dailyGoal);
-      const trades = await base44.asServiceRole.entities.Trade.deleteMany({
-        created_by_id: user.id,
-        mode: 'paper',
-      });
-      counts.paper_trades = countOf(trades) || tradeIds.length;
-      const candles = await base44.asServiceRole.entities.EquityCandle.deleteMany({ owner: user.id });
       counts.equity_candles = countOf(candles);
-      const lessons = await base44.asServiceRole.entities.Lesson.deleteMany({ created_by_id: user.id });
-      counts.lessons = countOf(lessons);
-      // balance back to the starting amount; the next cycle re-anchors it
-      // from the (now empty) trades, so the two agree exactly. The Bitcoin
-      // book has its own bankroll and is reset with it.
-      await base44.asServiceRole.entities.BotConfig.update(config.id, {
-        cash_balance: starting,
-        btc_cash_balance: btcStartingUsd,
-      });
+      // the lessons filed under this book's key: a BTC-book result is stored as
+      // `side/tier/BTC`, so a dollar reset never teaches the Bitcoin book
+      const lessonIds = [];
+      let lessonCursor;
+      do {
+        const page = await base44.asServiceRole.entities.Lesson.filter(
+          { created_by_id: user.id },
+          { sort: '-created_date', limit: 200, ...(lessonCursor ? { cursor: lessonCursor } : {}) },
+        );
+        for (const l of asArray(page)) {
+          const key = String((l && l.pattern) || "");
+          if (key.endsWith("/BTC") === (book === "BTC")) lessonIds.push(l.id);
+        }
+        lessonCursor = page && page.next_cursor;
+      } while (lessonCursor);
+      for (const batch of chunkIds(lessonIds)) {
+        const res = await base44.asServiceRole.entities.Lesson.deleteMany({ id: { $in: batch } });
+        counts.lessons += countOf(res);
+      }
+      // balance back to the starting amount, this book's own only; the next
+      // cycle re-anchors it from the (now empty) trades, so the two agree
+      await base44.asServiceRole.entities.BotConfig.update(config.id, book === 'BTC'
+        ? { btc_cash_balance: btcStartingUsd }
+        : { cash_balance: starting });
     }
 
     return Response.json({
       ok: true,
       dry_run: dryRun,
+      book,
       counts,
-      starting_balance: starting,
+      starting_balance: book === 'BTC' ? btcStartingUsd : starting,
+      starting_btc: book === 'BTC' ? (btcStartingBtc > 0 ? btcStartingBtc : null) : null,
     });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });

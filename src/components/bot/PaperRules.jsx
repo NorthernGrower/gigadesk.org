@@ -11,13 +11,15 @@ import { pageItems, roundTo } from '@/lib/market';
 import { fmtUsd } from '@/lib/format';
 import { bookRuleKeys, bookRuleSet } from '@/lib/bookRules';
 import { bestRulesFor } from '@/lib/bestRules';
-import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, pyramidFields, BtcBalanceNote, SectionTitle } from '@/components/bot/ruleFields';
+import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, pyramidFields, SectionTitle } from '@/components/bot/ruleFields';
 // The margin engine is live-desk only — the paper panel never shows or saves it.
+// The exchange holding is the live book's funding, so it is never shown here
+// either: the paper book trades the bankroll below, and nothing of the account's.
 
 // Each desk has a paper rules panel for each book. The books share the engine
 // and the trade logic, but save their values separately: the dollar book into
 // the config, the Bitcoin book into btc_rules.
-export default function PaperRules({ config, onSaved, book = 'USD', btcBook = null, btcRate = 0, dominance = null }) {
+export default function PaperRules({ config, onSaved, book = 'USD', btcRate = 0, dominance = null }) {
   const { toast } = useToast();
   const [saving, setSaving] = useState(null);
   const isBtc = book === 'BTC';
@@ -232,20 +234,26 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
     }
   };
 
-  // full reset: wipes every paper trade, the equity history, the bot's
-  // lessons and those trades' alerts, then puts the balance back to the
-  // starting amount — the desk is as good as brand new
+  // full reset of THIS book only: wipes its paper trades, its equity history,
+  // the lessons filed under its key and those trades' alerts, then puts its own
+  // balance back to the starting amount. The other book and every live trade are
+  // left exactly as they are — two markets on two bankrolls.
   const resetBalance = async () => {
-    if (!window.confirm('Reset the paper desk? This deletes every paper trade, its lessons and the equity history, and sets the balance back to the starting amount.')) return;
+    const other = isBtc ? 'dollar' : 'Bitcoin';
+    if (!window.confirm(`Reset the ${isBtc ? 'Bitcoin' : 'dollar'} paper book? This deletes every ${isBtc ? 'Bitcoin' : 'dollar'}-book paper trade, its lessons and its equity history, and sets its balance back to the starting amount. The ${other} book and every live trade are untouched.`)) return;
     setSaving('paper');
     try {
-      const res = await base44.functions.invoke('resetPaperTrading', {});
+      const res = await base44.functions.invoke('resetPaperTrading', { book: isBtc ? 'BTC' : 'USD' });
       const data = res.data || {};
       const balance = roundTo(data.starting_balance ?? paper.starting_balance, 2);
       const counts = data.counts || {};
       toast({
-        title: 'Paper desk reset',
-        description: `${counts.paper_trades ?? 0} paper trades and ${counts.lessons ?? 0} lessons cleared. Balance back to $${balance.toLocaleString()}.`,
+        title: `${isBtc ? 'Bitcoin' : 'Dollar'} paper book reset`,
+        description: `${counts.paper_trades ?? 0} paper trades and ${counts.lessons ?? 0} lessons cleared. Balance back to ${
+          isBtc
+            ? `${roundTo(data.starting_btc ?? paper.starting_btc, 8)} BTC (${fmtUsd(balance)})`
+            : fmtUsd(balance)
+        }.`,
       });
       if (onSaved) onSaved();
     } catch (error) {
@@ -265,16 +273,6 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
           These rules govern this paper book only — the other book and the live desk keep their own saved values. Both books run the same trade logic.
         </p>
       </div>
-
-      {/* the account's Bitcoin is what the live Bitcoin book spends; it is shown
-          here too, so a paper Bitcoin book never leaves the holding a mystery */}
-      {isBtc ? (
-        <BtcBalanceNote
-          book={btcBook}
-          rate={btcRate}
-          note="The account's Bitcoin funds the live Bitcoin book only — this paper book trades the bankroll below."
-        />
-      ) : null}
 
       <SectionTitle title="Money" hint="The paper bankroll and what this book risks on each trade." />
       <div className="grid grid-cols-2 gap-3">

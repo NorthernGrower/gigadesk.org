@@ -1402,6 +1402,10 @@ export default async function (req) {
     const proposed = [];
     let eligibleCount = null;
     let board = { rows: [], scannedCount: 0, universeCount: coins.length, summary: null, medianChange24h: 0, source: "cache" };
+    // whether this pass actually read a board: a light pass reads none, and
+    // reporting "0 coins scanned" for it made an idle-looking desk out of one
+    // that had simply refreshed
+    let scannedNow = false;
     let scanLog = null;
     let v3Summary = null;
     // the Bitcoin market's own board and V3 read, declared at the cycle's own
@@ -1511,6 +1515,7 @@ export default async function (req) {
         confluenceV2: config.confluence_v2 !== false,
         feed: scanVenue,
       });
+      scannedNow = true;
       // the live desk scans its own board when its scan settings differ from
       // the paper desk's — separate desks, separate scans; matching settings
       // share one board so the cycle never scans the market twice needlessly
@@ -4470,7 +4475,7 @@ export default async function (req) {
           exchange: managed.conn ? managed.conn.exchange : null,
         };
       }),
-      scanned: board.scannedCount,
+      scanned: scannedNow ? board.scannedCount : null,
       scan_log: scanLog,
       v3: v3Summary,
       // the harmonic tool's own read and report, beside V3's and separate from it
@@ -4517,13 +4522,15 @@ export default async function (req) {
             }
           : null,
         btc_usd: round(btcUsdNow, 2),
-        scanned: btcBoard ? btcBoard.scannedCount : 0,
+        // null, not zero, when this pass read no board: a light refresh scans
+        // nothing, and "0 coins scanned" read as a broken scan
+        scanned: btcBoard ? btcBoard.scannedCount : null,
         universe: btcBoard ? btcBoard.universeCount : 0,
         v3: btcV3Summary,
         // the Bitcoin market's own board: its picks, its mood and its counts —
         // a desk showing this book shows these and nothing off the dollar board
         board: {
-          scanned: btcBoard ? btcBoard.scannedCount : 0,
+          scanned: btcBoard ? btcBoard.scannedCount : null,
           universe: btcBoard ? btcBoard.universeCount : 0,
           summary: btcBoard ? btcBoard.summary : null,
           median_change_24h: btcBoard ? btcBoard.medianChange24h : 0,

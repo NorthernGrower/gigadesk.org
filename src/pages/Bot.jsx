@@ -283,6 +283,14 @@ export default function Bot() {
           {bot.btc_markets.venue_reason}
         </p>
       ) : null}
+      {/* why this desk's book took nothing last pass, in the book's own words:
+          the paper book's reason and the live book's are separate, so the page
+          never explains one book with the other's gate */}
+      {isBtc && (desk === 'paper' ? bot?.btc_markets?.paper_blocked_reason : bot?.btc_markets?.blocked_reason) ? (
+        <p className="rounded-xl border border-border/60 bg-secondary/20 px-3 py-2 text-[11px] leading-snug text-muted-foreground">
+          Last pass: {desk === 'paper' ? bot.btc_markets.paper_blocked_reason : bot.btc_markets.blocked_reason}
+        </p>
+      ) : null}
       {isBtc && !bot?.btc_markets?.on ? (
         <p className="rounded-xl border border-border/60 bg-secondary/20 px-3 py-2 text-[11px] leading-snug text-muted-foreground">
           The BTC book is not enabled for this desk yet. Turn on “BTC markets” under the rules below, or run a full cycle — the paper desk enables it when you select the BTC book.
