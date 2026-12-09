@@ -534,20 +534,27 @@ assert(btcBookView(lockDeskView, {}).profit_lock === false, "an empty saved set 
 assert(btcBookView(lockDeskView, { profit_lock: true }).profit_lock === true, "a Bitcoin book that saves it on keeps it on");
 assert(seedBookRules(lockDeskView).profit_lock === false, "seeding a book never copies the other book's lock");
 
-// the top-pick mode is each book's own switch, on both desks and both books,
-// and it is the toggle the rules panel already shows
+// the top-pick mode and its count are the desk's rules, read the same on every
+// book: the panel shows one switch and one number for the desk, and a Bitcoin
+// book follows them. A copy of its own stood the paper Bitcoin book down while
+// the panel said the picks were on, and with them off a Bitcoin book's only
+// entry path is V3's regime gate
 const topDeskView = { always_take_top: true, always_take_count: 9 };
-assert(btcBookView(topDeskView, null).always_take_top === false, "a Bitcoin book with no saved top-pick mode reads off");
-assert(btcBookView(topDeskView, null).always_take_count === 5, "and its count starts at the default, not the dollar book's");
-assert(btcBookView(topDeskView, {}).always_take_top === false, "an empty saved set does not inherit the mode either");
-assert(btcBookView(topDeskView, { always_take_top: true }).always_take_top === true, "a Bitcoin book that saves it on keeps it on");
-assert(seedBookRules(topDeskView).always_take_top === false, "seeding a book never copies the other book's top-pick mode");
-assert(seedBookRules(topDeskView).always_take_count === 5, "and its count is seeded at the default");
+assert(btcBookView(topDeskView, null).always_take_top === true, "a Bitcoin book reads the desk's top-pick mode");
+assert(btcBookView(topDeskView, null).always_take_count === 9, "and the desk's count, not a default of its own");
+assert(btcBookView(topDeskView, {}).always_take_top === true, "an empty saved set follows the desk as well");
+assert(
+  btcBookView(topDeskView, { always_take_top: false, always_take_count: 2 }).always_take_top === true,
+  "and a copy saved in the book's own set never stands it down",
+);
+assert(btcBookView({ always_take_top: false }, null).always_take_top === false, "a desk with the picks off leaves the book off");
+assert(seedBookRules(topDeskView).always_take_top === true, "seeding a book copies the desk's top-pick mode");
+assert(seedBookRules(topDeskView).always_take_count === 9, "and its count");
 const panelBooks = Deno.readTextFileSync(new URL("../src/lib/bookRules.js", import.meta.url));
 assert(
   /TOP_KEYS = \['always_take_top', 'always_take_count'\]/.test(panelBooks) &&
     /TOP_DEFAULTS = \{ always_take_top: false, always_take_count: 5 \}/.test(panelBooks),
-  "and the rules panel reads that mode and its count from the book it is editing",
+  "and the rules panel reads that mode and its count from the desk, on every book",
 );
 
 // the lock's own reader: one place the cycle, the guard and the panel agree on.

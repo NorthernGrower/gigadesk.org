@@ -138,6 +138,12 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
       const all = values();
       if (isBtc) {
         const saved = pick(bookRuleKeys('paper', 'BTC'), all);
+        // the top-pick mode and its count are the desk's rules, read the same
+        // on both books: they are written at the desk level below instead,
+        // because a copy of theirs inside this book's own set is what stood the
+        // book down while the panel said its picks were on
+        delete saved.always_take_top;
+        delete saved.always_take_count;
         saved.starting_balance = roundTo(paper.starting_balance, 2);
         saved.profit_mode = paper.profit_mode;
         // the BTC bankroll is the rule: price it once here so the cash the book
@@ -167,6 +173,8 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
             : {}),
           btc_markets: paper.btc_markets === true,
           analyst_on: paper.analyst_on === true,
+          always_take_top: paper.always_take_top === true,
+          always_take_count: Math.max(1, Math.min(10, Math.round(Number(paper.always_take_count) || 5))),
           // notes are the desk's, not a book's: one box both read
           desk_notes: String(paper.desk_notes || '').slice(0, 2000),
         });
@@ -198,8 +206,12 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
     setSaving('paper');
     try {
       const best = bestRulesFor('paper', book);
-      // the same keys the Save button writes for this book, and nothing else
+      // the same keys the Save button writes for this book, and nothing else.
+      // The top-pick mode and its count are the desk's rules, so a book's reset
+      // leaves them exactly where the panel has them
       const bestForBook = pick(bookRuleKeys('paper', book), best);
+      delete bestForBook.always_take_top;
+      delete bestForBook.always_take_count;
       if (isBtc) {
         await base44.entities.BotConfig.update(config.id, {
           btc_rules: { ...(config.btc_rules || {}), ...bestForBook },
@@ -210,7 +222,7 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcBook = nu
       setPaper(fromConfig({ ...config, ...(isBtc ? { btc_rules: { ...(config.btc_rules || {}), ...bestForBook } } : bestForBook) }));
       toast({
         title: `${isBtc ? 'Bitcoin' : 'Dollar'} paper rules reset`,
-        description: 'V3 loose on; top picks, standalone harmonics and the harmonic weight off; 4% risk, 8 slots, 120m cooldown. Only this book changed.',
+        description: 'V3 loose on; standalone harmonics and the harmonic weight off; 4% risk, 8 slots, 120m cooldown. Only this book changed.',
       });
       if (onSaved) onSaved();
     } catch (error) {

@@ -33,6 +33,21 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Decisions
 
+- The top-pick mode and its count are the **desk's** rules, read the same on
+  every book: `btcBookView` no longer hides a copy inside the Bitcoin book, the
+  panel shows the desk's switch on the Bitcoin book's page too, and a save or a
+  reset from either book writes it once at the desk level. Reason: the copy stood
+  the paper Bitcoin book down while the panel said its picks were on, and with the
+  picks off a Bitcoin book's only entry path is V3's, whose regime gate stands
+  every setup down while Bitcoin trades under its 200-day average (measured
+  2026-12-08: BTC 47,465 against a 200-day SMA of 70,323, −32.5%).
+- The paper Bitcoin book's sizing no longer uses the dollar book's **ten-dollar
+  order floor**: a Bitcoin position is a slice of bitcoin, sized by the panel's
+  risk share and the book's own bankroll. What can still leave nothing is the
+  book's own brake (risk at zero) or a bankroll with nothing left to stake, and
+  the note now names that rather than a floor the rules panel does not have.
+- The profit lock and the V2 engine stay per book, as before.
+
 - The paper Bitcoin book takes **shorts** as well as longs, when its own
   `allow_shorts` rule is on: it is simulated money on its own bankroll. The live
   Bitcoin book stays long only — a live short is a Kraken margin order on a market
@@ -45,6 +60,16 @@ books). Anything that changes behaviour and is not settled goes here as well.
 - The VPS runs studies from `/tmp/st` at a named commit. Verify the commit before reading results.
 
 ## Findings
+
+- Why the Bitcoin books opened nothing with the bar at 60 (2026-12-08, live board
+  read on the VPS): `scanBoard` with `quote:'BTC'` on Kraken gives 24 pairs, 7
+  longs and 17 shorts, best long 66 and best short 72; `pickTopPicks` at bar 60
+  with shorts allowed returns `FIL short 68, ETC short 66, ETH short 63`, longs
+  only `MANA long 62`. So the board is not the problem. The paper Bitcoin book's
+  candidates could only come from its **own** top-pick switch (a copy the code
+  kept inside the book) or from V3's gated path, and V3's regime gate refuses
+  every BTC-market setup while Bitcoin is under its 200-day average. Found by
+  reading `btcBookView`, `btcQualifies` and `btcTopPaperOnly`, not by assuming.
 
 - 2026-era score study (commit 02c91c3, 5 pairs, 13,300 sampled rows, 68 bps round trip):
   - Score buckets all negative net of cost. Score 80+ mean -0.69% (12 bars).

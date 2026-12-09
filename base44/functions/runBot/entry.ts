@@ -3121,12 +3121,20 @@ export default async function (req) {
             btcQty = btcSizeUsd / (btcRow.entry * btcUsdNow);
           }
           const btcCapped = capPositionSize(btcSizeUsd, btcStart);
-          if (btcCapped < btcSizeUsd && btcCapped >= 10) {
+          if (btcCapped < btcSizeUsd && btcCapped > 0) {
             btcSizeUsd = btcCapped;
             btcQty = btcSizeUsd / (btcRow.entry * btcUsdNow);
           }
-          if (!(btcSizeUsd >= 10) || !(btcQty > 0)) {
-            paperBtcNote.set(btcRow.symbol, `sized at ${round(btcSizeUsd, 2)} USD across ${freeBtcSlots} free slot${freeBtcSlots === 1 ? "" : "s"}, under the 10 USD floor`);
+          // the dollar book's ten-dollar order floor is not this book's: a
+          // Bitcoin position is a slice of bitcoin, and the panel's risk share
+          // and this book's own bankroll decide how big it is. What can still
+          // leave nothing is the book's own brake (its risk at zero) or a
+          // bankroll with nothing left to stake, and each is named as itself
+          // rather than as a floor the rules panel does not have
+          if (!(btcSizeUsd > 0) || !(btcQty > 0)) {
+            paperBtcNote.set(btcRow.symbol, !(btcRiskPct > 0)
+              ? "its risk is at zero this pass — the book's own brake has paused new entries"
+              : `nothing left to stake: ${round(btcCash, 2)} USD across ${freeBtcSlots} free slot${freeBtcSlots === 1 ? "" : "s"}`);
             continue;
           }
           const btcTarget = btcRow.v3

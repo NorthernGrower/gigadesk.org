@@ -148,10 +148,8 @@ export function seedBookRules(view: any): Record<string, any> {
   out.failed_exit = BOOK_RULE_DEFAULTS.failed_exit;
   out.failed_exit_r = BOOK_RULE_DEFAULTS.failed_exit_r;
   out.failed_exit_bars = BOOK_RULE_DEFAULTS.failed_exit_bars;
-  // the top-pick mode is each book's own switch as well: seeding a book never
-  // copies the mode the other one had on, and its count starts at the default
-  out.always_take_top = BOOK_RULE_DEFAULTS.always_take_top;
-  out.always_take_count = BOOK_RULE_DEFAULTS.always_take_count;
+  // the top-pick mode and its count are seeded with the desk as well: they are
+  // the desk's rules, read the same on every book (see btcBookView)
   // the V2 engine is each book's own switch too: a book seeded from a desk that
   // runs it starts with it off, so one desk's choice never trades for another
   out.v2_engine = BOOK_RULE_DEFAULTS.v2_engine;
@@ -170,9 +168,9 @@ export function btcBookView(base: any, saved: any): any {
     else if (base && base[key] != null) rules[key] = base[key];
     else rules[key] = BOOK_RULE_DEFAULTS[key];
   }
-  // the profit lock and the top-pick mode belong to each book on its own: a
-  // Bitcoin book with neither saved reads its defaults, never the dollar book's
-  // switches. Turning either on for one book must never turn it on for the other.
+  // the profit lock belongs to each book on its own: a Bitcoin book with none
+  // saved reads its defaults, never the dollar book's switch. Turning it on for
+  // one book must never turn it on for the other.
   for (const key of [
     "profit_lock",
     "lock_arm_pct",
@@ -180,12 +178,20 @@ export function btcBookView(base: any, saved: any): any {
     "failed_exit",
     "failed_exit_r",
     "failed_exit_bars",
-    "always_take_top",
-    "always_take_count",
     "v2_engine",
   ]) {
     rules[key] = saved && saved[key] != null ? saved[key] : BOOK_RULE_DEFAULTS[key];
   }
+  // the top-pick mode and its count are the desk's rules, read the same on
+  // every book: the panel shows one switch and one number for the desk, and a
+  // Bitcoin book follows them rather than a copy of its own. The copy is what
+  // stood the paper Bitcoin book down while the panel said its picks were on —
+  // and with them off a Bitcoin book's only entry path is V3's, which stands
+  // every setup down while Bitcoin trades under its 200-day average.
+  rules.always_take_top =
+    base && base.always_take_top != null ? base.always_take_top === true : BOOK_RULE_DEFAULTS.always_take_top === true;
+  rules.always_take_count =
+    base && base.always_take_count != null ? base.always_take_count : BOOK_RULE_DEFAULTS.always_take_count;
   return { ...base, ...rules, margin_engine: false };
 }
 

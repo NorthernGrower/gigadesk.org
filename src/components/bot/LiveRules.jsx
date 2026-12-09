@@ -152,8 +152,11 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       };
       const pick = Object.fromEntries(bookRuleKeys('live', book)
         // the BTC markets switch and the desk analyst belong to the whole desk,
-        // and the Bitcoin share and cap are the Bitcoin book's own rules
-        .filter((key) => !['btc_markets', 'analyst_on'].includes(key) && (isBtc || !['btc_use_pct', 'btc_cap_btc'].includes(key)) && all[key] != null)
+        // and the Bitcoin share and cap are the Bitcoin book's own rules. The
+        // top-pick mode and its count are the desk's rules too: they are read
+        // the same on both books and written at the desk level below, never into
+        // a book's own set
+        .filter((key) => !['btc_markets', 'analyst_on', 'always_take_top', 'always_take_count'].includes(key) && (isBtc || !['btc_use_pct', 'btc_cap_btc'].includes(key)) && all[key] != null)
         .map((key) => [key, all[key]]));
       // both books save into live_rules; the Bitcoin book under its own key, so
       // the dollar values it was seeded from stay exactly as they are. The
@@ -167,6 +170,12 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
         ...(isBtc ? {} : { live_cap_usd: roundTo(Number(live.live_cap_usd) || 0, 2) }),
         btc_markets: live.btc_markets === true,
         analyst_on: live.analyst_on === true,
+        // the top-pick mode and its count are the desk's rules, shown on both
+        // books: a save from either book sets them for the desk. A copy of them
+        // inside the Bitcoin book's own set is what stood that book down while
+        // the panel said its picks were on
+        always_take_top: live.always_take_top === true,
+        always_take_count: Math.max(1, Math.min(10, Math.round(Number(live.always_take_count) || 5))),
         ...(isBtc ? { live_btc_rules: pick } : pick),
       };
       await base44.entities.BotConfig.update(config.id, {
@@ -196,7 +205,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       // the same keys the Save button writes for this book, and nothing else
       const bestForBook = Object.fromEntries(
         bookRuleKeys('live', book)
-          .filter((key) => !['btc_markets', 'analyst_on'].includes(key))
+          // the desk's own switches stay where they are: a book's reset never
+          // moves the BTC markets switch, the analyst or the top-pick mode
+          .filter((key) => !['btc_markets', 'analyst_on', 'always_take_top', 'always_take_count'].includes(key))
           .filter((key) => isBtc || !['btc_use_pct', 'btc_cap_btc'].includes(key))
           .filter((key) => best[key] != null)
           .map((key) => [key, best[key]]),
@@ -208,7 +219,7 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       setLive(fromConfig({ ...config, live_rules: liveRules }));
       toast({
         title: `${isBtc ? 'Bitcoin' : 'Dollar'} live rules reset`,
-        description: 'V3 loose on; top picks, standalone harmonics and the harmonic weight off; 4% risk, 8 slots, 120m cooldown. Orders, connection and the other book are untouched.',
+        description: 'V3 loose on; standalone harmonics and the harmonic weight off; 4% risk, 8 slots, 120m cooldown. Orders, connection and the other book are untouched.',
       });
       if (onSaved) onSaved();
     } catch (error) {

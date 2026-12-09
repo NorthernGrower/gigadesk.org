@@ -247,7 +247,7 @@ assert(
 for (const mode of ["liveTopOnly", "paperTopOnly", "btcTopPaperOnly", "btcTopLiveOnly"]) {
   assert(
     new RegExp(`const ${mode} = .*always_take_top === true`).test(cycleSrc),
-    `${mode} is switched on by this book's own rule`,
+    `${mode} is switched on by the rule the panel sets for the desk`,
   );
   const guarded =
     (cycleSrc.match(new RegExp(`!${mode}`, "g")) || []).length +
