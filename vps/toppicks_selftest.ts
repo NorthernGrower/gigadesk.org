@@ -237,8 +237,8 @@ assert(
   "in words that say the bar did its job, with the best score beside it",
 );
 assert(
-  /liveBtcView\.always_take_top === true[\s\S]*?btcBest < btcBar/.test(cycleSrc),
-  "and the live Bitcoin book says the same of its own bar",
+  /liveBtcView\.always_take_top === true[\s\S]*?btcBestLong < btcBar/.test(cycleSrc),
+  "and the live Bitcoin book says the same of its own bar, measured on the longs it can take",
 );
 
 // ---- the option is a mode, not one more source: with it on, the picks are the

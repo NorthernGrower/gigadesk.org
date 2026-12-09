@@ -1425,6 +1425,9 @@ export default async function (req) {
     // why the live Bitcoin book could not open an entry this pass — the desk
     // shows this line instead of leaving a book that never trades unexplained
     let btcBlocked = null;
+    // and the paper Bitcoin book's, in the same words: it has no desk card of
+    // its own for this, so without it an idle paper BTC book reads as broken
+    let paperBtcBlocked = null;
     // what the live Bitcoin book may actually deploy this pass — its share of
     // the spot Bitcoin, under its own cap — so the desk shows the figure the
     // entries are sized from beside the holding it comes out of
@@ -3176,6 +3179,44 @@ export default async function (req) {
         console.log(`BTC-quoted leg failed: ${String((err && err.message) || err)}`);
       }
 
+      // why the paper Bitcoin book stood down this pass, in the same words the
+      // live book uses. Read after its leg so it reflects the scan that ran, and
+      // never a gate the book is not running: with the picks on, the score bar
+      // is what selects them; without, V3's daily gates are.
+      if (!dryRun) {
+        const paperBar = scoreBarFor(paperBtcView);
+        const paperLongs = btcTradable.filter((r) => r.side !== "short");
+        const paperBestLong = paperLongs.reduce((a, r) => Math.max(a, Number(r.score) || 0), 0);
+        const paperBestAny = btcTradable.reduce((a, r) => Math.max(a, Number(r.score) || 0), 0);
+        const paperPending = pending.filter(
+          (t) => (t.mode || "paper") !== "real" && quoteOf(t.quote_asset) === "BTC",
+        ).length;
+        const v3Gates = (btcV3Summary && btcV3Summary.gates) || {};
+        const worstGate = Object.entries(v3Gates).sort((a, b) => Number(b[1]) - Number(a[1]))[0];
+        paperBtcBlocked = !btcMarketsOn(paperView)
+          ? "BTC markets are off for the paper book — switch them on under Bot → Rules → Paper rules."
+          : !btcVenue
+            ? "No connected exchange lists Bitcoin markets — connect one under Settings."
+            : !(btcUsdNow > 0)
+              ? "The Bitcoin rate is missing this cycle, so nothing can be sized."
+              : paperBtcOpen >= paperBtcMaxOpen
+                ? `All ${paperBtcMaxOpen} paper Bitcoin-book positions are open — a close frees the next place.`
+                : btcRisk && btcRisk.block_entries
+                  ? "The paper Bitcoin book's own risk brake is on — its drawdown, its day's loss or a losing streak paused new entries."
+                  : paperPending > 0
+                    ? `${paperPending} paper Bitcoin-market pick${paperPending === 1 ? " is" : "s are"} waiting for approval on the Bot page.`
+                    : !btcTradable.length
+                      ? "No Bitcoin-market setup on the board this scan."
+                      : paperBtcView.always_take_top === true
+                        ? paperBestLong < paperBar
+                          ? `No Bitcoin-market long reached your ${paperBar} score bar this cycle — the best long scored ${round(paperBestLong)}${paperBestAny > paperBestLong ? `, and the board's best (${round(paperBestAny)}) is a short, which this book does not take` : ""}. Top picks take nothing below the bar.`
+                          : null
+                        : worstGate && Number(worstGate[1]) > 0
+                          ? worstGate[0] === "regime"
+                            ? `BTC is below its 200-day average — no Bitcoin-market setup is taken while that holds (${worstGate[1]} stood down).`
+                            : `No Bitcoin-market setup cleared V3's daily gates this cycle (${worstGate[0]}: ${worstGate[1]} stood down).`
+                          : null;
+      }
       // ---- BTC-quoted leg (live). The same switch on the live desk, and this
       // one places a real order on Kraken's Bitcoin market: sized from the
       // account's own Bitcoin balance, risked between the pair's entry and
@@ -3274,11 +3315,17 @@ export default async function (req) {
           } else if (liveBtcView.always_take_top === true) {
             // with the picks on, the score bar is what selects them: say so when
             // nothing on the board clears it, rather than letting the V3 message
-            // below suggest a gate the desk was not running
+            // below suggest a gate the desk was not running.
+            // The bar is measured against what this book can actually take: a
+            // Bitcoin book goes long only, so a board whose best setup is a
+            // short is not "over the bar" — reading every row here said the
+            // best scored 72 while nothing was bought, which looked like a bug
             const btcBar = scoreBarFor(liveBtcView);
-            const btcBest = btcTradableLive.reduce((a, r) => Math.max(a, Number(r.score) || 0), 0);
-            if (btcBest < btcBar) {
-              btcBlocked = `No Bitcoin-market coin reached your ${btcBar} score bar this cycle — the best scored ${round(btcBest)}. Top picks take nothing below the bar.`;
+            const btcLongs = btcTradableLive.filter((r) => r.side !== "short");
+            const btcBestLong = btcLongs.reduce((a, r) => Math.max(a, Number(r.score) || 0), 0);
+            const btcBestAny = btcTradableLive.reduce((a, r) => Math.max(a, Number(r.score) || 0), 0);
+            if (btcBestLong < btcBar) {
+              btcBlocked = `No Bitcoin-market long reached your ${btcBar} score bar this cycle — the best long scored ${round(btcBestLong)}${btcBestAny > btcBestLong ? `, and the board's best (${round(btcBestAny)}) is a short, which this book does not take` : ""}. Top picks take nothing below the bar.`;
             }
           } else if (btcV3DeskOn.live || btcV3DeskOn.paper) {
             const summary = btcV3Summary;
@@ -4325,6 +4372,8 @@ export default async function (req) {
         // why no live Bitcoin entry could fire this pass, or null when the road
         // was clear and the desk simply found nothing that qualified
         blocked_reason: btcBlocked,
+        // and the paper book's own reason, so its desk says why too
+        paper_blocked_reason: paperBtcBlocked,
         // the money the live Bitcoin book sizes from: the share of the spot
         // Bitcoin it may deploy, and the rules that cut it down
         spendable_btc: liveBtcSpendable == null ? null : round(liveBtcSpendable, 8),

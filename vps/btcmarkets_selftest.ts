@@ -524,4 +524,37 @@ assert(
   "and the live desk shows it beside the holding",
 );
 
+// ---- 17. the score bar is measured against what a Bitcoin book can take. It
+// goes long only, so a board whose best setup is a short is not "over the bar":
+// reading every row said the best scored 72 while nothing was bought, which read
+// as a bug on the desk.
+assert(
+  /const btcLongs = btcTradableLive\.filter\(\(r\) => r\.side !== "short"\)/.test(cycleSrc),
+  "the live book's bar is measured on the longs it can take",
+);
+assert(
+  /No Bitcoin-market long reached your \$\{btcBar\} score bar this cycle/.test(cycleSrc),
+  "and the message says long, with the best long's score",
+);
+assert(
+  /the board's best \(\$\{round\(btcBestAny\)\}\) is a short, which this book does not take/.test(cycleSrc),
+  "naming the short when that is what outscored it",
+);
+// the paper book says why too — it has no desk card of its own for this
+assert(/let paperBtcBlocked = null;/.test(cycleSrc), "the paper book's reason is declared at the cycle's scope");
+assert(/paper_blocked_reason: paperBtcBlocked/.test(cycleSrc), "and reported for its desk");
+assert(
+  /No Bitcoin-market long reached your \$\{paperBar\} score bar this cycle/.test(cycleSrc),
+  "with the same longs-only bar message",
+);
+assert(
+  /BTC is below its 200-day average — no Bitcoin-market setup is taken while that holds/.test(cycleSrc),
+  "and V3's regime gate named when that is what stands it down",
+);
+const dashSrc = Deno.readTextFileSync(new URL("../src/pages/Dashboard.jsx", import.meta.url));
+assert(
+  /btc\.paper_blocked_reason \?[\s\S]*?\{btc\.paper_blocked_reason\}/.test(dashSrc),
+  "the paper Bitcoin desk shows its reason",
+);
+
 console.log("all BTC-market self-tests passed");

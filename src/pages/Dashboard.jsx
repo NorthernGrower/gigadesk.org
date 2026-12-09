@@ -557,6 +557,15 @@ export default function Dashboard() {
                     chart below is its own line, in bitcoin. The dollar book's equity chart is never shown here,
                     because it is a different book's line.
                   </p>
+                  {/* why this book is idle, in the cycle's own words: the switch,
+                      the board, the score bar, V3's daily gates or a pick waiting
+                      for approval. Without it an idle paper BTC book reads as
+                      broken, exactly as the live one did. */}
+                  {btc.paper_blocked_reason ? (
+                    <p className="mt-2 rounded-lg border border-amber-400/30 bg-amber-400/5 px-2.5 py-1.5 text-[11px] leading-snug text-amber-300">
+                      {btc.paper_blocked_reason}
+                    </p>
+                  ) : null}
                 </div>
                 <EquityPanel
                   desk="paper"
