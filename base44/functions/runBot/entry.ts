@@ -1437,6 +1437,9 @@ export default async function (req) {
     // stopped it. The desk shows this so a quiet book is never a guess — and so
     // the bar it uses is the one on the rules page, visible beside the scores
     let btcPicks: any[] | null = null;
+    // and the paper Bitcoin book's own list, in the same words: its desk has no
+    // pick card of its own, so without it a quiet paper BTC book is a guess
+    let paperBtcPicks: any[] | null = null;
     // portfolio risk state for the paper desk: filled in when this cycle
     // actually looks for entries, surfaced in the response for the bot page
     let paperRisk = null;
@@ -3043,16 +3046,21 @@ export default async function (req) {
       // priced in bitcoin, so its entry, stop, target and quantity are all BTC
       // while size_usd and pnl_usd are that move at the rate it opened at.
       // A failure here costs BTC entries, never the cycle.
+      // Which coins this book already holds, and what became of each seed it
+      // looked at: declared out here because the desk's own list below is read
+      // after the try block, whether or not the leg ran
+      const paperBtcHeld = new Set([
+        ...openSetFor("paper", true),
+        ...opened.filter((o) => o.quote === "BTC" && o.mode !== "real").map((o) => o.symbol),
+      ]);
+      const paperBtcNote = new Map<string, string>();
       try {
         const paperBtcOn =
           btcMarketsOn(paperView) && btcUsdNow > 0 && paperBtcOpen < paperBtcMaxOpen && !dryRun;
         // only the Bitcoin book's own positions and its own openings keep a coin
         // out: the same coin may be held in dollars and in bitcoin, because they
         // are two markets on two bankrolls
-        const already = new Set([
-          ...openSetFor("paper", true),
-          ...opened.filter((o) => o.quote === "BTC" && o.mode !== "real").map((o) => o.symbol),
-        ]);
+        const already = paperBtcHeld;
         // the Bitcoin market's own board decides, exactly as the dollar board
         // decides the dollar book: the desk's gates, its top-pick option, its
         // V3 plan. With the top-pick mode on, the picks the rules set are this
@@ -3097,7 +3105,10 @@ export default async function (req) {
           const btcMeasured = measuredExitFields(btcRow, paperBtcView, btcRow.entry);
           const btcTradeStop = btcMeasured ? btcMeasured.v3_stop : btcRow.stop;
           const stopUsd = Math.abs(btcRow.entry - btcTradeStop) * btcUsdNow;
-          if (!(stopUsd > 0)) continue;
+          if (!(stopUsd > 0)) {
+            paperBtcNote.set(btcRow.symbol, "its stop sits at its entry, so nothing can be sized");
+            continue;
+          }
           const freeBtcSlots = Math.max(1, paperBtcMaxOpen - paperBtcOpen - btcTaken);
           const btcRiskUsd = (btcCash * btcRiskPct) / 100;
           let btcQty = btcRiskUsd / stopUsd;
@@ -3112,7 +3123,10 @@ export default async function (req) {
             btcSizeUsd = btcCapped;
             btcQty = btcSizeUsd / (btcRow.entry * btcUsdNow);
           }
-          if (!(btcSizeUsd >= 10) || !(btcQty > 0)) continue;
+          if (!(btcSizeUsd >= 10) || !(btcQty > 0)) {
+            paperBtcNote.set(btcRow.symbol, `sized at ${round(btcSizeUsd, 2)} USD across ${freeBtcSlots} free slot${freeBtcSlots === 1 ? "" : "s"}, under the 10 USD floor`);
+            continue;
+          }
           const btcTarget = btcRow.v3
             ? null
             : btcRow.harmonic
@@ -3186,6 +3200,7 @@ export default async function (req) {
               severity: "info",
               trade_id: btcCreated.id,
             });
+            paperBtcNote.set(btcRow.symbol, "bought");
           } else {
             proposed.push({
               id: btcCreated.id,
@@ -3199,6 +3214,7 @@ export default async function (req) {
               mode: "paper",
               quote: "BTC",
             });
+            paperBtcNote.set(btcRow.symbol, "waiting for your approval");
           }
         }
       } catch (err) {
@@ -3214,6 +3230,30 @@ export default async function (req) {
         const paperLongs = btcTradable.filter((r) => r.side !== "short");
         const paperBestLong = paperLongs.reduce((a, r) => Math.max(a, Number(r.score) || 0), 0);
         const paperBestAny = btcTradable.reduce((a, r) => Math.max(a, Number(r.score) || 0), 0);
+        // the board's picks, best first, each with what became of it — the same
+        // list the live desk shows, so a quiet paper book says why
+        paperBtcPicks = btcTradable
+          .slice()
+          .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0))
+          .slice(0, 8)
+          .map((r) => {
+            const symbol = String(r.symbol || "").toUpperCase();
+            const score = round(Number(r.score) || 0);
+            const noted = paperBtcNote.get(symbol);
+            return {
+              symbol,
+              score,
+              side: r.side === "short" ? "short" : "long",
+              over_bar: score >= paperBar,
+              outcome:
+                noted ||
+                (score < paperBar
+                  ? `below your ${paperBar} bar`
+                  : already.has(symbol)
+                    ? "already open here, or held back by a cooldown or a failed order"
+                    : "not taken this pass"),
+            };
+          });
         const paperPending = pending.filter(
           (t) => (t.mode || "paper") !== "real" && quoteOf(t.quote_asset) === "BTC",
         ).length;
@@ -4441,6 +4481,7 @@ export default async function (req) {
         score_bar: liveBtcView.score_bar == null ? null : Number(liveBtcView.score_bar),
         paper_score_bar: paperBtcView.score_bar == null ? null : Number(paperBtcView.score_bar),
         picks: btcPicks,
+        paper_picks: paperBtcPicks,
         // and the paper book's own reason, so its desk says why too
         paper_blocked_reason: paperBtcBlocked,
         // the money the live Bitcoin book sizes from: the share of the spot

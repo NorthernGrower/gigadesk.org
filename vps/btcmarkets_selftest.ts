@@ -610,4 +610,16 @@ assert(
   "the paper desk's free slots count only its own waiting picks",
 );
 
+// the paper book's own picks are reported too, with what became of each
+assert(/paper_picks: paperBtcPicks,/.test(cycleSrc), "the paper Bitcoin book's picks are reported");
+assert(
+  /let paperBtcPicks: any\[\] \| null = null;/.test(cycleSrc),
+  "and declared at the cycle's scope, so a light cycle still answers",
+);
+assert(
+  /paperBtcNote\.set\(btcRow\.symbol, "bought"\)/.test(cycleSrc) &&
+    /paperBtcNote\.set\(btcRow\.symbol, "waiting for your approval"\)/.test(cycleSrc),
+  "a paper coin taken or proposed says which",
+);
+
 console.log("all BTC-market self-tests passed");

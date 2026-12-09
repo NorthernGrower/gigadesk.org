@@ -573,6 +573,21 @@ export default function Dashboard() {
                       Top picks and entries use this book's score bar: {btc.paper_score_bar}
                     </p>
                   ) : null}
+                  {/* the board's Bitcoin picks, best first, each with what became
+                      of it — the same list the live desk shows, so a quiet paper
+                      BTC book names the step that stopped it */}
+                  {btc.paper_picks && btc.paper_picks.length ? (
+                    <div className="mt-2 space-y-1 border-t border-border/50 pt-2">
+                      {btc.paper_picks.map((p) => (
+                        <p key={p.symbol} className="flex items-baseline justify-between gap-2 text-[11px]">
+                          <span className={`num ${p.over_bar ? 'text-foreground' : 'text-muted-foreground'}`}>
+                            {p.symbol} · {p.side || 'long'} · {p.score}
+                          </span>
+                          <span className="text-right text-muted-foreground">{p.outcome}</span>
+                        </p>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
                 <EquityPanel
                   desk="paper"
