@@ -187,13 +187,14 @@ export default async function (req) {
     if (full) {
       const claim = new Date().toISOString();
       await base44.entities.BotConfig.update(config.id, { last_cycle_started_at: claim });
-      const fresh = asArray(
-        await base44.entities.BotConfig.filter(
-          { created_by_id: user.id },
-          { sort: "-updated_date", limit: 1 },
-        ),
-      )[0];
-      claimConfirmed = !fresh || fresh.last_cycle_started_at === claim;
+      // the row is read back BY ID. Reading the newest row of a list sorted by
+      // updated_date is not the row just written: an update that has not yet
+      // moved it to the top of that order answers with another row, whose
+      // timestamp never matches — so a full cycle read itself as the loser of
+      // its own claim, skipped its scan and opened nothing at all, on either
+      // desk, while the page went on showing light passes.
+      const fresh = await base44.entities.BotConfig.get(config.id).catch(() => null);
+      claimConfirmed = !fresh || String(fresh.last_cycle_started_at || "") === claim;
     }
 
     // light cycles only manage open positions — their prices come from the
@@ -3298,10 +3299,17 @@ export default async function (req) {
                             : `No Bitcoin-market setup cleared V3's daily gates this cycle (${worstGate[0]}: ${worstGate[1]} stood down).`
                           : null;
       } else {
-        // a light pass refreshes the desk and takes no entries: say so, or the
-        // desk looks idle between the full cycles that actually trade
-        paperBtcBlocked =
-          "This pass only refreshed the desk — entries are taken on a full cycle, not on a light one.";
+        // why this pass took no entries, in its own words: a light refresh, a
+        // full pass that lost its claim to another cycle, or a full pass that
+        // managed the positions and scanned nothing. Without one, an idle desk
+        // and a skipped scan read the same
+        paperBtcBlocked = light
+          ? "This pass only refreshed the desk — entries are taken on a full cycle, not on a light one."
+          : cycleInFlight
+            ? "Another cycle was already scanning, so this pass managed the open positions only. The next full cycle scans."
+            : !claimConfirmed
+              ? "This pass lost the cycle claim to another cycle and scanned nothing. The next full cycle scans."
+              : "This pass managed the open positions only — no new entry was taken.";
       }
       // ---- BTC-quoted leg (live). The same switch on the live desk, and this
       // one places a real order on Kraken's Bitcoin market: sized from the
@@ -4475,6 +4483,9 @@ export default async function (req) {
           exchange: managed.conn ? managed.conn.exchange : null,
         };
       }),
+      // whether this pass was a light refresh: it reads no board, so the page
+      // keeps the last full pass's scan figures instead of blanking them
+      light: light === true,
       scanned: scannedNow ? board.scannedCount : null,
       scan_log: scanLog,
       v3: v3Summary,

@@ -37,11 +37,20 @@ export default function Bot() {
     setProposed(rows);
   };
 
+  // a light pass reads no board, so its scan figures are empty: the desk keeps
+  // the last full pass's numbers for that line rather than blanking them and
+  // reading as a bot that never looked at a coin
+  const [lastFull, setLastFull] = useState(null);
+  const keepScan = (data) => {
+    if (data && data.light !== true) setLastFull(data);
+    return data;
+  };
+
   const cycle = async (light = false) => {
     setRunning(true);
     setError(null);
     try {
-      const data = await runBot(light);
+      const data = keepScan(await runBot(light));
       setBot(data);
       if (data.config) setConfig(data.config);
       await loadProposed();
@@ -77,7 +86,7 @@ export default function Bot() {
     const onTick = (event) => {
       const data = event.detail;
       if (!data) return;
-      setBot(data);
+      setBot(keepScan(data));
       if (data.config) setConfig(data.config);
       loadProposed();
       setRunning(false);
@@ -93,7 +102,7 @@ export default function Bot() {
       runBot(true)
         .then((data) => {
           if (!alive) return;
-          setBot(data);
+          setBot(keepScan(data));
           if (data.config) setConfig(data.config);
           loadProposed();
         })
@@ -178,6 +187,10 @@ export default function Bot() {
   const currentBook = config?.active_book === 'BTC' ? 'BTC' : 'USD';
   const book = bookMode || currentBook;
   const isBtc = book === 'BTC';
+  // the board figures and the books' own last reasons come from the last full
+  // pass: a light refresh reads no board, and its empty numbers would blank the
+  // desk's scan line and its reason
+  const scan = bot && bot.light !== true ? bot : lastFull || bot;
   // the Bitcoin book's hard cap is set in BTC, and the stats row reads in
   // dollars: it is shown at the live rate, so "no cap" only ever means none
   const btcCapUsd =
@@ -246,7 +259,7 @@ export default function Bot() {
                     (Number(bookRuleSet(config, 'paper', 'BTC')?.daily_target_pct) || 2) / 100
                   : bot?.daily_goal,
                 openCount: isBtc ? bot?.btc_markets?.book?.open_paper : bot?.open_count,
-                scanned: isBtc ? bot?.btc_markets?.scanned : bot?.scanned,
+                scanned: isBtc ? scan?.btc_markets?.scanned : scan?.scanned,
                 v3: isBtc ? bot?.btc_markets?.v3 : bot?.v3,
               }
             : {
@@ -270,8 +283,8 @@ export default function Bot() {
                     : null,
                 openCount: isBtc ? bot?.btc_markets?.book?.open_live : bot?.live?.open_count,
                 scanned: isBtc
-                  ? bot?.btc_markets?.live_board?.scanned ?? bot?.btc_markets?.scanned
-                  : bot?.scanned,
+                  ? scan?.btc_markets?.live_board?.scanned ?? scan?.btc_markets?.scanned
+                  : scan?.scanned,
                 enabled: bot?.live?.enabled,
                 v3: isBtc ? bot?.btc_markets?.v3 : bot?.v3,
               }
@@ -286,9 +299,9 @@ export default function Bot() {
       {/* why this desk's book took nothing last pass, in the book's own words:
           the paper book's reason and the live book's are separate, so the page
           never explains one book with the other's gate */}
-      {isBtc && (desk === 'paper' ? bot?.btc_markets?.paper_blocked_reason : bot?.btc_markets?.blocked_reason) ? (
+      {isBtc && (desk === 'paper' ? scan?.btc_markets?.paper_blocked_reason : scan?.btc_markets?.blocked_reason) ? (
         <p className="rounded-xl border border-border/60 bg-secondary/20 px-3 py-2 text-[11px] leading-snug text-muted-foreground">
-          Last pass: {desk === 'paper' ? bot.btc_markets.paper_blocked_reason : bot.btc_markets.blocked_reason}
+          Last pass: {desk === 'paper' ? scan.btc_markets.paper_blocked_reason : scan.btc_markets.blocked_reason}
         </p>
       ) : null}
       {isBtc && !bot?.btc_markets?.on ? (

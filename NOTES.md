@@ -73,6 +73,17 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Findings
 
+- **A full cycle could lose its own claim (found 2026-12-08).** The cycle writes
+  `last_cycle_started_at` and then verified it by reading the newest row of a
+  list sorted by `updated_date` — not the row it had just written — so a row that
+  had not yet moved to the top of that order answered with an older timestamp,
+  the claim never matched, and the full cycle skipped its scan and opened
+  nothing. It now reads the row back by id, and a full pass that still skips the
+  scan says which reason it was (another cycle scanning, the claim lost, or exits
+  only) instead of reading like a light refresh. The desk also keeps the last
+  full pass's scan line: a light refresh reads no board, so its empty figures
+  used to blank "N coins scanned" and the reason every 90 seconds.
+
 - **Bybit was never read (found 2026-12-08).** Bybit's v5 answers in `result`
   at the top level, never under `data`, and `base44/shared/market.ts` read every
   Bybit row as `((res && res.data) || {}).result?.list`. On that venue the board
