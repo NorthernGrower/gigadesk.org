@@ -73,6 +73,17 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Findings
 
+- **A live stop fired, and the exchange refused the close (found 2026-12-08).**
+  The stop is not the broken part: the cycle checks it, and for a real position
+  it then sends a real sell. When that cannot go out — the account is not
+  trading-enabled, the key is locked after failed attempts, or the venue refuses
+  the order — the position stays open (the exchange still holds the coin) and the
+  only notice was an alert in the bell, once per thirty minutes. Reproduced
+  off-device: a real V3 XDC long entered at 0.02590 with its stop at 0.02519 kept
+  its stop, and the run wrote `close_blocked: "Kraken has trading disabled"` on
+  it. The position card now prints that line under the stop: "Stop could not be
+  sent: …". A close that goes through clears it.
+
 - **The stop-loss works, checked off-device (2026-12-08).** Two open paper
   positions whose stop the market had crossed, one in each book, and two that had
   not: the run closes exactly those two, at the stop's own price — a dollar long

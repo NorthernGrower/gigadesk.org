@@ -500,8 +500,13 @@ export default async function (req) {
               severity: "danger",
               trade_id: t.id,
             });
-          if (Object.keys(extraUpdates).length)
-            await base44.entities.Trade.update(t.id, extraUpdates);
+          // the position card says so too: a breached stop that could not be
+          // sent is explained where the position is looked at, not only in the
+          // bell — the stop fired, and the exchange is what refused it
+          await base44.entities.Trade.update(t.id, {
+            ...extraUpdates,
+            close_blocked: managed.reason || "The exchange connection is unavailable — the position stays open.",
+          });
           return false;
         }
         // a locked key needs silence to clear: signed orders placed into a
@@ -532,8 +537,10 @@ export default async function (req) {
               severity: "warning",
               trade_id: t.id,
             });
-          if (Object.keys(extraUpdates).length)
-            await base44.entities.Trade.update(t.id, extraUpdates);
+          await base44.entities.Trade.update(t.id, {
+            ...extraUpdates,
+            close_blocked: "The exchange key is temporarily locked after failed attempts — the position closes once the lock clears.",
+          });
           return false;
         }
         // a margin short closes by buying the base quantity back, not selling —
@@ -606,8 +613,10 @@ export default async function (req) {
               severity: "danger",
               trade_id: t.id,
             });
-          if (Object.keys(extraUpdates).length)
-            await base44.entities.Trade.update(t.id, extraUpdates);
+          await base44.entities.Trade.update(t.id, {
+            ...extraUpdates,
+            close_blocked: sell.message || "The exchange refused this close — the position stays open.",
+          });
           return false;
         }
         if (sell.avg_price) exitPrice = sell.avg_price;
@@ -647,6 +656,8 @@ export default async function (req) {
       await base44.entities.Trade.update(t.id, {
         ...extraUpdates,
         status: "closed",
+        // the close went through: a note from an earlier refused pass is stale
+        close_blocked: null,
         exit_price: round(exitPrice, 8),
         pnl_usd: round(pnl),
         pnl_pct: round(pnlPct),

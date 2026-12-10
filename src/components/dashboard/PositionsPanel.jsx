@@ -156,6 +156,14 @@ export default function PositionsPanel({
                     {p.quote_asset === 'BTC' ? ' (BTC)' : ''}
                   </span>
                 </div>
+                {/* a stop that fired and could not be sent is said here, on the
+                    row it belongs to: the exchange refused the close or the key
+                    is not trading-enabled, and the position is still open */}
+                {p.close_blocked ? (
+                  <p className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[11px] leading-snug text-destructive">
+                    Stop could not be sent: {p.close_blocked}
+                  </p>
+                ) : null}
               </div>
             );
           })}

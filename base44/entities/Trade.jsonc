@@ -179,6 +179,10 @@
       "default": false,
       "description": "A real position the wallet sync imported from the exchange rather than one the bot bought. It carries no exchange order id but is the desk's own: the bot enforces its stop, target, trailing and loss cap and closes it with a real sell, exactly as it does a position it opened"
     },
+    "close_blocked": {
+      "type": "string",
+      "description": "Why the desk could not send this position's close, as the last pass found it: a connection that is not trading-enabled, an exchange key locked after failed attempts, or a refused sell. A stop past this row's level is then waiting on the exchange, and the position card says so until a close goes through"
+    },
     "exit_reason": {
       "type": "string",
       "enum": [
