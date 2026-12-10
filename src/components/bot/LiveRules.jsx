@@ -8,6 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { roundTo } from '@/lib/market';
+import { readTradableConnections } from '@/lib/reads';
 import { bookRuleKeys, bookRuleSet } from '@/lib/bookRules';
 import { bestRulesFor } from '@/lib/bestRules';
 import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, marginFields, pyramidFields, BtcBalanceNote, SectionTitle } from '@/components/bot/ruleFields';
@@ -92,16 +93,15 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
 
   useEffect(() => {
     let alive = true;
-    base44.entities.ExchangeConnection.filter({ status: 'connected', allow_trading: true }, { limit: 20, fields: ['id', 'exchange', 'label', 'testnet'] })
-      .then((res) => {
-        if (alive) setConnections(res.items || res || []);
+    readTradableConnections()
+      .then((rows) => {
+        if (alive) setConnections(rows);
       })
       .catch(() => {});
     return () => {
       alive = false;
     };
   }, []);
-
   const setLiveV = (key) => (value) => setLive((prev) => ({ ...prev, [key]: value }));
   const setLiveNum = (key) => (event) => setLive((prev) => ({ ...prev, [key]: event.target.value }));
 

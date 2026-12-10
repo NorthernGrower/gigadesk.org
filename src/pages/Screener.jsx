@@ -8,6 +8,7 @@ import { ErrorNotice, LoadingBlock } from '@/components/common/States';
 import BookSwitch from '@/components/desk/BookSwitch';
 import { useToast } from '@/components/ui/use-toast';
 import { ensureBotConfig, getLastBot, pageItems, scanMarket } from '@/lib/market';
+import { readWatchlist, forgetRead } from '@/lib/reads';
 
 export default function Screener() {
   const navigate = useNavigate();
@@ -58,7 +59,7 @@ export default function Screener() {
       try {
         const [config, watch] = await Promise.all([
           ensureBotConfig(),
-          base44.entities.Watchlist.filter({}, { limit: 100 }),
+          readWatchlist(),
         ]);
         const symbols = pageItems(watch).map((row) => row.symbol);
         const target = Number(config.daily_target_pct) || 2;
@@ -122,6 +123,8 @@ export default function Screener() {
         setWatchSymbols((prev) => [...prev, row.symbol]);
         toast({ title: `${row.symbol} added to your watchlist` });
       }
+      // the shared list is stale: the screener and the watchlist page read it
+      forgetRead('watchlist');
     } catch (err) {
       toast({ title: 'Watchlist update failed', description: err.message, variant: 'destructive' });
     }

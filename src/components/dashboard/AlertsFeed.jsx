@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Bell, BellRing, CheckCheck, Target, TrendingDown, TrendingUp, Zap } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
-import { pageItems } from '@/lib/market';
+import { readAlerts } from '@/lib/reads';
 import { timeAgo } from '@/lib/format';
 
 const ICONS = {
@@ -26,9 +26,8 @@ export default function AlertsFeed({ limit = 12, className = '' }) {
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
-    const rows = pageItems(
-      await base44.entities.Alert.filter({}, { sort: '-created_date', limit }),
-    );
+    // the header bell reads the same list: one shared reader serves both
+    const rows = (await readAlerts(limit)).slice(0, limit);
     setAlerts(rows);
     setLoading(false);
   };

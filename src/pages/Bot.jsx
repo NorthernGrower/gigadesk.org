@@ -12,7 +12,8 @@ import { useToast } from '@/components/ui/use-toast';
 import { fmtUsd } from '@/lib/format';
 import useSavedBalance from '@/hooks/useSavedBalance';
 import { onTradesChange } from '@/lib/live';
-import { emitBotTick, ensureBotConfig, getLastBot, pageItems, runBot, tradeAction } from '@/lib/market';
+import { emitBotTick, ensureBotConfig, getLastBot, runBot, tradeAction } from '@/lib/market';
+import { readProposed, forgetRead } from '@/lib/reads';
 
 export default function Bot() {
   const { toast } = useToast();
@@ -33,7 +34,9 @@ export default function Bot() {
   const savedBalance = useSavedBalance(connectionId, bot?.live?.connection);
 
   const loadProposed = async () => {
-    const rows = pageItems(await base44.entities.Trade.filter({ status: 'proposed' }, { sort: '-created_date', limit: 30 }));
+    // one reader for the proposals: the tick, the load and the trade listener
+    // all ask for the same list, and each of them used to spend a request
+    const rows = await readProposed();
     setProposed(rows);
   };
 
@@ -139,6 +142,8 @@ export default function Bot() {
     setBusyId(tradeId);
     try {
       await tradeAction(action, tradeId);
+      // the list this page reads is shared: a proposal just taken is stale there
+      forgetRead('trades:proposed');
       toast({ title: action === 'approve' ? 'Position opened' : 'Proposal skipped' });
       await cycle(true);
     } catch (err) {

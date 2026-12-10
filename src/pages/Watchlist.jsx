@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import { pageItems, scanMarket } from '@/lib/market';
+import { readWatchlist, forgetRead } from '@/lib/reads';
 import { fmtPct, fmtPrice } from '@/lib/format';
 
 export default function Watchlist() {
@@ -25,7 +26,7 @@ export default function Watchlist() {
     setLoading(true);
     setError(null);
     try {
-      const watch = pageItems(await base44.entities.Watchlist.filter({}, { sort: 'created_date', limit: 100 }));
+      const watch = await readWatchlist();
       setItems(watch);
       if (watch.length) {
         const board = await scanMarket({
@@ -60,6 +61,8 @@ export default function Watchlist() {
         toast({ title: `${value} is already on your watchlist` });
       } else {
         await base44.entities.Watchlist.create({ symbol: value, name: value });
+        // the shared list is stale: the page and the screener both read it
+        forgetRead('watchlist');
         setSymbol('');
         await refresh();
       }
@@ -73,6 +76,8 @@ export default function Watchlist() {
   const remove = async (item) => {
     try {
       await base44.entities.Watchlist.delete(item.id);
+      // the shared list is stale: the page and the screener both read it
+      forgetRead('watchlist');
       setItems((prev) => prev.filter((row) => row.id !== item.id));
       setRows((prev) => prev.filter((row) => row.symbol !== item.symbol));
     } catch (err) {

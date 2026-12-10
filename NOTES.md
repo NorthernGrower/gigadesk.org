@@ -73,6 +73,17 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Findings
 
+- **The page spent its read allowance in one burst (found 2026-12-08).**
+  The app allows 30 entity requests a minute for one caller, and the header
+  bell, the desk feed, the Bot page's proposals, the watchlist page, the screener
+  and the rules panel each read their list on their own: a load answered "Rate
+  limit exceeded: entity_scan allows 30 requests per 60s". `src/lib/reads.js`
+  now serves one request per list — a caller arriving while one is in flight
+  waits on it, a re-read inside the window gets the copy already fetched, and a
+  write marks its list stale. Wired: alerts (bell + feed), proposed trades
+  (Bot page), the watchlist (watchlist page + screener) and the tradable
+  connections (ticket + live rules). `EquityPanel` already cached its history.
+
 - **The paper books' risk brake stopped them for good (found 2026-12-08).**
   `riskState` stops a book at a 10% drawdown, a 3% day's loss, six losses in a
   row or 60% deployed — thresholds the rules panel does not show — and the paper

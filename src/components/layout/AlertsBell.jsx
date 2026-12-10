@@ -4,6 +4,7 @@ import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { pageItems } from '@/lib/market';
+import { readAlerts, forgetRead } from '@/lib/reads';
 import { timeAgo } from '@/lib/format';
 
 const ICONS = {
@@ -44,7 +45,9 @@ export default function AlertsBell() {
   const [open, setOpen] = useState(false);
 
   const load = async () => {
-    const rows = pageItems(await base44.entities.Alert.filter({}, { sort: '-created_date', limit: 15 }));
+    // the desk feed below reads the same list: one shared reader serves both,
+    // so a page with the bell and the feed spends one request, not two
+    const rows = await readAlerts(15);
     // alerts written before desk labels existed: their trade tells the desk —
     // a real-money trade is live, anything else belongs to the paper desk
     const missing = rows.filter((a) => !a.mode && a.trade_id);
@@ -101,11 +104,14 @@ export default function AlertsBell() {
     if (!unread.length) return;
     await Promise.all(unread.map((a) => base44.entities.Alert.update(a.id, { read: true })));
     setAlerts((prev) => prev.map((a) => ({ ...a, read: true })));
+    // the shared copy is stale now: the next reader asks the server
+    forgetRead('alerts:newest');
   };
 
   const deleteAlert = async (id) => {
     await base44.entities.Alert.delete(id);
     setAlerts((prev) => prev.filter((a) => a.id !== id));
+    forgetRead('alerts:newest');
   };
 
   const deleteAll = async () => {

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import { ensureBotConfig, emitBotTick, roundTo } from '@/lib/market';
+import { readTradableConnections } from '@/lib/reads';
 import { fmtPrice, fmtUsd } from '@/lib/format';
 
 // Shorting needs a margin-capable API the desk can place through: Kraken's
@@ -23,7 +24,7 @@ export default function TradeTicket({ snapshot, onOpened }) {
     let alive = true;
     (async () => {
       try {
-        const conns = await base44.entities.ExchangeConnection.filter({ status: 'connected', allow_trading: true });
+        const conns = await readTradableConnections();
         const rows = Array.isArray(conns) ? conns : conns.items || [];
         const capable = rows.some((c) => SHORT_CAPABLE.has(c.exchange));
         if (alive) {
