@@ -73,6 +73,21 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Findings
 
+- **The paper books' risk brake stopped them for good (found 2026-12-08).**
+  `riskState` stops a book at a 10% drawdown, a 3% day's loss, six losses in a
+  row or 60% deployed — thresholds the rules panel does not show — and the paper
+  books read the same state as the live ones. A paper desk stopped by one sat
+  with its top picks switched on and seven of them over its bar and opened
+  nothing, every cycle, until it was reset. Reproduced off-device with the real
+  cycle: six closed paper Bitcoin losses, 23 coins scanned, seven picks over the
+  bar, "The paper Bitcoin book's own risk brake is on", no entries.
+  The paper books now read `paperRiskState`: the same thresholds, but the brake
+  only halves the size — it never stops the book. With that state the same run
+  opens GRT, XRP, DOT, XLM longs at $9,755 (half size) and COMP short. The
+  live books keep the full brake, because the money there is real, and a risk
+  read that breaks leaves the paper books at half size with the reason on the
+  desk instead of stopping them.
+
 - **Every full cycle threw at its entries stage (found and proven 2026-12-08).**
   The paper Bitcoin book's report read `already`, which was declared inside its
   own `try` — so after the entries the name was not defined, and the cycle

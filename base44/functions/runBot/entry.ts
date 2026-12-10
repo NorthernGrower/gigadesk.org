@@ -19,7 +19,7 @@ import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
-import { capPositionSize, losingStreak, riskState, seedBaseline, singleExit, lockArmed, lockPeak, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
+import { capPositionSize, losingStreak, riskState, paperRiskState, seedBaseline, singleExit, lockArmed, lockPeak, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
 // every live order goes out under an intent: one identity per order, so a retry
 // after a timeout is the same order to the venue and never a duplicate position
 import { sendWithIntent } from "../../shared/intents.ts";
@@ -1787,9 +1787,12 @@ export default async function (req) {
           .sort((a, b) => String(b.closed_at || "").localeCompare(String(a.closed_at || "")));
         const riskDayStart = Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
         // one function, run over one book's trades and one book's bankroll: a
-        // dollar drawdown can not stop a Bitcoin entry, or the other way round
-        const bookState = (rows, bookStart, quote) =>
-          riskState({
+        // dollar drawdown can not stop a Bitcoin entry, or the other way round.
+        // A paper book's brakes cut its size and never stop it (paperRiskState):
+        // the rules panel states no drawdown, day-loss or streak switch, and a
+        // paper desk stopped by one sat idle with its picks on.
+        const bookState = (rows, bookStart, quote, paper = false) =>
+          (paper ? paperRiskState : riskState)({
             starting_balance: bookStart,
             realized_pnl_total: rows.reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0),
             realized_pnl_today: rows
@@ -1800,8 +1803,11 @@ export default async function (req) {
               .reduce((a, t) => a + (Number(t.size_usd) || 0), 0),
             losing_streak: losingStreak(rows),
           });
-        paperRisk = bookState(paperClosed, Number(config.starting_balance) || 10000, "USD");
-        btcRisk = bookState(btcClosed, btcStart, "BTC");
+        // the paper books' brakes cut their size and never stop them: the rules
+        // panel states no drawdown, day-loss or streak switch, and a paper desk
+        // stopped by one sat idle with its top picks on and over its bar
+        paperRisk = bookState(paperClosed, Number(config.starting_balance) || 10000, "USD", true);
+        btcRisk = bookState(btcClosed, btcStart, "BTC", true);
 
         // ---- the live dollar book's brake, on the same thresholds every other
         // book uses (RISK_DEFAULTS). The live account has no stored equity
@@ -1846,11 +1852,11 @@ export default async function (req) {
       } catch (err) {
         riskError = String((err && err.message) || err);
         console.log(`risk check failed: ${riskError}`);
-        // both books fail closed: a risk read that broke can not be trusted to
-        // size anything, in either currency
+        // the paper books are only cut, never stopped: a risk read that broke
+        // leaves them trading at half size, with the reason on the desk
         paperRisk = {
-          size_multiplier: 0,
-          block_entries: true,
+          size_multiplier: 0.5,
+          block_entries: false,
           reason: `risk check failed (${riskError})`,
           drawdown_pct: 0,
           realized_pnl_today: 0,
@@ -1860,8 +1866,8 @@ export default async function (req) {
         btcRisk = { ...paperRisk };
         // the live books fail closed with them: a risk read that broke is not
         // trusted to size a real order
-        liveRisk = { ...paperRisk };
-        liveBtcRisk = { ...paperRisk };
+        liveRisk = { size_multiplier: 0, block_entries: true, reason: `risk check failed (${riskError})`, drawdown_pct: 0, realized_pnl_today: 0, losing_streak: 0, deployed_usd: 0 };
+        liveBtcRisk = { ...liveRisk };
       }
       const riskPct = Math.min(
         25,

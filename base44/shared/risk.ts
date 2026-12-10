@@ -115,6 +115,21 @@ export function riskState(input: RiskInput): RiskState {
 }
 
 /**
+ * A paper book's risk state: the same thresholds, but the brake only ever cuts
+ * the size — it never stops the book. The rules panel has no drawdown, day-loss
+ * or streak switch, so a threshold it does not state is a smaller position, not
+ * a silent stop that leaves a paper desk idle from then on. A paper desk braked
+ * at six losses sat with its top picks switched on and them over its bar and
+ * opened nothing. The live books keep the full state, because the money there is
+ * real.
+ */
+export function paperRiskState(input: RiskInput): RiskState {
+  const state = riskState(input);
+  if (!state.block_entries) return state;
+  return { ...state, block_entries: false, size_multiplier: 0.5 };
+}
+
+/**
  * Cap one position to a share of equity. Returns the size to use, which is never
  * larger than what sizing already asked for.
  */
