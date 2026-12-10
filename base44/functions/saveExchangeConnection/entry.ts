@@ -60,6 +60,13 @@ export default async function(req) {
     const existing = await base44.entities.ExchangeConnection.filter({ exchange }, { limit: 10 });
     const mine = (existing.items || []).find((c) => c.created_by_id === user.id) || null;
 
+    // re-saving the same exchange's key never switches its trading off: the form
+    // starts with the switch off, so re-pasting a key to fix a read (or after a
+    // token change) saved a connection that had always traded as
+    // trading-disabled, and every close was then refused with "Kraken has trading
+    // disabled". Turning it off is the card's own switch, which says so.
+    const allowTradingNow = allowTrading || (mine && mine.allow_trading === true);
+
     const label = (String(body.label || '').trim() || meta.name).slice(0, 60);
     // a refusal at the exchange's edge never reached the exchange: nothing was
     // sent and the key was never tried, so it is saved with plain words — one
@@ -77,7 +84,7 @@ export default async function(req) {
       passphrase: await encryptSecret(passphrase),
       label,
       testnet,
-      allow_trading: allowTrading,
+      allow_trading: Boolean(allowTradingNow),
       status: account.ok ? 'connected' : transient && verified ? 'unreachable' : 'error',
       status_message: (transient ? pauseReason(label, detail) : account.message).slice(0, 600),
       can_trade: account.canTrade,

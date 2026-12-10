@@ -73,6 +73,15 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Findings
 
+- **Re-pasting a key silently switched live trading off (found 2026-12-08).**
+  The connection form starts with "Allow live trading" off, and
+  `saveExchangeConnection` wrote that switch from the form, so re-saving the
+  same Kraken key — to fix a read, or after the token changed — turned a
+  connection that had always traded into "Kraken has trading disabled". Every
+  real close was then refused, and a breached stop stayed open. A re-save now
+  keeps the switch a connection already had on; turning it off is the card's own
+  switch, and turning it on is the card's Enable trading, both without the key.
+
 - **A live stop fired, and the exchange refused the close (found 2026-12-08).**
   The stop is not the broken part: the cycle checks it, and for a real position
   it then sends a real sell. When that cannot go out — the account is not
