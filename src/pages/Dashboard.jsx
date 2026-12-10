@@ -487,6 +487,16 @@ export default function Dashboard() {
             />
           </div>
 
+          {/* why this book took nothing, in the cycle's own words, right under
+              its figures: the switch, the board, the score bar, V3's daily
+              gates or a pick waiting for approval. A quiet Bitcoin book is then
+              explained where it is looked at, not below the ledger */}
+          {btcMode && bot?.light !== true && btc.paper_blocked_reason ? (
+            <p className="rounded-xl border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-[11px] leading-snug text-amber-300">
+              {btc.paper_blocked_reason}
+            </p>
+          ) : null}
+
           <TodayProgress
             realizedToday={view.realizedToday}
             dailyGoal={view.dailyGoal}
@@ -504,8 +514,10 @@ export default function Dashboard() {
                 positions={bookPositions}
                 targetPct={dailyTargetPct}
                 allowStored={!btcMode}
-                // the Bitcoin book takes longs only, so its desk shows one pick
-                allowShorts={!btcMode}
+                // the paper Bitcoin book shorts when its own rules allow it, so
+                // its desk shows the shorts it can take — the same list the
+                // cycle buys from
+                allowShorts
                 onOpenChart={(symbol) => navigate(`/coin/${symbol}${btcMode ? '?quote=BTC' : ''}`)}
                 onAnalyze={(symbol) => navigate(`/coin/${symbol}?ai=1${btcMode ? '&quote=BTC' : ''}`)}
               />
