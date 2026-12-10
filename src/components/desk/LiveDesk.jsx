@@ -11,8 +11,6 @@ import {
   XCircle,
 } from 'lucide-react';
 import StatCard from '@/components/common/StatCard';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import MarketPulse from '@/components/dashboard/MarketPulse';
 import PositionsPanel from '@/components/dashboard/PositionsPanel';
 import EquityPanel from '@/components/dashboard/EquityPanel';
@@ -37,7 +35,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { base44 } from '@/api/base44Client';
 import useSavedBalance from '@/hooks/useSavedBalance';
-import { emitBotTick, runBot, tradeAction } from '@/lib/market';
+import { emitBotTick, runBot } from '@/lib/market';
 import { edgeRefused } from '@/lib/live';
 import { fmtPct, fmtUsd } from '@/lib/format';
 import { formatDistanceToNowStrict } from 'date-fns';
@@ -78,30 +76,6 @@ export default function LiveDesk({
   const navigate = useNavigate();
   const { toast } = useToast();
   const [toggling, setToggling] = useState(false);
-  // the Bitcoin desk's own sale: the account's bitcoin converted into the
-  // account's dollars. Only this book can do it — the order path refuses the
-  // same sale from the dollar book, so the button lives here and nowhere else.
-  const [sellOpen, setSellOpen] = useState(false);
-  const [sellAmount, setSellAmount] = useState('');
-  const [selling, setSelling] = useState(false);
-
-  const sellBtc = async () => {
-    setSelling(true);
-    try {
-      const wanted = Number(sellAmount) || 0;
-      const result = await tradeAction('sell_btc', '', wanted > 0 ? { btc: wanted } : {});
-      toast({
-        title: `Sold ${result.sold_btc} BTC`,
-        description: `${fmtUsd(result.sold_usd)} into the account's cash at ${fmtUsd(result.price)}. The desk picks the new balances up on its next cycle.`,
-      });
-      setSellOpen(false);
-      setSellAmount('');
-    } catch (err) {
-      toast({ title: 'Could not sell the bitcoin', description: err.message, variant: 'destructive' });
-    } finally {
-      setSelling(false);
-    }
-  };
 
   const live = bot?.live || {};
   const connection = live.connection;
@@ -481,137 +455,9 @@ export default function LiveDesk({
           />
 
           {btcMode ? (
-            // the account's own Bitcoin, summarised above the same equity chart
-            // the dollar desk has — drawn from this book's own candles
-            <>
-            <div className="surface p-4">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[10px] uppercase tracking-[0.16em] text-amber-300">Bitcoin account</p>
-                {/* the switch that decides whether this book can trade at all:
-                    showing it here means an idle Bitcoin book says why */}
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] uppercase ${
-                    btc.live_on ? 'bg-primary/15 text-primary' : 'bg-secondary text-muted-foreground'
-                  }`}
-                >
-                  {btc.live_on ? 'BTC markets on' : 'BTC markets off'}
-                </span>
-              </div>
-              {/* why this book is idle, in the cycle's own words: the switch, the
-                  venue, the key, the Bitcoin to spend, its slots, its brake, the
-                  score bar or a pick waiting for approval. It was only on the Bot
-                  page's rules panel, so an idle Bitcoin desk looked broken. */}
-              {btc.blocked_reason ? (
-                <p className="mt-2 rounded-lg border border-amber-400/30 bg-amber-400/5 px-2.5 py-1.5 text-[11px] leading-snug text-amber-300">
-                  {btc.blocked_reason}
-                </p>
-              ) : null}
-              <div className="mt-2 grid grid-cols-2 gap-3">
-                <div>
-                  <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Bitcoin held</p>
-                  <p className="num mt-1 text-base font-semibold">
-                    {btcBalance > 0 ? `${btcBalance} BTC` : '0 BTC'}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Worth</p>
-                  <p className="num mt-1 text-base font-semibold">{fmtUsd(btcBalanceUsd)}</p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Deployed</p>
-                  <p className="num mt-1 text-base font-semibold">{fmtUsd(view.exposure)}</p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Positions</p>
-                  <p className="num mt-1 text-base font-semibold">{view.openCount}</p>
-                </div>
-              </div>
-              {/* the figure the entries are actually sized from, beside the
-                  holding it comes out of: the share of the spot Bitcoin this
-                  book may deploy, under its own cap */}
-              {btc.spendable_btc != null ? (
-                <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
-                  Usable for entries: {btc.spendable_btc} BTC
-                  {btcRate > 0 ? ` (${fmtUsd(Number(btc.spendable_usd) || 0)})` : ''} ·{' '}
-                  {Number(btc.use_pct) || 100}% of the holding
-                  {Number(btc.cap_btc) > 0 ? `, capped at ${btc.cap_btc} BTC` : ''}
-                </p>
-              ) : null}
-              {/* the Bitcoin longs on the board, best first, each with what became
-                  of it, against the bar this book reads from its own rules. The
-                  bar is never guessed: it is the one on the rules page, printed
-                  beside the scores it was measured against. */}
-              {btc.picks && btc.picks.length ? (
-                <div className="mt-3 space-y-1 border-t border-border/50 pt-2">
-                  <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                    Bitcoin picks on the board · bar {btc.score_bar ?? '—'}
-                  </p>
-                  {btc.picks.map((p) => (
-                    <p key={p.symbol} className="flex items-baseline justify-between gap-2 text-[11px]">
-                      <span className={`num ${p.over_bar ? 'text-foreground' : 'text-muted-foreground'}`}>
-                        {p.symbol} · {p.side || 'long'} · {p.score}
-                      </span>
-                      <span className="text-right text-muted-foreground">{p.outcome}</span>
-                    </p>
-                  ))}
-                </div>
-              ) : null}
-              {/* Selling is this book's own action: the account's bitcoin is
-                  what it is funded from, and the dollar desk is refused the
-                  same sale by the order path itself. */}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
-                <p className="min-w-0 flex-1 text-[11px] leading-snug text-muted-foreground">
-                  Sell bitcoin for dollars at market. The dollars land in the account's cash; this desk is the only one
-                  allowed to do it.
-                </p>
-                <AlertDialog open={sellOpen} onOpenChange={setSellOpen}>
-                  <AlertDialogTrigger asChild>
-                    <Button size="sm" variant="outline" className="h-7 gap-1.5 text-[11px]" disabled={!(btcBalance > 0) || selling}>
-                      {selling ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-                      Sell BTC
-                    </Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Sell bitcoin for dollars?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        A market sale of {sellAmount || 'all of it'} BTC on {connection?.label || 'your exchange'}. The bitcoin
-                        leaves the account and the dollars arrive as its cash. A real order — it cannot be undone.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Bitcoin to sell</Label>
-                      <Input
-                        className="num"
-                        inputMode="decimal"
-                        value={sellAmount}
-                        onChange={(e) => setSellAmount(e.target.value)}
-                        placeholder={String(btcBalance)}
-                      />
-                      <p className="text-[11px] leading-snug text-muted-foreground">
-                        You hold {btcBalance} BTC{btcRate > 0 ? ` (${fmtUsd(btcBalanceUsd)})` : ''}. Leave it blank to sell
-                        all of it.
-                      </p>
-                    </div>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel disabled={selling}>Cancel</AlertDialogCancel>
-                      <AlertDialogAction
-                        disabled={selling}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          sellBtc();
-                        }}
-                      >
-                        {selling ? 'Selling…' : 'Sell'}
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-              </div>
-            </div>
-            {/* the same equity chart the dollar desk has, drawn from this
-                book's own candles in bitcoin: its holding plus its open legs'
-                P&L, marked to market */}
+            // the same equity chart the dollar desk has, drawn from this book's
+            // own candles in bitcoin: its holding plus its open legs' P&L, marked
+            // to market
             <EquityPanel
               desk="live"
               book="BTC"
@@ -625,7 +471,6 @@ export default function LiveDesk({
               }
               dailyTargetPct={btcDayPct}
             />
-          </>
           ) : (
             <EquityPanel
               desk="live"
