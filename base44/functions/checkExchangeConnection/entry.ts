@@ -36,6 +36,16 @@ export default async function(req) {
       return Response.json({ error: 'Connection not found' }, { status: 404 });
     }
 
+    // the trading switch on the connection's own card: it is stored on the row,
+    // so it is set here without asking for the key again — a key is never
+    // re-pasted to turn trading back on. Read before the pause below, because a
+    // paused row must still be able to turn its switch off.
+    const wantTrading = typeof body.allow_trading === 'boolean' ? body.allow_trading : null;
+    if (wantTrading !== null) {
+      await base44.entities.ExchangeConnection.update(id, { allow_trading: wantTrading });
+      conn.allow_trading = wantTrading;
+    }
+
     // a key in backoff is left alone: every retry during the pause counts
     // toward the exchange-side lockout and keeps it alive. The saved balance
     // and status travel back unchanged instead. A manual verify (force) is

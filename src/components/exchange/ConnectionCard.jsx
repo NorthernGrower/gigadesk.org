@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, KeyRound, PauseCircle, RefreshCw, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, KeyRound, PauseCircle, RefreshCw, ShieldAlert, ShieldCheck, Trash2, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { EXCHANGE_META } from './meta';
 import { edgeRefused, edgeRefusalWords } from '@/lib/live';
@@ -9,7 +9,7 @@ const fmt = (n) => {
   return v >= 1000 ? v.toLocaleString(undefined, { maximumFractionDigits: 0 }) : v.toLocaleString(undefined, { maximumFractionDigits: 6 });
 };
 
-export default function ConnectionCard({ conn, busy, onCheck, onRemove, onConvert }) {
+export default function ConnectionCard({ conn, busy, onCheck, onRemove, onConvert, onTrading }) {
   const [confirming, setConfirming] = useState(false);
   const [confirmConvert, setConfirmConvert] = useState(false);
   const meta = EXCHANGE_META[conn.exchange] || { name: conn.exchange };
@@ -99,6 +99,24 @@ export default function ConnectionCard({ conn, busy, onCheck, onRemove, onConver
                 Convert {fiat.asset} to USD
               </Button>
             )
+          )}
+          {/* the switch is the connection's own, and it is set without the key:
+              a key saved with trading off is turned on here, never re-pasted */}
+          {onTrading && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => onTrading(conn)}
+              title={
+                conn.allow_trading
+                  ? 'Stop sending real orders through this key — open positions keep being managed'
+                  : 'Let the desk send real orders through this key, its stops and exits included'
+              }
+            >
+              {conn.allow_trading ? <ShieldCheck className="h-3.5 w-3.5" /> : <ShieldAlert className="h-3.5 w-3.5" />}
+              {conn.allow_trading ? 'Disable trading' : 'Enable trading'}
+            </Button>
           )}
           <Button variant="outline" size="sm" disabled={busy} onClick={() => onCheck(conn)}>
             <RefreshCw className={busy ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} />

@@ -35,6 +35,35 @@ export default function ConnectionsManager({ showSafety = false }) {
     setConnections((list) => [conn, ...list.filter((c) => c.id !== conn.id)]);
   };
 
+  // the trading switch is the connection's own, and it is set without the key:
+  // a key that was saved with trading off is turned on here, never re-pasted
+  const handleTrading = async (conn) => {
+    setBusyId(conn.id);
+    const next = conn.allow_trading !== true;
+    try {
+      const res = await base44.functions.invoke('checkExchangeConnection', {
+        id: conn.id,
+        allow_trading: next,
+        // the switch is its own write: a paused row may still be flipped
+        force: true,
+      });
+      const data = res && res.data ? res.data : res;
+      if (data.connection) upsert(data.connection);
+      else setConnections((list) => list.map((c) => (c.id === conn.id ? { ...c, allow_trading: next } : c)));
+      toast({
+        title: next ? 'Live trading enabled' : 'Live trading disabled',
+        description: next
+          ? 'The desk may send real orders through this key — its stops and exits included.'
+          : 'No real order will go out through this key; open positions keep being managed by the desk.',
+        variant: next ? undefined : 'destructive',
+      });
+    } catch (e) {
+      toast({ title: 'Could not change trading', description: (e && e.message) || '', variant: 'destructive' });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleCheck = async (conn) => {
     setBusyId(conn.id);
     try {
@@ -125,7 +154,7 @@ export default function ConnectionsManager({ showSafety = false }) {
           </div>
         ) : (
           connections.map((conn) => (
-            <ConnectionCard key={conn.id} conn={conn} busy={busyId === conn.id} onCheck={handleCheck} onRemove={handleRemove} onConvert={handleConvert} />
+            <ConnectionCard key={conn.id} conn={conn} busy={busyId === conn.id} onCheck={handleCheck} onRemove={handleRemove} onConvert={handleConvert} onTrading={handleTrading} />
           ))
         )}
       </div>

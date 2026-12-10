@@ -119,7 +119,7 @@ export default function ConnectionForm({ onSaved }) {
               {form.allow_trading ? <ShieldAlert className="h-4 w-4 text-destructive" /> : <ShieldCheck className="h-4 w-4 text-primary" />}
               Allow live trading
             </p>
-            <p className="text-xs text-muted-foreground">Stored on the connection; order placement is wired in a later step.</p>
+            <p className="text-xs text-muted-foreground">Stored on the connection and switchable on its card afterwards, so the key is never re-pasted to turn it on.</p>
           </div>
           <Switch checked={form.allow_trading} onCheckedChange={(v) => set('allow_trading', v)} disabled={saving} />
         </div>
