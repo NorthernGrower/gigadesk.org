@@ -8,7 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { roundTo } from '@/lib/market';
-import { readTradableConnections } from '@/lib/reads';
+import { readConnections } from '@/lib/reads';
 import { bookRuleKeys, bookRuleSet } from '@/lib/bookRules';
 import { bestRulesFor } from '@/lib/bestRules';
 import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, marginFields, pyramidFields, BtcBalanceNote, SectionTitle } from '@/components/bot/ruleFields';
@@ -93,7 +93,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
 
   useEffect(() => {
     let alive = true;
-    readTradableConnections()
+    // every connection, not only the trading-enabled ones: a key whose switch is
+    // off was missing from the list, so the account looked gone
+    readConnections()
       .then((rows) => {
         if (alive) setConnections(rows);
       })
@@ -102,6 +104,26 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       alive = false;
     };
   }, []);
+
+  // the switch is the connection's own and is stored on it: turning it on here
+  // never asks for the key again. The desk may then send real orders through it,
+  // its stops and exits included.
+  const enableTrading = async (id) => {
+    setSaving('trading');
+    try {
+      await base44.functions.invoke('checkExchangeConnection', { id, allow_trading: true, force: true });
+      setConnections(await readConnections(true));
+      toast({
+        title: 'Live trading enabled',
+        description: 'The desk may now send real orders through this key — a breached stop closes on the next pass.',
+      });
+      if (onSaved) onSaved();
+    } catch (err) {
+      toast({ title: 'Could not enable trading', description: err.message, variant: 'destructive' });
+    } finally {
+      setSaving(null);
+    }
+  };
   const setLiveV = (key) => (value) => setLive((prev) => ({ ...prev, [key]: value }));
   const setLiveNum = (key) => (event) => setLive((prev) => ({ ...prev, [key]: event.target.value }));
 
@@ -253,7 +275,7 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       />
       {live.real_orders_enabled ? (
         <div className="space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-3">
-          <Field label="Exchange account" hint="Verified connections with trading enabled appear here.">
+          <Field label="Exchange account" hint="Every verified connection appears here; one with trading off says so, and it can be turned on below.">
             <Select value={live.real_connection_id || undefined} onValueChange={setLiveV('real_connection_id')}>
               <SelectTrigger>
                 <SelectValue placeholder="Choose an account" />
@@ -263,11 +285,32 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
                   <SelectItem key={c.id} value={c.id}>
                     {c.label || EXCHANGE_LABELS[c.exchange] || c.exchange}
                     {c.testnet ? ' (testnet)' : ''}
+                    {c.allow_trading !== true ? ' · trading off' : ''}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </Field>
+          {/* the picked account's switch, said where the account is chosen: a
+              key with trading off cannot send a real order, its own stop and
+              exit included, and the switch is turned on here without the key */}
+          {(() => {
+            const picked = connections.find((c) => c.id === live.real_connection_id);
+            if (!picked || picked.allow_trading === true) return null;
+            const name = picked.label || EXCHANGE_LABELS[picked.exchange] || picked.exchange;
+            return (
+              <div className="space-y-2 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2">
+                <p className="text-[11px] leading-snug text-amber-300">
+                  {name} has trading switched off, so no real order can go through it — a breached stop or an exit
+                  included. Turn it on here; the key is not asked for again.
+                </p>
+                <Button size="sm" variant="outline" disabled={saving === 'trading'} onClick={() => enableTrading(picked.id)}>
+                  {saving === 'trading' ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : null}
+                  Enable trading on {name}
+                </Button>
+              </div>
+            );
+          })()}
           <p className="text-[11px] leading-snug text-muted-foreground">
             Each real order is sized by Risk per trade % of the account's spendable balance, risked between entry and stop. Market orders only; real fills are tracked separately from the paper balance.
           </p>

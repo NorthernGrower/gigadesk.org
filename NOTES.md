@@ -73,6 +73,14 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Findings
 
+- **The account dropdown emptied itself (found 2026-12-08).** The live rules
+  page listed only connections with `status: connected` and `allow_trading: true`,
+  so the moment a key's trading switch read off its account vanished from the
+  list — the page showed an empty "Exchange account" and the desk looked like it
+  had no key at all. The list now holds every connection, marks the ones with
+  trading off, and the page turns that switch on where the account is picked (a
+  write on the connection, so the key is not asked for again).
+
 - **Re-pasting a key silently switched live trading off (found 2026-12-08).**
   The connection form starts with "Allow live trading" off, and
   `saveExchangeConnection` wrote that switch from the form, so re-saving the

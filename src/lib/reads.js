@@ -75,3 +75,25 @@ export const readTradableConnections = () =>
       ),
     ),
   );
+
+/**
+ * Every connection of the owner's, whether its trading switch is on or not: the
+ * live rules page lists them all, so a key whose switch is off is still pickable
+ * there and the page can say why it cannot trade — listing only the trading ones
+ * made the account dropdown empty and the desk look like it had no key at all.
+ */
+export const readConnections = (fresh = false) => {
+  if (fresh) forgetRead('connections:all');
+  return readOnce('connections:all', 60000, async () =>
+    pageItems(
+      await base44.entities.ExchangeConnection.filter(
+        {},
+        {
+          sort: '-created_date',
+          limit: 50,
+          fields: ['id', 'exchange', 'label', 'testnet', 'allow_trading', 'status'],
+        },
+      ),
+    ),
+  );
+};
