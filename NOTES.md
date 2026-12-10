@@ -73,6 +73,15 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Findings
 
+- **The stop-loss works, checked off-device (2026-12-08).** Two open paper
+  positions whose stop the market had crossed, one in each book, and two that had
+  not: the run closes exactly those two, at the stop's own price — a dollar long
+  NEAR entered at 3.2 with its stop at 3.05 closed at 3.05 for −$140.63 (−4.69%)
+  while the market was at 2.73, and a Bitcoin-book short DOT at 0.0000108 for
+  −$782.40 (−7.98%) — each with its alert and its lesson. The ETH long and the
+  SOL long stayed open, marked. Both books' cash went back to the book that paid
+  for them.
+
 - **The page spent its read allowance in one burst (found 2026-12-08).**
   The app allows 30 entity requests a minute for one caller, and the header
   bell, the desk feed, the Bot page's proposals, the watchlist page, the screener
