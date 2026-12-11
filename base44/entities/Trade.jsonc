@@ -52,6 +52,10 @@
     "stop_price": {
       "type": "number"
     },
+    "lock_price": {
+      "type": "number",
+      "description": "The level the owner's profit lock is holding on this open position: the best run's kept share, written every pass while it is armed. The lock is the exit then — it overrides the horizon and every other exit — so the desk shows this level beside the opening stop rather than leaving a followed run looking untouched"
+    },
     "risk_pct": {
       "type": "number",
       "description": "The risk the position was opened with, in percent of its entry: the distance from the fill to its first stop. Fixed at open, because the stop later trails up to break-even and the R multiple must divide by what was risked, not by what is left"

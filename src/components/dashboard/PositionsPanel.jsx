@@ -152,7 +152,8 @@ export default function PositionsPanel({
                           : 'This position has no fixed target'
                     }
                   >
-                    stop {fmtPrice(p.stop_price)} · {exitLine(p)}
+                    stop {fmtPrice(p.stop_price)}
+                    {Number(p.lock_price) > 0 ? ` · lock ${fmtPrice(p.lock_price)}` : ''} · {exitLine(p)}
                     {p.quote_asset === 'BTC' ? ' (BTC)' : ''}
                   </span>
                 </div>

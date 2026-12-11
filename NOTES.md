@@ -73,6 +73,15 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Findings
 
+- **The profit lock was following the trade, invisibly (checked 2026-12-08).** A
+  V3 long 40 hours old and up 5.91%, with the lock on (arm 3%, keep 80%), stays
+  open: the lock is armed, so the 15-bar horizon no longer cuts it, and it exits
+  at the level the lock keeps — entry plus 80% of the run. What the desk showed
+  was only the opening stop, unchanged, so a followed run looked untouched. The
+  cycle now writes that level on the row (`lock_price`) every pass it is armed,
+  and the position card prints `· lock <level>` beside its stop. A lock-exit that
+  the exchange refuses still says so on the card under the stop.
+
 - **The account dropdown emptied itself (found 2026-12-08).** The live rules
   page listed only connections with `status: connected` and `allow_trading: true`,
   so the moment a key's trading switch read off its account vanished from the

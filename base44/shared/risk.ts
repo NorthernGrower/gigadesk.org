@@ -446,11 +446,14 @@ export function singleExit(input: {
   const lockOn = !!(input && input.lockOn);
   const lockArmPct = Number(input && input.lockArmPct) || 0;
   let locked = false;
+  // the level the lock is holding, for the desk: a run the lock has taken over
+  // keeps its opening stop on the row, so without this the trailing is invisible
+  let lockStop: number | null = null;
   if (s > 0 && px > 0 && (up ? px <= s : px >= s)) {
-    return { exit: true, reason: "stop", price: s, bars_held: barsHeld };
+    return { exit: true, reason: "stop", price: s, bars_held: barsHeld, lock_stop: null };
   }
   if (cap > 0 && gainPct <= -cap) {
-    return { exit: true, reason: "max_loss", price: px, bars_held: barsHeld };
+    return { exit: true, reason: "max_loss", price: px, bars_held: barsHeld, lock_stop: null };
   }
   // booking a run: two ways, and the desk's switch picks between them.
   //
@@ -486,8 +489,9 @@ export function singleExit(input: {
       const locked_gain = peakPct * (keepPct / 100);
       const level = up ? e * (1 + locked_gain / 100) : e * (1 - locked_gain / 100);
       // the stop sits at the level the lock keeps, and only ever raises
+      lockStop = level;
       if (up ? px <= level : px >= level) {
-        return { exit: true, reason: "trailing", price: level, bars_held: barsHeld, locked: true };
+        return { exit: true, reason: "trailing", price: level, bars_held: barsHeld, locked: true, lock_stop: level };
       }
     }
   } else if (unit > 0 && peakPx > 0) {
@@ -495,7 +499,7 @@ export function singleExit(input: {
     if (peakR >= EXIT_ARM_R) {
       const booked = up ? peakPx - EXIT_GIVE_R * unit : peakPx + EXIT_GIVE_R * unit;
       if (up ? px <= booked : px >= booked) {
-        return { exit: true, reason: "trailing", price: booked, bars_held: barsHeld };
+        return { exit: true, reason: "trailing", price: booked, bars_held: barsHeld, lock_stop: null };
       }
     }
   }
@@ -504,7 +508,7 @@ export function singleExit(input: {
   // never cuts it. Before it arms, every exit manages the trade as it always
   // did. Stop and loss cap above still protect the position at every moment.
   if (openedMs && barsHeld >= horizon && !locked) {
-    return { exit: true, reason: "time", price: px, bars_held: barsHeld };
+    return { exit: true, reason: "time", price: px, bars_held: barsHeld, lock_stop: lockStop };
   }
-  return { exit: false, reason: null, price: px, bars_held: barsHeld };
+  return { exit: false, reason: null, price: px, bars_held: barsHeld, lock_stop: lockStop };
 }

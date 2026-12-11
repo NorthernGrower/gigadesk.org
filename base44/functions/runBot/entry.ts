@@ -967,6 +967,8 @@ export default async function (req) {
           v3Marks.mae_price = round(v3Ride.mae, 8);
         }
         if (Object.keys(v3Marks).length) pendingMarks.push({ id: t.id, ...v3Marks });
+        // the level the lock is following on this row too (see the plain branch)
+        if (v3Rule.lock_stop > 0) pendingMarks.push({ id: t.id, lock_price: round(v3Rule.lock_stop, 8) });
         const v3Qty = Number(t.quantity) || 0;
         const v3Size = Number(t.size_usd) || 0;
         const v3InQuote = side === "long" ? (price - entry) * v3Qty : (entry - price) * v3Qty;
@@ -1047,6 +1049,10 @@ export default async function (req) {
         maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
         ...deskLock,
       });
+      // the level the lock is following, on the row the desk reads: a locked run
+      // keeps its opening stop, so without this the trailing looks absent — and
+      // the lock is the exit, nothing else cuts it while it holds
+      if (decision.lock_stop > 0) updates.lock_price = round(decision.lock_stop, 8);
       if (decision.exit) {
         const reason = decision.reason;
         const ok = await closeOut(t, side, decision.price, reason, updates, (pnl) => ({
