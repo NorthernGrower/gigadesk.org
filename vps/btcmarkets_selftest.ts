@@ -340,9 +340,10 @@ assert(
   "never more than the account holds, minus the fee buffer",
 );
 const panelSrc = Deno.readTextFileSync(new URL("../src/components/desk/LiveDesk.jsx", import.meta.url));
-assert(/import \{[^}]*tradeAction[^}]*\} from '@\/lib\/market'/.test(panelSrc), "the panel imports the action it calls");
-assert(/tradeAction\('sell_btc'/.test(panelSrc), "the Bitcoin desk's panel offers that sale");
-assert(/disabled=\{!\(btcBalance > 0\) \|\| selling\}/.test(panelSrc), "and offers nothing to sell when the account holds none");
+// the Bitcoin account card is not on the live desk: it is the book's own ledger,
+// so the desk offers no Bitcoin sale and shows no account card
+assert(!/sell_btc/.test(panelSrc), "the live desk offers no Bitcoin sale");
+assert(!/Bitcoin account/.test(panelSrc), "and no Bitcoin account card either");
 
 // ---- 11. each book's day movers are its own. The live dollar list was the one
 // list without a quote filter, so a Bitcoin-book close was shown as the dollar
@@ -473,8 +474,8 @@ assert(
   "a full Bitcoin book names its slots",
 );
 assert(
-  /liveBtcRisk && liveBtcRisk\.block_entries[\s\S]*?risk brake is on/.test(cycleSrc),
-  "and its own risk brake",
+  /return \{ \.\.\.state, block_entries: false, size_multiplier: 1 \}/.test(cycleSrc),
+  "and no threshold outside the rules panel blocks an entry or halves its size",
 );
 assert(
   /btcPending > 0[\s\S]*?waiting for approval/.test(cycleSrc),
@@ -482,8 +483,8 @@ assert(
 );
 const liveDeskSrc = Deno.readTextFileSync(new URL("../src/components/desk/LiveDesk.jsx", import.meta.url));
 assert(
-  /btc\.blocked_reason \?[\s\S]*?\{btc\.blocked_reason\}/.test(liveDeskSrc),
-  "the live desk shows the Bitcoin book's blocked reason",
+  /live\.entry_blocked && !live\.paused[\s\S]*?\{live\.entry_blocked\}/.test(liveDeskSrc),
+  "the live desk names the gate that keeps a qualifying setup from becoming an order",
 );
 
 // ---- 16. the live Bitcoin book's money and its silence. A pick that clears the
@@ -518,10 +519,6 @@ assert(
 assert(
   /liveBtcSpendable = btcSpendableNow;/.test(cycleSrc),
   "taken from the same spend limit the sizing reads",
-);
-assert(
-  /Usable for entries: \{btc\.spendable_btc\} BTC/.test(liveDeskSrc),
-  "and the live desk shows it beside the holding",
 );
 
 // ---- 17. the score bar is measured against what a Bitcoin book can take. It

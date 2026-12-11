@@ -19,7 +19,7 @@ import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
-import { capPositionSize, losingStreak, riskState, paperRiskState, seedBaseline, singleExit, lockArmed, lockPeak, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
+import { capPositionSize, losingStreak, riskState, seedBaseline, singleExit, lockArmed, lockPeak, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
 // every live order goes out under an intent: one identity per order, so a retry
 // after a timeout is the same order to the venue and never a duplicate position
 import { sendWithIntent } from "../../shared/intents.ts";
@@ -1805,11 +1805,12 @@ export default async function (req) {
         const riskDayStart = Date.parse(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
         // one function, run over one book's trades and one book's bankroll: a
         // dollar drawdown can not stop a Bitcoin entry, or the other way round.
-        // A paper book's brakes cut its size and never stop it (paperRiskState):
-        // the rules panel states no drawdown, day-loss or streak switch, and a
-        // paper desk stopped by one sat idle with its picks on.
-        const bookState = (rows, bookStart, quote, paper = false) =>
-          (paper ? paperRiskState : riskState)({
+        // The rules panel is what decides entries and size: no threshold outside
+        // it — a drawdown, a day's loss or a losing streak — blocks a trade or
+        // halves it, on either desk. The figures are still read and reported, so
+        // the desk sees them; they never act.
+        const bookState = (rows, bookStart, quote) => {
+          const state = riskState({
             starting_balance: bookStart,
             realized_pnl_total: rows.reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0),
             realized_pnl_today: rows
@@ -1820,11 +1821,11 @@ export default async function (req) {
               .reduce((a, t) => a + (Number(t.size_usd) || 0), 0),
             losing_streak: losingStreak(rows),
           });
-        // the paper books' brakes cut their size and never stop them: the rules
-        // panel states no drawdown, day-loss or streak switch, and a paper desk
-        // stopped by one sat idle with its top picks on and over its bar
-        paperRisk = bookState(paperClosed, Number(config.starting_balance) || 10000, "USD", true);
-        btcRisk = bookState(btcClosed, btcStart, "BTC", true);
+          // the owner's rules alone decide: the brake is reported neutral
+          return { ...state, block_entries: false, size_multiplier: 1 };
+        };
+        paperRisk = bookState(paperClosed, Number(config.starting_balance) || 10000, "USD");
+        btcRisk = bookState(btcClosed, btcStart, "BTC");
 
         // ---- the live dollar book's brake, on the same thresholds every other
         // book uses (RISK_DEFAULTS). The live account has no stored equity
@@ -1856,23 +1857,28 @@ export default async function (req) {
           .filter((t) => quoteOf(t.quote_asset) === "USD" && (!liveSince || String(t.closed_at || "") >= liveSince))
           .sort((a, b) => String(b.closed_at || "").localeCompare(String(a.closed_at || "")));
         liveRisk = liveStartEquity > 0
-          ? riskState({
-              starting_balance: liveStartEquity,
-              realized_pnl_total: liveUsdClosed.reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0),
-              realized_pnl_today: liveUsdClosed
-                .filter((t) => t.closed_at && Date.parse(t.closed_at) >= riskDayStart)
-                .reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0),
-              open_size_usd: liveUsdOpen,
-              losing_streak: losingStreak(liveUsdClosed),
-            })
+          ? {
+              ...riskState({
+                starting_balance: liveStartEquity,
+                realized_pnl_total: liveUsdClosed.reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0),
+                realized_pnl_today: liveUsdClosed
+                  .filter((t) => t.closed_at && Date.parse(t.closed_at) >= riskDayStart)
+                  .reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0),
+                open_size_usd: liveUsdOpen,
+                losing_streak: losingStreak(liveUsdClosed),
+              }),
+              // the desk's rules alone decide: the live brake is reported neutral
+              block_entries: false,
+              size_multiplier: 1,
+            }
           : null;
       } catch (err) {
         riskError = String((err && err.message) || err);
         console.log(`risk check failed: ${riskError}`);
-        // the paper books are only cut, never stopped: a risk read that broke
-        // leaves them trading at half size, with the reason on the desk
+        // a risk read that broke says so on the desk and changes nothing else:
+        // the rules panel decides entries and size, on every desk
         paperRisk = {
-          size_multiplier: 0.5,
+          size_multiplier: 1,
           block_entries: false,
           reason: `risk check failed (${riskError})`,
           drawdown_pct: 0,
@@ -1881,10 +1887,8 @@ export default async function (req) {
           deployed_usd: 0,
         };
         btcRisk = { ...paperRisk };
-        // the live books fail closed with them: a risk read that broke is not
-        // trusted to size a real order
-        liveRisk = { size_multiplier: 0, block_entries: true, reason: `risk check failed (${riskError})`, drawdown_pct: 0, realized_pnl_today: 0, losing_streak: 0, deployed_usd: 0 };
-        liveBtcRisk = { ...liveRisk };
+        liveRisk = { ...paperRisk };
+        liveBtcRisk = { ...paperRisk };
       }
       const riskPct = Math.min(
         25,
@@ -3376,15 +3380,20 @@ export default async function (req) {
           .filter((t) => quoteOf(t.quote_asset) === "BTC" && (!btcSince || String(t.closed_at || "") >= btcSince))
           .sort((a, b) => String(b.closed_at || "").localeCompare(String(a.closed_at || "")));
         liveBtcRisk = btcBase > 0
-          ? riskState({
-              starting_balance: btcBase,
-              realized_pnl_total: btcLiveClosed.reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0),
-              realized_pnl_today: btcLiveClosed
-                .filter((t) => t.closed_at && Date.parse(t.closed_at) >= btcDayStart)
-                .reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0),
-              open_size_usd: btcOpenUsd,
-              losing_streak: losingStreak(btcLiveClosed),
-            })
+          ? {
+              ...riskState({
+                starting_balance: btcBase,
+                realized_pnl_total: btcLiveClosed.reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0),
+                realized_pnl_today: btcLiveClosed
+                  .filter((t) => t.closed_at && Date.parse(t.closed_at) >= btcDayStart)
+                  .reduce((a, t) => a + (Number(t.pnl_usd) || 0), 0),
+                open_size_usd: btcOpenUsd,
+                losing_streak: losingStreak(btcLiveClosed),
+              }),
+              // the desk's rules alone decide: the brake is reported neutral
+              block_entries: false,
+              size_multiplier: 1,
+            }
           : null;
         // the first gate this pass would fail, in the order they are checked:
         // the desk reads this back so an idle Bitcoin book says why, whether the

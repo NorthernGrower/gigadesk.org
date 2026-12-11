@@ -28,11 +28,82 @@ books). Anything that changes behaviour and is not settled goes here as well.
   its free slots, so with 7 free slots a $46 holding sizes ~$6.5 a pick and drops
   under the $10 floor. Owner to decide: fewer slots, a larger share, or size each
   pick against the whole book instead of per slot.
+- **The perp book's numbers are the owner's to set.** `PERP_RULE_DEFAULTS` starts
+  at 1% risk a stop-out (the desk's spot figure is 4%), 3x leverage under a
+  hard 10x ceiling, four slots, a 2xATR stop and a funding filter that refuses
+  to open long above 25% a year. Should the perp book trade above 3x? Should it
+  hold a position the funding runs against, or close it as the rate turns?
+- **Does the perp book take the desk's own entries, or its own?** The study
+  measured the V3 read on perp bars, which is the first question; the second —
+  whether funding and open interest add a setup the spot desk cannot see — is not
+  measured yet.
 
 
 
 ## Decisions
 
+- **The short engine is a volume-confirmed breakdown, cut fast (2026-12-11).**
+  The long rule mirrored loses on Hyperliquid's tape (−1.28% a trade against a
+  −1.80% always-short control), and so do selling a bounce in a downtrend
+  (−0.68%) and selling an overbought RSI (−3.35%). What earns is a close under
+  the 20-bar low with the 50-EMA under the 200 **and volume over 1.5× its 20-bar
+  average**, and only when it is cut fast: at a 10-bar horizon and a 2xATR stop
+  it returned +0.52% a trade over the whole tape and **+3.98% on the held-out
+  half** (33 trades), while the same setup held 30 bars lost money. Eleven
+  cells were positive in both halves; the best is vol 1.5×, 2xATR, 10 bars.
+  `shared/perp.ts` now carries it: `PERP_SHORT_VOLUME_MULTIPLE`,
+  `PERP_SHORT_STOP_ATR`, `PERP_SHORT_HORIZON_BARS`, the pure `perpShortFires()`
+  and `perpShortPlan()`, with 10 assertions in `vps/perp_selftest.ts` (116 pass).
+  Detail in `vps/PERP_SHORT_RESULTS.md`. **Open:** 42–72 trades is a thin
+  sample and +0.52% a trade is small — this is a rule worth building, not a rule
+  proved; it needs a testnet round trip before it can trade at all.
+- **The exit figure is the owner's own, and it is checked end to end
+  (2026-12-11).** A live position's per-trade loss cap is read from that desk
+  and book's own rules and the exit closes at the figure set there: a 5% saved on
+  the **Live** rules page reads 5 in the cycle (`liveRulesView`), in the guard
+  (`liveRule`) and in the panel (`bookRuleSet`), and a value typed on the Paper
+  page stays out of live (20), by design. `vps/userexit_selftest.ts` pins the
+  rule at 2.5, 3, 5, 7.5 and 12% for a long and a short, on a coin at 0.0259
+  and one at 40,000, and pins the stop ahead of the cap.
+- **The guard holds a V3 position on its own bars, and says when it cannot close
+  (2026-12-11).** It ran `singleExit` on every book's scan timeframe (an hour)
+  with the shared 15-bar horizon, so a V3 trade was cut after 15 hours while the
+  cycle held it 15 daily bars — the one place the two runners disagreed. It now
+  uses 1d bars and the row's own `v3_horizon_bars`. And when it cannot send a
+  close at all (no account, a key in lockout) it prices the positions anyway and
+  stamps `close_blocked` on a breaching one, which the position card already
+  prints — so a stop that could not be sent is never a mystery; the next pass
+  that checks clears it. The live positions panel now prints the cap in force.
+- **The perp book (Hyperliquid): the data path is built, the order path is not.
+  2026-12-11.** Hyperliquid is a third book — `PERP`, on its own USDC margin —
+  and it is read keylessly: a perp account is its 0x address (weight 2, no
+  signature), the whole universe is one `metaAndAssetCtxs` call (weight 20,
+  cached a minute). All three surfaces read that one snapshot: the coin page
+  (`src/components/coin/PerpPanel.jsx`), the screener (funding and open-interest
+  columns, attached in `scanMarket`) and the dashboard
+  (`src/components/dashboard/PerpBoard.jsx` via `functions/perpBoard`).
+  The book's rules are in `base44/shared/perp.ts` — sizing from the risk and the
+  stop's distance, where a position would be liquidated and the buffer a stop
+  must clear, and `refusesCrossBookClose` for the three-book close — with
+  `vps/perp_selftest.ts` proving them (101 assertions, all pass).
+  `vps/perp_study.ts` reads the desk's own rule on the venue's tape: over 10
+  coins the long rule beat entering every bar (+15.57% against +3.36% a trade on
+  32 trades) and the short rule its control (+0.71% against −1.01%); detail in
+  `vps/PERP_RESULTS.md`. **Not built:** the cycle opens no perp position and no
+  order is signed. `placeMarketOrder` refuses a perp close by name, because the
+  spot path below it would otherwise send that close to Binance as a spot pair. A
+  Hyperliquid order needs an approved API (agent) wallet's EIP-712 signature
+  (secp256k1 over a keccak/msgpack action hash), which this app has no primitive
+  for; the study, a testnet round trip and a signature test vector all come first.
+- **A perp connection is an address, not a key (2026-12-11).** `exchange:
+  "hyperliquid"` stores the wallet's own 0x address in `api_key` and no secret
+  (`needsSecret: false` in `EXCHANGES`), so `api_secret` is no longer a required
+  field on `ExchangeConnection`. Three consequences, all guarded: the wallet sync
+  skips a perp connection (its USDC is margin collateral in the venue's perp
+  wallet, and importing it would open a dollar position the desk never bought);
+  the Kraken edge probe runs only on a Kraken connection (it was printed beside
+  every venue's refusal); and the stored address is the account's own, never the
+  agent wallet's — an agent's address reads as an empty account at the venue.
 - One rules page per desk and per book, with no bleed: the paper rules panel no
   longer shows the account's exchange holding (the live Bitcoin book's funding is
   the only thing that spends it), and "Reset paper stats" resets **that book
@@ -72,6 +143,17 @@ books). Anything that changes behaviour and is not settled goes here as well.
 - The VPS runs studies from `/tmp/st` at a named commit. Verify the commit before reading results.
 
 ## Findings
+
+- **The risk brake is gone: the rules panel is the only thing that decides
+  (2026-12-08, owner's call).** Every book — live and paper, dollar and Bitcoin
+  — read `riskState`, whose 5%/10% drawdown, 3% day's loss, 3/6 losing streak
+  and 60% deployed thresholds are not on the rules panel. On the live desk they
+  blocked entries outright, so the desk traded differently from anything that was
+  backtested, and nothing on screen said why. The four states are still read and
+  reported on the desk, with `block_entries: false` and `size_multiplier: 1`; a
+  risk read that breaks says so and changes nothing. `paperRiskState` is removed.
+  Entries and size now come only from the panel: risk per trade, slots, cooldowns,
+  the score bar, top picks and the engines.
 
 - **The profit lock was following the trade, invisibly (checked 2026-12-08).** A
   V3 long 40 hours old and up 5.91%, with the lock on (arm 3%, keep 80%), stays
