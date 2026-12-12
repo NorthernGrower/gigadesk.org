@@ -30,7 +30,8 @@ export default function PerpDesk({ config, onSaved }) {
             <p className="text-[10px] uppercase tracking-[0.16em] text-sky-300">Perp book</p>
             <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
               Hyperliquid perpetuals, on this book's own USDC margin — a book of its own, never the dollar or
-              Bitcoin book's money. The venue is read with no key; a position is placed only by an API wallet,
+              Bitcoin book's money, and the only place a perp figure is shown: the spot desks and the screener
+              keep none of it. The venue is read with no key; a position is placed only by an API wallet,
               pasted under Settings → Connections.
             </p>
           </div>

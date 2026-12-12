@@ -17,8 +17,8 @@ export default function ConnectionForm({ onSaved }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const meta = EXCHANGE_META[form.exchange];
-  // a Hyperliquid connection is an address rather than a key: nothing is signed
-  // to read a perp account, so its form asks for no secret
+  // every venue asks for its key and secret; a venue that reads without a secret
+  // says so in its meta (`needsSecret: false`) and its form drops the field
   const needsSecret = meta.needsSecret !== false;
 
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));

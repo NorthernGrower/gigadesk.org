@@ -74,8 +74,8 @@ re-check them after any change to a close or a selection path.
 
 ## The third book: perps (Hyperliquid)
 
-The perp book is a third book, on its own USDC margin. Two rules hold it apart
-from the spot books, and both are guarded at the order path:
+The perp book is a third book, on its own USDC margin. Three rules hold it apart
+from the spot books, and the first two are guarded at the order path:
 
 5. **A perp close is the perp book's alone, and no spot close reaches it.**
    Every order passes `placeMarketOrder` (`shared/orders.ts`), which refuses a
@@ -92,6 +92,13 @@ from the spot books, and both are guarded at the order path:
    collateral in the venue's perp wallet, not a spot holding:
    `refreshBalances` skips `exchange: "hyperliquid"`, so a USDC balance can never
    be imported as a dollar position the desk never bought.
+7. **Perps are shown on the perp book and nowhere else.** The book's own page —
+   the `PERP` switch on the desk — holds every Hyperliquid figure: the venue's
+   funding, open interest and premium (`PerpDesk` → `PerpBoard`, read from
+   `functions/perpBoard`), the book's bankroll and its short engine's switch. A
+   spot desk (paper or live, dollar or Bitcoin), a spot coin's page and the
+   screener show no perp number at all, and a spot scan reads no perp venue: a
+   fourth book's figures on a spot desk read as that desk's own.
 
 The perp book's rules are its own (`PERP_RULE_KEYS` / `perpBookView` in
 `shared/perp.ts`): they are never seeded from the dollar desk's values, so a spot

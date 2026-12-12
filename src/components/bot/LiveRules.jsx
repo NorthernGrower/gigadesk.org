@@ -275,7 +275,7 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       />
       {live.real_orders_enabled ? (
         <div className="space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-3">
-          <Field label="Exchange account" hint="Every verified connection appears here; one with trading off says so, and it can be turned on below.">
+          <Field label="Exchange account" hint="Every verified spot connection appears here; one with trading off says so, and it can be turned on below. A perp connection is on the perp book's own page, never this desk's.">
             <Select value={live.real_connection_id || undefined} onValueChange={setLiveV('real_connection_id')}>
               <SelectTrigger>
                 <SelectValue placeholder="Choose an account" />

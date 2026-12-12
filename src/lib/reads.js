@@ -77,10 +77,15 @@ export const readTradableConnections = () =>
   );
 
 /**
- * Every connection of the owner's, whether its trading switch is on or not: the
- * live rules page lists them all, so a key whose switch is off is still pickable
- * there and the page can say why it cannot trade — listing only the trading ones
- * made the account dropdown empty and the desk look like it had no key at all.
+ * Every spot connection of the owner's, whether its trading switch is on or not:
+ * the live rules page lists them all, so a key whose switch is off is still
+ * pickable there and the page can say why it cannot trade — listing only the
+ * trading ones made the account dropdown empty and the desk look like it had no
+ * key at all.
+ *
+ * A perp connection is never in this list: the live desk's orders are spot orders
+ * on a spot venue, and a Hyperliquid row would hand this desk's own balance panels
+ * the account's USDC margin — the perp book's money, on a spot desk.
  */
 export const readConnections = (fresh = false) => {
   if (fresh) forgetRead('connections:all');
@@ -94,6 +99,6 @@ export const readConnections = (fresh = false) => {
           fields: ['id', 'exchange', 'label', 'testnet', 'allow_trading', 'status'],
         },
       ),
-    ),
+    ).filter((conn) => conn.exchange !== 'hyperliquid'),
   );
 };

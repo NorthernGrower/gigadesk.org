@@ -25,7 +25,7 @@
     },
     "api_secret": {
       "type": "string",
-      "description": "AES-256-GCM encrypted at rest; never readable by any client. A Hyperliquid connection stores none: nothing is signed to read a perp account, and an order there needs an approved agent wallet's own signature, which this desk does not send yet",
+      "description": "AES-256-GCM encrypted at rest; never readable by any client. On a Hyperliquid connection this is the API (agent) wallet's private key, approved under More → API on the venue: it is what a perp order is signed with in future. Reading the account needs no key at all, only the address in api_key",
       "rls": {
         "read": false
       }

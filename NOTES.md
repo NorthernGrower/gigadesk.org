@@ -93,10 +93,15 @@ books). Anything that changes behaviour and is not settled goes here as well.
   2026-12-11.** Hyperliquid is a third book — `PERP`, on its own USDC margin —
   and it is read keylessly: a perp account is its 0x address (weight 2, no
   signature), the whole universe is one `metaAndAssetCtxs` call (weight 20,
-  cached a minute). All three surfaces read that one snapshot: the coin page
-  (`src/components/coin/PerpPanel.jsx`), the screener (funding and open-interest
-  columns, attached in `scanMarket`) and the dashboard
-  (`src/components/dashboard/PerpBoard.jsx` via `functions/perpBoard`).
+  cached a minute). **It is shown on the perp book and nowhere else** (owner's
+  call, 2026-12-11): the whole venue board is on the perp desk
+  (`src/components/desk/PerpDesk.jsx` → `src/components/dashboard/PerpBoard.jsx`
+  via `functions/perpBoard`), which is the page the `PERP` switch opens. A spot
+  desk, a spot coin's page and the screener show no perp figure, and a spot scan
+  reads no perp venue: the coin page's panel, the screener's funding and
+  open-interest columns and the `coinDetail` / `scanMarket` reads that fed them
+  are gone. Reason: the board rendered inside the paper desk, so a fourth book's
+  numbers read as that desk's own.
   The book's rules are in `base44/shared/perp.ts` — sizing from the risk and the
   stop's distance, where a position would be liquidated and the buffer a stop
   must clear, and `refusesCrossBookClose` for the three-book close — with
@@ -110,10 +115,13 @@ books). Anything that changes behaviour and is not settled goes here as well.
   Hyperliquid order needs an approved API (agent) wallet's EIP-712 signature
   (secp256k1 over a keccak/msgpack action hash), which this app has no primitive
   for; the study, a testnet round trip and a signature test vector all come first.
-- **A perp connection is an address, not a key (2026-12-11).** `exchange:
-  "hyperliquid"` stores the wallet's own 0x address in `api_key` and no secret
-  (`needsSecret: false` in `EXCHANGES`), so `api_secret` is no longer a required
-  field on `ExchangeConnection`. Three consequences, all guarded: the wallet sync
+- **A perp connection is an address plus an agent wallet's key (2026-12-11).**
+  `exchange: "hyperliquid"` stores the account's own 0x address in `api_key` and
+  the API (agent) wallet's private key in `api_secret` — encrypted, and
+  `needsSecret: true` in `EXCHANGES`, so the form asks for both. The key is what
+  an order will be signed with; reading the account needs only the address, and
+  the account's own address is never the agent wallet's. Three consequences, all
+  guarded: the wallet sync
   skips a perp connection (its USDC is margin collateral in the venue's perp
   wallet, and importing it would open a dollar position the desk never bought);
   the Kraken edge probe runs only on a Kraken connection (it was printed beside

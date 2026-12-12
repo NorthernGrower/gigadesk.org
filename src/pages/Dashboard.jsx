@@ -4,7 +4,6 @@ import { Layers, Wallet } from 'lucide-react';
 import TopPicks from '@/components/desk/TopPicks';
 import EquityPanel from '@/components/dashboard/EquityPanel';
 import MarketPulse from '@/components/dashboard/MarketPulse';
-import PerpBoard from '@/components/dashboard/PerpBoard';
 import PositionsPanel from '@/components/dashboard/PositionsPanel';
 import SmartMoneyPanel from '@/components/dashboard/SmartMoneyPanel';
 import TodayProgress from '@/components/dashboard/TodayProgress';
@@ -520,11 +519,9 @@ export default function Dashboard() {
             btcRate={btcMode ? btcRate : 0}
           />
 
-          {/* the derivatives market the desk's coins are traded on elsewhere:
-              funding, open interest and the premium over spot. It belongs to no
-              book here — it is the venue's own board, read keylessly. */}
-          <PerpBoard />
-
+          {/* no perp figure on a spot desk: Hyperliquid's funding, open interest
+              and premium live on the perp book alone, which the PERP switch
+              opens. A spot book's page never shows the other venue's numbers. */}
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <div className="min-w-0 space-y-4">
               <TopPicks
