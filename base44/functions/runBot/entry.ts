@@ -834,12 +834,17 @@ export default async function (req) {
     // owner's exit rules run on every position on every cycle. Kept in its own
     // map: a board row carries more than a price, and a fallback written over
     // it would blank what the rest of the cycle reads.
+    // the board's own price for a symbol, or 0 when it returned no row
+    const boardPrice = (symbol: any) => {
+      const row: any = priceMap.get(String(symbol || "").toUpperCase());
+      return Number((row || {}).price) || 0;
+    };
     const exitPx: Map<string, number> = new Map();
     const unpriced = [...new Set(
       openTrades
         .filter((t) => t && t.symbol && t.bot_handling !== false)
         .map((t) => String(t.symbol).toUpperCase())
-        .filter((s) => !(Number((priceMap.get(s) || {}).price) > 0)),
+        .filter((s) => !(boardPrice(s) > 0)),
     )];
     if (unpriced.length && !dryRun) {
       const px = await fetchLivePrices(unpriced).catch(() => new Map());
@@ -856,7 +861,7 @@ export default async function (req) {
       // sentiment touches it until it is turned back on
       if (t.bot_handling === false) continue;
       const posQuote = t.quote_asset === "BTC" ? "BTC" : "USD";
-      const dollarPx = Number((priceMap.get(String(t.symbol || "").toUpperCase()) || {}).price) ||
+      const dollarPx = boardPrice(t.symbol) ||
         exitPx.get(String(t.symbol || "").toUpperCase()) || 0;
       const priceInQuote = posQuote === "BTC"
         ? markPrices.get(String(t.symbol || "").toUpperCase()) || (dollarPx > 0 && btcUsdNow > 0 ? dollarPx / btcUsdNow : 0)
