@@ -960,12 +960,14 @@ export default async function (req) {
           barMs: barMsFor("1d"),
           horizonBars: EXIT_HORIZON_BARS,
           maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
+          // this position's stop is V3's own, so its close reads "v3stop"
+          stopReason: "v3stop",
           // the lock the owner switched on: it overrides V3's horizon as well
           ...v3Lock,
         });
         if (v3Rule.exit) {
           const ok = await closeOut(t, side, v3Rule.price, v3Rule.reason, v3Marks, (pnl) => ({
-            kind: v3Rule.reason === "stop" || v3Rule.reason === "max_loss" ? "stop_hit" : "bot_close",
+            kind: v3Rule.reason === "v3stop" || v3Rule.reason === "max_loss" ? "stop_hit" : "bot_close",
             message:
               v3Rule.reason === "time"
                 ? `Horizon reached after ${v3Rule.bars_held} daily bars, closed at ${round(v3Rule.price, 8)}. P&L ${round(pnl)} USD.`

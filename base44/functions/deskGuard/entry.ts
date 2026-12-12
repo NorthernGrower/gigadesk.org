@@ -248,6 +248,8 @@ export default async function (req) {
             ? Math.max(1, Number(t.v3_horizon_bars) || EXIT_HORIZON_BARS)
             : EXIT_HORIZON_BARS,
           maxLossPct: rules.maxLossPct,
+          // a V3 position names its own stop, so its close reads "v3stop"
+          stopReason: v3Row ? "v3stop" : "stop",
           // the profit lock the owner switched on, running here so it holds
           // while the app is closed
           lockOn: rules.lockOn === true,

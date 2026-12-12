@@ -433,6 +433,9 @@ export function singleExit(input: {
   nowMs?: number;
   peak?: any;
   maxLossPct?: any;
+  /** what a stop exit is called on the row: a V3 position says "v3stop", so the
+   *  journal and the desk show which stop closed it */
+  stopReason?: any;
   /** the profit lock, which overrides the cut and the horizon when it arms */
   lockOn?: boolean;
   lockArmPct?: any;
@@ -461,7 +464,9 @@ export function singleExit(input: {
   // keeps its opening stop on the row, so without this the trailing is invisible
   let lockStop: number | null = null;
   if (s > 0 && px > 0 && (up ? px <= s : px >= s)) {
-    return { exit: true, reason: "stop", price: s, bars_held: barsHeld, lock_stop: null };
+    // a V3 position names its own stop, so a close reads as the V3 stop it was
+    const stopName = String((input && input.stopReason) || "stop");
+    return { exit: true, reason: stopName, price: s, bars_held: barsHeld, lock_stop: null };
   }
   if (cap > 0 && gainPct <= -cap) {
     return { exit: true, reason: "max_loss", price: px, bars_held: barsHeld, lock_stop: null };

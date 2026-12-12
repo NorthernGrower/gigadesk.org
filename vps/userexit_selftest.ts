@@ -137,4 +137,17 @@ const capCheckAt = cycleSrc.indexOf("const capHit = lossCapHit(");
 const v3BranchAt = cycleSrc.indexOf("if (t.v3_algo === true) {");
 assert(capCheckAt > 0 && capCheckAt < v3BranchAt, "the cycle checks the cap before the V3 branch and every other exit");
 
+// 9. a V3 position's stop is named for what it is: the journal and the desk
+// show which stop closed the trade, and no other stop is renamed
+const v3Stop = singleExit({ side: "long", entry: 100, stop: 98, price: 97.9, stopReason: "v3stop" });
+assert(v3Stop.exit && v3Stop.reason === "v3stop", "a V3 position's stop closes as v3stop");
+const plainStop = singleExit({ side: "long", entry: 100, stop: 98, price: 97.9 });
+assert(plainStop.exit && plainStop.reason === "stop", "every other stop is still called stop");
+const shortV3Stop = singleExit({ side: "short", entry: 100, stop: 102, price: 102.1, stopReason: "v3stop" });
+assert(shortV3Stop.exit && shortV3Stop.reason === "v3stop", "and a short's V3 stop too");
+assert(
+  /stopReason: "v3stop"/.test(cycleSrc),
+  "the cycle hands a V3 position its own stop name",
+);
+
 console.log("all user-exit self-tests passed");
