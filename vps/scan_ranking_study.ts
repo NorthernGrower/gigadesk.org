@@ -18,7 +18,7 @@
 // Not tested here: the scanner's own score. It reads the live scan's inputs,
 // which this tape does not carry, so ties fall back to the order they were
 // found in.
-import { evaluateV3, v3Plan, V3, atrSeries } from "../base44/shared/v3algo.ts";
+import { evaluateV3, v3Plan, v3Profile, V3, atrSeries } from "../base44/shared/v3algo.ts";
 
 type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
 type Leg = { fromIdx: number; toIdx: number; dir: 1 | -1; sizeAtr: number };
@@ -38,6 +38,10 @@ const MIN_LEGS = 20;
 const SLOTS = 5;
 const STEP = MODE === "1h" ? 1 : 6; // one evaluation an hour, or a day at 4h
 const HOLD = MODE === "1h" ? 15 : 4; // 15 bars of the tape, as the scanner holds
+// the liquidity floor was measured on daily bars, over twenty of them: twenty
+// hourly bars are twenty hours of turnover, 24x less than a day's, so on the 1h
+// tape the floor is stated per hour or every setup reads as illiquid
+const MIN_ADV = MODE === "1h" ? v3Profile("loose").min_adv_usd / 24 : undefined;
 
 function readCsv(path: string): Bar[] {
   try {
@@ -181,7 +185,7 @@ for (const symbol of files) {
   for (let i = V3.min_bars; i < bars.length - 1; i += STEP) {
     // only the tail is read: every indicator restarts at the window's first bar
     const tape = bars.slice(Math.max(0, i - WINDOW + 1), i + 1);
-    const ev = evaluateV3({ candles: tape, btcAboveSma200: btcRegimeAt(bars[i].t), profile: "loose", atrBand: [0, 100] });
+    const ev = evaluateV3({ candles: tape, btcAboveSma200: btcRegimeAt(bars[i].t), profile: "loose", atrBand: [0, 100], ...(MIN_ADV != null ? { minAdvUsd: MIN_ADV } : {}) });
     if (ev.state !== "entry") continue;
     const plan = v3Plan({ entryPx: bars[i].c, atr: ev.atr });
     const entry = bars[i + 1].o;
