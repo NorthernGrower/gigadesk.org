@@ -150,4 +150,26 @@ assert(
   "the cycle hands a V3 position its own stop name",
 );
 
+// 10. an exit inside the round trip the order pays is not taken: cutting there
+// only pays the fees, so the trade is left to develop. The loss cap is exempt.
+const hairStop = singleExit({ side: "long", entry: 100, stop: 99.9, price: 99.8 });
+assert(!hairStop.exit, "a stop 0.2% away does not close a trade for nothing");
+const hairShort = singleExit({ side: "short", entry: 100, stop: 100.1, price: 100.2 });
+assert(!hairShort.exit, "and a short's stop that close is left alone too");
+const hairTime = singleExit({
+  side: "long",
+  entry: 100,
+  stop: 90,
+  price: 100.5,
+  openedAt: new Date(now - 2 * dayMs).toISOString(),
+  nowMs: now,
+  barMs: dayMs,
+  horizonBars: 1,
+});
+assert(!hairTime.exit, "a trade inside the round trip is not timed out either");
+const capStillCuts = singleExit({ side: "long", entry: 100, stop: 90, price: 98, maxLossPct: 2 });
+assert(capStillCuts.exit && capStillCuts.reason === "max_loss", "the owner's loss cap still closes it");
+const realStopExit = singleExit({ side: "long", entry: 100, stop: 98, price: 97.9 });
+assert(realStopExit.exit && realStopExit.reason === "stop", "a stop past the fee band still closes");
+
 console.log("all user-exit self-tests passed");

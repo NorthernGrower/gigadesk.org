@@ -337,7 +337,11 @@ export function safetyExit(input: {
   const price = Number(input.price) || 0;
   if (!(entry > 0) || !(price > 0)) return null;
   const gainPct = ((long ? price - entry : entry - price) / entry) * 100;
-  const hitStop = stop > 0 && (long ? price <= stop : price >= stop);
+  // a stop inside the round trip is not a close here either: the trade is left
+  // to develop, and the loss cap below still protects it
+  const hitStop =
+    stop > 0 && (long ? price <= stop : price >= stop) &&
+    worthClosing({ side: input.side, entry, price: stop });
   const cap = Number(input.maxLossPct) || 0;
   const hitMaxLoss = cap > 0 && gainPct <= -cap;
   if (!hitStop && !hitMaxLoss) return null;
@@ -395,6 +399,22 @@ export const ROUND_TRIP_PCT = 0.68;
 /** The line under which the lock arms inside its own fees — a warning in the
  *  panel, never a floor applied over the figure the owner typed. */
 export const LOCK_MIN_ARM_PCT = 1.5;
+
+/**
+ * Whether closing at this level books more than the round trip the order pays.
+ * A trade cut inside its own fees loses money however the close is labelled, so
+ * the exit is not taken and the trade is left to develop. The per-trade loss
+ * cap is never suppressed: it is the owner's own law, and `singleExit` checks
+ * it before every other rule.
+ */
+export function worthClosing({ side, entry, price }: { side?: any; entry?: any; price?: any }) {
+  const long = String(side) !== "short";
+  const e = Number(entry) || 0;
+  const px = Number(price) || 0;
+  if (!(e > 0) || !(px > 0)) return false;
+  const gainPct = ((long ? px - e : e - px) / e) * 100;
+  return Math.abs(gainPct) > ROUND_TRIP_PCT;
+}
 
 /** One bar of a scan timeframe, in milliseconds. An hour when unknown. */
 export function barMsFor(timeframe: any) {
@@ -463,7 +483,10 @@ export function singleExit(input: {
   // the level the lock is holding, for the desk: a run the lock has taken over
   // keeps its opening stop on the row, so without this the trailing is invisible
   let lockStop: number | null = null;
-  if (s > 0 && px > 0 && (up ? px <= s : px >= s)) {
+  // a stop inside the round trip the order pays is not a close: cutting there
+  // only pays the fees, so the trade is left to develop. The loss cap below is
+  // never suppressed — it is the owner's own law and is checked next.
+  if (s > 0 && px > 0 && (up ? px <= s : px >= s) && worthClosing({ side, entry: e, price: s })) {
     // a V3 position names its own stop, so a close reads as the V3 stop it was
     const stopName = String((input && input.stopReason) || "stop");
     return { exit: true, reason: stopName, price: s, bars_held: barsHeld, lock_stop: null };
@@ -506,7 +529,7 @@ export function singleExit(input: {
       const level = up ? e * (1 + locked_gain / 100) : e * (1 - locked_gain / 100);
       // the stop sits at the level the lock keeps, and only ever raises
       lockStop = level;
-      if (up ? px <= level : px >= level) {
+      if ((up ? px <= level : px >= level) && worthClosing({ side, entry: e, price: level })) {
         return { exit: true, reason: "trailing", price: level, bars_held: barsHeld, locked: true, lock_stop: level };
       }
     }
@@ -514,7 +537,7 @@ export function singleExit(input: {
     const peakR = (up ? peakPx - e : e - peakPx) / unit;
     if (peakR >= EXIT_ARM_R) {
       const booked = up ? peakPx - EXIT_GIVE_R * unit : peakPx + EXIT_GIVE_R * unit;
-      if (up ? px <= booked : px >= booked) {
+      if ((up ? px <= booked : px >= booked) && worthClosing({ side, entry: e, price: booked })) {
         return { exit: true, reason: "trailing", price: booked, bars_held: barsHeld, lock_stop: null };
       }
     }
@@ -523,7 +546,9 @@ export function singleExit(input: {
   // is the exception: from that moment the lock owns the exit, and the clock
   // never cuts it. Before it arms, every exit manages the trade as it always
   // did. Stop and loss cap above still protect the position at every moment.
-  if (openedMs && barsHeld >= horizon && !locked) {
+  // ... and a trade still inside the round trip is not timed out either: closing
+  // it books nothing but the fees, so it is left to develop.
+  if (openedMs && barsHeld >= horizon && !locked && worthClosing({ side, entry: e, price: px })) {
     return { exit: true, reason: "time", price: px, bars_held: barsHeld, lock_stop: lockStop };
   }
   return { exit: false, reason: null, price: px, bars_held: barsHeld, lock_stop: lockStop };
