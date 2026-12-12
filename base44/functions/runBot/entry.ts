@@ -826,6 +826,28 @@ export default async function (req) {
         console.log(`BTC mark prices failed: ${String((err && err.message) || err)}`);
       }
     }
+    // every open position must be priced this cycle. The loop below skips a
+    // position with no price, and a skipped position has no stop, no per-trade
+    // loss cap and no horizon — which is how a paper pick sat at −6.4% through
+    // a −2.7% stop without being closed. The board's own row comes first; a
+    // coin it did not return this cycle is priced from the venue instead, so the
+    // owner's exit rules run on every position on every cycle. Kept in its own
+    // map: a board row carries more than a price, and a fallback written over
+    // it would blank what the rest of the cycle reads.
+    const exitPx: Map<string, number> = new Map();
+    const unpriced = [...new Set(
+      openTrades
+        .filter((t) => t && t.symbol && t.bot_handling !== false)
+        .map((t) => String(t.symbol).toUpperCase())
+        .filter((s) => !(Number((priceMap.get(s) || {}).price) > 0)),
+    )];
+    if (unpriced.length && !dryRun) {
+      const px = await fetchLivePrices(unpriced).catch(() => new Map());
+      for (const [symbol, value] of px) {
+        const price = Number(value) || 0;
+        if (price > 0) exitPx.set(String(symbol).toUpperCase(), price);
+      }
+    }
     for (const t of dryRun ? [] : openTrades) {
       // every open trade is managed: paper or real, dollar or Bitcoin book, the
       // bot's own entry or one imported from the wallet or logged by hand. The
@@ -834,7 +856,8 @@ export default async function (req) {
       // sentiment touches it until it is turned back on
       if (t.bot_handling === false) continue;
       const posQuote = t.quote_asset === "BTC" ? "BTC" : "USD";
-      const dollarPx = Number((priceMap.get(String(t.symbol || "").toUpperCase()) || {}).price) || 0;
+      const dollarPx = Number((priceMap.get(String(t.symbol || "").toUpperCase()) || {}).price) ||
+        exitPx.get(String(t.symbol || "").toUpperCase()) || 0;
       const priceInQuote = posQuote === "BTC"
         ? markPrices.get(String(t.symbol || "").toUpperCase()) || (dollarPx > 0 && btcUsdNow > 0 ? dollarPx / btcUsdNow : 0)
         : dollarPx;
