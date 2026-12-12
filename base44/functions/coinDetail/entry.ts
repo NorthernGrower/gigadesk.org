@@ -6,6 +6,8 @@ import { asArray } from "../../shared/market.ts";
 import { evaluateV3, v3Plan, btcTrendUp } from "../../shared/v3algo.ts";
 import { liveRulesView } from "../../shared/deskRules.ts";
 import { resolveDeskVenue, resolveBtcVenue, resolveBtcSymbols } from "../../shared/scan.ts";
+import { hlMarketFor } from "../../shared/hyperliquid.ts";
+import { perpBasisPct } from "../../shared/perp.ts";
 
 const CACHE = new Map();
 const AI_TTL = 10 * 60 * 1000;
@@ -146,6 +148,37 @@ export default async function (req) {
           : v3.reason || "No 2xATR stop can be placed at this price",
     };
 
+    // The perp's own numbers beside the spot ones: Hyperliquid's mark, funding,
+    // open interest and the premium over this coin's spot price. Keyless and
+    // best-effort — a refused read leaves the panel empty rather than failing a
+    // spot page, and a coin the venue does not list simply has no perp.
+    //
+    // The account's own perp position is deliberately not read here: reading it
+    // needs the connection's address, which is hidden from every client-side
+    // read, so it belongs on the desk page that reads its own connection.
+    // BTC mode is left alone: its price is a bitcoin-quoted one, so a perp's
+    // premium against it would compare two different currencies
+    const perpRow = quote === "USD"
+      ? await hlMarketFor(symbol, { db: base44.asServiceRole, timeout: 6000 }).catch(() => null)
+      : null;
+    const perp = perpRow
+      ? {
+          venue: "hyperliquid",
+          mark: perpRow.mark,
+          oracle: perpRow.oracle,
+          funding: perpRow.funding,
+          funding_apr: perpRow.funding_apr,
+          funding_daily: perpRow.funding_daily,
+          open_interest_usd: perpRow.open_interest_usd,
+          volume24h: perpRow.volume24h,
+          change24h: perpRow.change24h,
+          max_leverage: perpRow.max_leverage,
+          // a perp is priced against the same coin's spot price: a mark with no
+          // spot price beside it has no premium to show, not a premium of 0
+          basis_pct: snapshot.price > 0 ? perpBasisPct(perpRow.mark, snapshot.price) : null,
+        }
+      : null;
+
     const closes = candles.map((c) => c.c);
     const e20 = ema(closes, 20);
     const e50 = ema(closes, 50);
@@ -198,6 +231,7 @@ export default async function (req) {
       quote,
       candles: chart,
       snapshot,
+      perp,
       analysis,
       generated_at: new Date().toISOString(),
     });

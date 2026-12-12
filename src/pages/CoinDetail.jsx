@@ -5,6 +5,7 @@ import { base44 } from '@/api/base44Client';
 import AnalysisPanel from '@/components/coin/AnalysisPanel';
 import BotRuleCheck from '@/components/coin/BotRuleCheck';
 import IndicatorGrid from '@/components/coin/IndicatorGrid';
+import PerpPanel from '@/components/coin/PerpPanel';
 import TradeTicket from '@/components/coin/TradeTicket';
 import ChartWorkspace from '@/components/charts/ChartWorkspace';
 import CoinAvatar from '@/components/common/CoinAvatar';
@@ -169,6 +170,10 @@ export default function CoinDetail() {
               loading={loading}
             />
             {snapshot ? <IndicatorGrid snapshot={snapshot} /> : null}
+            {/* the coin's perp on Hyperliquid, when the venue lists it: the
+                mark, the funding and the premium over this spot price. Read
+                only, and absent on a coin with no perp — never an empty box */}
+            {detail?.perp ? <PerpPanel perp={detail.perp} /> : null}
           </div>
           <div className="space-y-4">
             <AnalysisPanel

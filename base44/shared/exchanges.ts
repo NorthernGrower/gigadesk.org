@@ -2,6 +2,7 @@
 // module must never be imported from the frontend. Every outbound request is
 // bounded by a 10s timeout and errors are returned, never thrown.
 import { cacheGet, cacheSet, fetchJson, fetchLivePrices, round, krakenPublic, KRAKEN_HOST } from "./market.ts";
+import { hlAccount } from "./hyperliquid.ts";
 
 // Venues whose margin API this desk can actually place a short through: a
 // short is a margin order, so a spot-only account (Binance US, Bybit spot)
@@ -100,6 +101,12 @@ export const EXCHANGES = {
   // answers with an opaque "error code: 1016")
   kucoin: { name: "KuCoin", needsPassphrase: true, testnet: false },
   kraken: { name: "Kraken", needsPassphrase: false, testnet: false },
+  // Hyperliquid takes two things: the account's own 0x address (public, and the
+  // only thing a read needs — weight 2, no signature), and an API (agent)
+  // wallet's private key, which is the only thing that can place an order. The
+  // save requires both and stores the key encrypted; the reads still use the
+  // address alone, so a wrong key never stops the desk reading its own account.
+  hyperliquid: { name: "Hyperliquid", needsPassphrase: false, testnet: true, needsSecret: true, isPerp: true },
 };
 
 // ---- Failure backoff: a failed signed read counts toward Kraken's lockout
@@ -210,7 +217,35 @@ export async function readAccount(cfg) {
   if (cfg.exchange === "bybit") return bybitAccount(cfg);
   if (cfg.exchange === "kucoin") return kucoinAccount(cfg);
   if (cfg.exchange === "kraken") return krakenAccount(cfg);
+  // a Hyperliquid connection has its own reader: falling through to Binance's
+  // would send one venue's address to another exchange and read it as a refusal
+  if (cfg.exchange === "hyperliquid") return hyperliquidAccount(cfg);
   return binanceAccount(cfg);
+}
+
+/**
+ * A Hyperliquid perp account, from its own address: no key is involved, so a
+ * read either answers (the venue's own equity and positions) or the address is
+ * not an account there. The balances are the perp wallet's USDC — the money an
+ * order can spend — never a spot holding, so the wallet sync must leave this
+ * connection alone (a USDC row imported as a trade would be a dollar position
+ * the desk never opened).
+ */
+async function hyperliquidAccount(cfg) {
+  const account = await hlAccount(cfg.api_key, { testnet: Boolean(cfg.testnet) });
+  if (!account.ok) {
+    return { ok: false, canTrade: null, message: account.message, balances: [] };
+  }
+  return {
+    ok: true,
+    // the venue's own answer: an account with no positions cannot open one, so
+    // nothing here reads as a permission it was not granted
+    canTrade: null,
+    message: account.positions.length
+      ? `Key verified with a live account read: ${account.message}`
+      : "Key verified with a live account read",
+    balances: sortBalances(account.balances || []),
+  };
 }
 
 const sortBalances = (list) =>
@@ -747,6 +782,9 @@ export const QUOTE_ALIASES = {
   bybit: ["USDT", "USDC", "USD"],
   kucoin: ["USDT", "USDC", "USD"],
   kraken: ["USD", "USDT", "USDC"],
+  // a perp account is funded in USDC: it is the only asset that collateralises
+  // a position there, so it is read first and never reordered
+  hyperliquid: ["USDC", "USDT", "USD"],
 };
 
 /**

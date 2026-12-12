@@ -127,22 +127,29 @@ export default async function (req) {
           // this exchange actually holds — imports untracked holdings, closes
           // sold ones. Runs here so the sync also happens while the app is
           // closed, not only inside bot cycles.
+          //
+          // Never on a perp connection: its USDC is margin collateral in the
+          // venue's perp wallet, not a spot holding, so importing it would
+          // open a dollar position the desk never bought — and the perp book
+          // reconciles its own positions from the venue's account instead.
           let wallet_sync = null;
-          try {
-            const rules = rulesByOwner.get(conn.created_by_id) || null;
-            wallet_sync = await syncExchangePositions(
-              base44,
-              { ...cfg, label: conn.label, id: conn.id, fills_fetched_at: conn.fills_fetched_at },
-              account.balances,
-              {
-              ownerId: conn.created_by_id,
-              stopPct: rules ? Number(liveRule(rules.live_rules, "default_stop_pct", 2.5)) : undefined,
-              // V3 targets nothing, so an imported or synced holding carries
-              // no fixed R
-              targetR: 0,
-            });
-          } catch (e) {
-            wallet_sync = { reason: (e && e.message) || 'sync failed' };
+          if (conn.exchange !== 'hyperliquid') {
+            try {
+              const rules = rulesByOwner.get(conn.created_by_id) || null;
+              wallet_sync = await syncExchangePositions(
+                base44,
+                { ...cfg, label: conn.label, id: conn.id, fills_fetched_at: conn.fills_fetched_at },
+                account.balances,
+                {
+                ownerId: conn.created_by_id,
+                stopPct: rules ? Number(liveRule(rules.live_rules, "default_stop_pct", 2.5)) : undefined,
+                // V3 targets nothing, so an imported or synced holding carries
+                // no fixed R
+                targetR: 0,
+              });
+            } catch (e) {
+              wallet_sync = { reason: (e && e.message) || 'sync failed' };
+            }
           }
           return { id: conn.id, label: conn.label, ok: true, balance, wallet_sync };
         }),

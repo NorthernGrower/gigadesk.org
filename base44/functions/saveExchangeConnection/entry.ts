@@ -29,10 +29,30 @@ export default async function(req) {
     // pasted credentials often carry stray whitespace or line breaks — a
     // break inside the secret makes the signature fail every time, so strip
     // all whitespace before anything signs with it
-    const apiKey = String(body.api_key || '').replace(/\s+/g, '');
+    //
+    // A Hyperliquid connection is an address rather than a key: nothing is
+    // signed to read an account there, so no secret is asked for and none is
+    // needed. The address is lowercased because the venue parses a mixed-case
+    // address as bytes.
+    const needsSecret = meta.needsSecret !== false;
+    const pastedKey = String(body.api_key || '').replace(/\s+/g, '');
+    const apiKey = needsSecret ? pastedKey : pastedKey.toLowerCase();
     const apiSecret = String(body.api_secret || '').replace(/\s+/g, '');
     const passphrase = String(body.passphrase || '').trim();
-    if (!apiKey || !apiSecret) return Response.json({ error: 'Both the API key and the secret are required' }, { status: 400 });
+    if (!apiKey || (needsSecret && !apiSecret)) {
+      return Response.json(
+        { error: needsSecret ? 'Both the API key and the secret are required' : 'The wallet address is required' },
+        { status: 400 },
+      );
+    }
+    // the venue refuses an address that is not one, so it is refused here with
+    // plain words instead of an account read that comes back empty
+    if (!needsSecret && !/^0x[0-9a-f]{40}$/.test(apiKey)) {
+      return Response.json(
+        { error: 'That is not a wallet address — it is 0x followed by 40 hex characters' },
+        { status: 400 },
+      );
+    }
     if (meta.needsPassphrase && !passphrase) {
       return Response.json({ error: 'KuCoin connections also need the API passphrase' }, { status: 400 });
     }
@@ -46,8 +66,13 @@ export default async function(req) {
     // fixes — wait and retry, or paste a different key. The public Time feed
     // needs no key, so its answer is read beside the failure and decides the
     // pause's length. Diagnostic only: it never changes what the read found.
+    //
+    // The probe is Kraken's own public feed, so it is asked only about a Kraken
+    // connection: printing Kraken's verdict beside another venue's refusal named
+    // an exchange the account is not on, and its verdict also set that venue's
+    // pause off the wrong exchange's words.
     let detail = account.message;
-    if (!account.ok) {
+    if (!account.ok && exchange === 'kraken') {
       try {
         detail = `${account.message} — ${await krakenReachable()}`;
       } catch (e) {
@@ -88,7 +113,13 @@ export default async function(req) {
       status: account.ok ? 'connected' : transient && verified ? 'unreachable' : 'error',
       status_message: (transient ? pauseReason(label, detail) : account.message).slice(0, 600),
       can_trade: account.canTrade,
-      key_hint: apiKey.length > 6 ? `••••${apiKey.slice(-4)}` : '••••',
+      // a perp connection's hint is its address, which is public anyway: a
+      // masked tail would say nothing about which wallet was connected
+      key_hint: needsSecret
+        ? apiKey.length > 6
+          ? `••••${apiKey.slice(-4)}`
+          : '••••'
+        : `${apiKey.slice(0, 6)}…${apiKey.slice(-4)}`,
       last_checked_at: new Date().toISOString(),
       // a failed read reports no holdings at all, and writing that empty list
       // over the saved one erased the exchange's Bitcoin from the connection,

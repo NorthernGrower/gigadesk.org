@@ -42,6 +42,21 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Decisions
 
+- **One combined short engine, behind one switch, off by default (2026-12-11).**
+  `shared/perp.ts` now holds the whole strategy as `perpShortEngine()`: the
+  regime gate first (`perpShortGate` — the coin has just broken under its daily
+  SMA200 and BTC is under its own), then a setup (`perpShortFires` volume-confirmed
+  breakdown, or `perpRejectionAt50`, or `perpDeathCross`), then a plan (2xATR stop,
+  liquidation buffer, sized from the book's risk), with a 30-bar horizon. Parts
+  that lost alone are left out: the mirrored breakdown, selling a bounce, the
+  overbought stumble, the lower Bollinger break, and the plain "under SMA200" gate.
+  The switch is the rule key `perp_short_engine`, default **false**, in
+  `PERP_RULE_KEYS` / `PERP_RULE_DEFAULTS`. **Not built:** the rules-panel toggle
+  (there is no perp rules panel in the UI to render it), the perp cycle that would
+  read it, and any order path — `placeMarketOrder` still refuses perp orders by
+  name, so switching it on changes no order today. `vps/perp_selftest.ts` is 135
+  assertions, all passing, including the engine's composition (each part refusing
+  refuses the whole).
 - **The short engine is a volume-confirmed breakdown, cut fast (2026-12-11).**
   The long rule mirrored loses on Hyperliquid's tape (−1.28% a trade against a
   −1.80% always-short control), and so do selling a bounce in a downtrend

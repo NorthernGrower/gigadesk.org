@@ -2,6 +2,8 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
 import { scanBoard, persistSignals, raiseSetupAlerts, resolveDeskVenue, resolveBtcVenue, resolveBtcSymbols } from "../../shared/scan.ts";
 import { asArray, fetchLivePrices } from "../../shared/market.ts";
 import { fetchListedSymbols, pickFundingQuote } from "../../shared/exchanges.ts";
+import { hlMarketMap } from "../../shared/hyperliquid.ts";
+import { perpBasisPct } from "../../shared/perp.ts";
 
 const TIMEFRAMES = ["15m", "1h", "4h", "12h", "1d", "1w", "1M"];
 const SCOPES = ["all", "large", "mid", "small"];
@@ -105,6 +107,31 @@ export default async function (req) {
       quote,
       btcUsd,
     });
+
+    // The perp's own numbers beside each scanned coin, from one bulk read of the
+    // whole venue (weight 20, cached a minute) — never a candle call per coin,
+    // which would spend a minute's budget in twenty coins. A refused read leaves
+    // the two columns empty: a spot scan never fails for another venue's hiccup.
+    //
+    // BTC mode is left alone: its rows are pairs quoted in bitcoin, and a perp's
+    // funding has no meaning against a bitcoin-quoted price.
+    if (quote !== "BTC" && board && Array.isArray(board.rows)) {
+      try {
+        // 6s at most: the scan's own board is already built, and this venue is
+        // an addition to it — a slow perp read never holds the screener up
+        const perp = await hlMarketMap({ db: base44.asServiceRole, timeout: 6000 });
+        for (const row of board.rows) {
+          const p = perp.get(String(row.symbol || "").toUpperCase());
+          if (!p) continue;
+          row.perp_mark = p.mark;
+          row.funding_apr = p.funding_apr;
+          row.open_interest_usd = p.open_interest_usd;
+          row.perp_basis_pct = row.price > 0 ? perpBasisPct(p.mark, row.price) : null;
+        }
+      } catch (err) {
+        console.log(`perp snapshot for the board failed: ${err && err.message}`);
+      }
+    }
 
     // in BTC mode a pair is deliberately shown even when the manual buy is
     // unavailable; other modes tag rows whose venue can settle a real order

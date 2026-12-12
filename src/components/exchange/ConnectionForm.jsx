@@ -17,6 +17,9 @@ export default function ConnectionForm({ onSaved }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const meta = EXCHANGE_META[form.exchange];
+  // a Hyperliquid connection is an address rather than a key: nothing is signed
+  // to read a perp account, so its form asks for no secret
+  const needsSecret = meta.needsSecret !== false;
 
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -86,14 +89,24 @@ export default function ConnectionForm({ onSaved }) {
         </div>
 
         <div className="grid gap-1.5">
-          <Label className="text-xs uppercase tracking-wider text-muted-foreground">API key</Label>
-          <Input value={form.api_key} onChange={(e) => set('api_key', e.target.value)} placeholder="API key" disabled={saving} autoComplete="off" />
+          <Label className="text-xs uppercase tracking-wider text-muted-foreground">
+            {meta.keyLabel || 'API key'}
+          </Label>
+          <Input
+            value={form.api_key}
+            onChange={(e) => set('api_key', e.target.value)}
+            placeholder={meta.keyPlaceholder || 'API key'}
+            disabled={saving}
+            autoComplete="off"
+          />
         </div>
 
-        <div className="grid gap-1.5">
-          <Label className="text-xs uppercase tracking-wider text-muted-foreground">API secret</Label>
-          <Input type="password" value={form.api_secret} onChange={(e) => set('api_secret', e.target.value)} placeholder="API secret" disabled={saving} autoComplete="new-password" />
-        </div>
+        {needsSecret && (
+          <div className="grid gap-1.5">
+            <Label className="text-xs uppercase tracking-wider text-muted-foreground">API secret</Label>
+            <Input type="password" value={form.api_secret} onChange={(e) => set('api_secret', e.target.value)} placeholder="API secret" disabled={saving} autoComplete="new-password" />
+          </div>
+        )}
 
         {meta.needsPassphrase && (
           <div className="grid gap-1.5">
@@ -126,7 +139,7 @@ export default function ConnectionForm({ onSaved }) {
 
         {error && <p className="text-sm text-destructive">{error}</p>}
 
-        <Button type="submit" disabled={saving || !form.api_key || !form.api_secret}>
+        <Button type="submit" disabled={saving || !form.api_key || (needsSecret && !form.api_secret)}>
           {saving ? 'Verifying with the exchange…' : 'Connect & verify'}
         </Button>
       </div>

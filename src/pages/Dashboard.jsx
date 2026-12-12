@@ -4,11 +4,13 @@ import { Layers, Wallet } from 'lucide-react';
 import TopPicks from '@/components/desk/TopPicks';
 import EquityPanel from '@/components/dashboard/EquityPanel';
 import MarketPulse from '@/components/dashboard/MarketPulse';
+import PerpBoard from '@/components/dashboard/PerpBoard';
 import PositionsPanel from '@/components/dashboard/PositionsPanel';
 import SmartMoneyPanel from '@/components/dashboard/SmartMoneyPanel';
 import TodayProgress from '@/components/dashboard/TodayProgress';
 import LiveDesk from '@/components/desk/LiveDesk';
 import BookSwitch from '@/components/desk/BookSwitch';
+import PerpDesk from '@/components/desk/PerpDesk';
 import { bookRuleSet } from '@/lib/bookRules';
 import DayMovers from '@/components/desk/DayMovers';
 import RecentCloses from '@/components/desk/RecentCloses';
@@ -30,6 +32,11 @@ import { base44 } from '@/api/base44Client';
 import { onTradesChange } from '@/lib/live';
 import { emitBotTick, getLastBot, getLastPulse, lastBotAgeMs, rememberPulse, requestBotRun, runBot, scanMarket, tradeAction, withPreviousBoard } from '@/lib/market';
 import { fmtUsd, fmtPct } from '@/lib/format';
+
+// The book a saved value names: the dollar book, the Bitcoin book, or the perp
+// book on Hyperliquid. A value the desk does not know falls back to the dollar
+// book, so a stale row never opens a page that does not exist.
+const bookOf = (value) => (value === 'BTC' ? 'BTC' : value === 'PERP' ? 'PERP' : 'USD');
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -78,7 +85,7 @@ export default function Dashboard() {
           if (cached.config.active_desk === 'live' || cached.config.active_desk === 'paper') {
             setDeskMode(cached.config.active_desk);
           }
-          setBookMode(cached.config.active_book === 'BTC' ? 'BTC' : 'USD');
+          setBookMode(bookOf(cached.config.active_book));
         }
         setLoading(false);
       }
@@ -424,7 +431,13 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {deskMode === 'live' ? (
+      {/* the perp book is a book of its own, so it takes the whole page: its own
+          money, its own positions and its own switch, never a filter over the
+          spot figures. It is paper until the perp order path is signed, so both
+          desks show the same paper book and the desk says so on the page. */}
+      {bookMode === 'PERP' ? (
+        <PerpDesk config={bot?.config} onSaved={requestBotRun} />
+      ) : deskMode === 'live' ? (
         <LiveDesk
           bot={bot}
           pulse={pulse}
@@ -506,6 +519,11 @@ export default function Dashboard() {
             startingBalance={view.startingBalance}
             btcRate={btcMode ? btcRate : 0}
           />
+
+          {/* the derivatives market the desk's coins are traded on elsewhere:
+              funding, open interest and the premium over spot. It belongs to no
+              book here — it is the venue's own board, read keylessly. */}
+          <PerpBoard />
 
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <div className="min-w-0 space-y-4">

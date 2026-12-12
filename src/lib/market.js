@@ -150,6 +150,20 @@ export async function getCoinDetail(symbol, timeframe = '1h', withAi = false, qu
   }
 }
 
+// The perp board is one bulk read of the venue (weight 20, cached a minute on
+// the server), so two pages mounting together share it instead of each asking.
+let lastPerp = null;
+
+export function perpBoard() {
+  if (lastPerp && Date.now() - lastPerp.at < 60000) return lastPerp.promise;
+  const promise = base44.functions.invoke('perpBoard', {}).then(unwrap);
+  lastPerp = { at: Date.now(), promise };
+  promise.catch(() => {
+    if (lastPerp && lastPerp.promise === promise) lastPerp = null;
+  });
+  return promise;
+}
+
 // The bot cycle gets called from several places at once on page load (the
 // desk, the header runner, a live trade change). Concurrent light calls share
 // one result for a few seconds instead of each hitting the server — a burst

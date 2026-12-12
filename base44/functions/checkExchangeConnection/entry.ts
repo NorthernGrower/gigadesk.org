@@ -75,8 +75,12 @@ export default async function(req) {
     // fixes — wait and retry, or replace the key. The public Time feed needs no
     // key, so its answer is read beside the failure and decides the pause's
     // length. Diagnostic only: it never changes what the read itself found.
+    //
+    // The probe is Kraken's own public feed, so it is asked only about a Kraken
+    // connection: printing Kraken's verdict beside another venue's refusal named
+    // an exchange the account is not on.
     let detail = account.message;
-    if (!account.ok) {
+    if (!account.ok && conn.exchange === 'kraken') {
       try {
         detail = `${account.message} — ${await krakenReachable()}`;
       } catch (e) {

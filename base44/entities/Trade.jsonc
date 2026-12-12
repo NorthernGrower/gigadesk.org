@@ -170,9 +170,22 @@
         "binance",
         "bybit",
         "kucoin",
-        "kraken"
+        "kraken",
+        "hyperliquid"
       ],
       "description": "Which exchange a bot-placed real order went to"
+    },
+    "leverage": {
+      "type": "number",
+      "description": "A perp position's leverage, fixed at open: it divides the notional into margin and sets the distance to liquidation. A spot trade carries none"
+    },
+    "liquidation_price": {
+      "type": "number",
+      "description": "Where the venue would liquidate a perp position, read from the account at open. The stop must sit well clear of it, which is why the plan refuses a stop inside it"
+    },
+    "stop_order_id": {
+      "type": "string",
+      "description": "The venue's id for the reduce-only stop order that rests on Hyperliquid for a perp position. A perp stop is a venue order, not a price the desk polls: the desk reconciles it from the account each pass"
     },
     "exchange_order_id": {
       "type": "string",
@@ -216,9 +229,10 @@
       "type": "string",
       "enum": [
         "USD",
-        "BTC"
+        "BTC",
+        "USDC"
       ],
-      "description": "The book whose cash paid for this trade: the dollar book's dollars, or the Bitcoin book's bitcoin. Its close returns the money there, and it may only sell the quantity this trade bought — the same coin can be open in the other book at the same time, and those coins are not this trade's to sell. Rows written before this was recorded read their book from quote_asset"
+      "description": "The book whose cash paid for this trade: the dollar book's dollars, or the Bitcoin book's bitcoin. Its close returns the money there, and it may only sell the quantity this trade bought — the same coin can be open in the other book at the same time, and those coins are not this trade's to sell. Rows written before this was recorded read their book from quote_asset. USDC is the perp book's: a Hyperliquid position's book is read from this field alone, because a perp coin (BTC, ETH, SOL) is named exactly like a spot one and the wallets are separate"
     },
     "fx_usd": {
       "type": "number",

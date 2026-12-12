@@ -248,7 +248,8 @@
       "type": "string",
       "enum": [
         "USD",
-        "BTC"
+        "BTC",
+        "PERP"
       ],
       "default": "USD",
       "description": "Which book the desk page is showing: the dollar market or the Bitcoin market. The two are separate books — their own bankroll, positions, cooldowns, brakes, stats and scan — so switching the page changes every figure on it. Saved with the desk (active_desk), so a reload comes back to the same view"
@@ -318,6 +319,35 @@
     "real_connection_id": {
       "type": "string",
       "description": "The ExchangeConnection real orders are sent to"
+    },
+    "real_perp_connection_id": {
+      "type": "string",
+      "description": "The Hyperliquid connection the perp book reads its account from. No order is sent through it yet: the perp book runs paper only until the study is positive, a testnet order round-trips and the signature test passes"
+    },
+    "perp_rules": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "The perp book's own trade rules \u2014 score bar, risk, slots, leverage, the stop in ATR, the liquidation buffer, cooldowns and the funding filter. Seeded from the perp book's own defaults and never from a dollar or Bitcoin book: a spot rule change must never resize a perp position the study never covered"
+    },
+    "perp_short_engine": {
+      "type": "boolean",
+      "default": false,
+      "description": "The combined short engine, OFF unless switched on. One switch for the whole strategy: a short only after the coin has just broken under its daily SMA200 with BTC under its own (the transition, not the state \u2014 being under it was worth nothing), and only on a volume-confirmed breakdown, a Scanz rejection at the 50-day, or a Scanz death cross, with a 2xATR stop cleared of the liquidation distance and a 30-bar horizon. It opens nothing yet: the perp order path needs an approved API wallet's signature, which this desk does not sign"
+    },
+    "perp_starting_usdc": {
+      "type": "number",
+      "default": 1000,
+      "description": "The paper perp book's bankroll, in USDC \u2014 the currency a Hyperliquid position settles in. Its own money, separate from the dollar and Bitcoin bankrolls"
+    },
+    "perp_cash_usdc": {
+      "type": "number",
+      "default": 1000,
+      "description": "The paper perp book's cash, in USDC. Re-anchored from its own closed trades, so it can never drift into or borrow from another book's money"
+    },
+    "perp_cap_usdc": {
+      "type": "number",
+      "default": 0,
+      "description": "The most margin the live perp book may put to work across its open positions, in USDC; 0 = no limit. A perp position can be liquidated, so this cap is the desk's own brake whatever the account holds"
     },
     "real_sizing_mode": {
       "type": "string",

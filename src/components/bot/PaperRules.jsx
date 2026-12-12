@@ -11,7 +11,7 @@ import { pageItems, roundTo } from '@/lib/market';
 import { fmtUsd } from '@/lib/format';
 import { bookRuleKeys, bookRuleSet } from '@/lib/bookRules';
 import { bestRulesFor } from '@/lib/bestRules';
-import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, pyramidFields, SectionTitle } from '@/components/bot/ruleFields';
+import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, pyramidFields, SectionTitle, PerpEngineToggle } from '@/components/bot/ruleFields';
 // The margin engine is live-desk only — the paper panel never shows or saves it.
 // The exchange holding is the live book's funding, so it is never shown here
 // either: the paper book trades the bankroll below, and nothing of the account's.
@@ -329,6 +329,14 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcRate = 0,
 
       <SectionTitle title="Exits" hint="How an open trade is protected and when it is let go." />
       {exitFields(paper, setPaperNum, setPaperV)}
+
+      {/* the perp book is a book of its own, so its one switch lives on the desk
+          rather than inside this book's form: it reads and writes the config */}
+      <SectionTitle
+        title="Perpetuals · Hyperliquid"
+        hint="A book of its own, on its own USDC margin. Its swings and funding are read from the venue with no key; its trades need an API wallet, pasted under Settings → Connections."
+      />
+      <PerpEngineToggle config={config} onSaved={onSaved} />
 
       <WarningsBox warnings={deskRuleWarnings(paper)} />
 

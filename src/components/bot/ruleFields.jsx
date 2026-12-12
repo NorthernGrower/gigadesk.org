@@ -3,6 +3,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { base44 } from '@/api/base44Client';
+import { useToast } from '@/components/ui/use-toast';
 import { TIMEFRAMES, TIERS } from '@/lib/market';
 import { fmtUsd } from '@/lib/format';
 
@@ -182,6 +184,53 @@ export function deskRuleWarnings(rules) {
   if (rules.harmonic_algo === true)
     w.push('Standalone harmonic patterns are no longer a switch on this panel, and this book still has them on. They measured +0.11% per trade at base costs and −0.51% at realistic ones over 110 out-of-sample trades — Reset rules switches them off.');
   return w;
+}
+
+/**
+ * The perp book's one switch. It is its own component because the perp rules are
+ * the desk's, not a book's: it reads and writes `perp_short_engine` on the config
+ * itself, so it never rides on a paper or live book's form state.
+ *
+ * The switch is honest about what it does today: the strategy decides, and no
+ * order goes out until the perp order path signs one.
+ */
+export function PerpEngineToggle({ config, onSaved }) {
+  const { toast } = useToast();
+  const [on, setOn] = React.useState(config?.perp_short_engine === true);
+  const [saving, setSaving] = React.useState(false);
+  React.useEffect(() => {
+    setOn(config?.perp_short_engine === true);
+  }, [config?.id, config?.perp_short_engine]);
+
+  const change = async (next) => {
+    if (!config?.id) return;
+    setSaving(true);
+    setOn(next);
+    try {
+      await base44.entities.BotConfig.update(config.id, { perp_short_engine: next });
+      if (onSaved) onSaved();
+      toast({
+        title: next ? 'Combined short engine on' : 'Combined short engine off',
+        description: next
+          ? 'The perp book will short a fresh break under the daily SMA200 on a volume-confirmed breakdown, a rejection at the 50-day or a death cross. It places no order until the Hyperliquid order path is signed.'
+          : 'Nothing of the perp short engine runs.',
+      });
+    } catch (error) {
+      setOn(!next);
+      toast({ title: 'Could not save', description: error.message, variant: 'destructive' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Toggle
+      label="Combined short engine (perps)"
+      hint="One switch for the whole short strategy, built from the studies on six untouched coin sets: a short only in the ten bars after the coin breaks under its daily SMA200 with BTC under its own, and only on a volume-confirmed breakdown, a rejection at the 50-day or a death cross — 2xATR stop, 30-bar horizon. Being under the SMA200 alone was worth nothing, so it is not the gate. Off by default. It decides but places no order yet: a Hyperliquid order needs an approved API wallet's signature, which this desk does not sign."
+      checked={on}
+      onChange={saving ? () => {} : change}
+    />
+  );
 }
 
 // Money: how much the desk risks and how far it spreads that risk. These four

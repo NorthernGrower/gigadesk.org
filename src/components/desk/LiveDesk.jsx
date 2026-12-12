@@ -102,6 +102,13 @@ export default function LiveDesk({
   const liveDayPct = Number(bot?.config?.live_rules?.daily_target_pct ?? bot?.config?.daily_target_pct) || 2;
   // the Bitcoin book keeps its own daily target, separate from the dollar book's
   const btcDayPct = Number(bookRuleSet(bot?.config, 'live', 'BTC')?.daily_target_pct) || 2;
+  // The per-trade loss cap this book actually runs with: the live rules' own
+  // value, which is what the cycle and the five-minute guard read. It is never
+  // the paper panel's figure — a cap typed there does not reach a real position
+  // — so the number in force is shown beside the positions rather than left to
+  // be assumed from whichever panel was last edited.
+  const lossCapPct =
+    Number(bookRuleSet(bot?.config, 'live', btcMode ? 'BTC' : 'USD')?.max_trade_loss_pct) || 0;
 
   // one book on the page at a time: a position belongs to the book its own
   // quote names, so nothing here mixes the dollar book with the Bitcoin one
@@ -488,8 +495,8 @@ export default function LiveDesk({
             closingAll={closingAll}
             hint={
               btcMode
-                ? 'Your real Bitcoin-market positions — each is priced in BTC on its own pair. Closing sends a real sell on that pair.'
-                : 'Your real positions on the exchange — each shows its exchange and pair. Closing sends a real sell order.'
+                ? `Your real Bitcoin-market positions — each is priced in BTC on its own pair. Closing sends a real sell on that pair. The stop and the ${lossCapPct}% per-trade loss cap are checked every cycle, and within five minutes by the desk guard.`
+                : `Your real positions on the exchange — each shows its exchange and pair. Closing sends a real sell order. The stop and the ${lossCapPct}% per-trade loss cap are checked every cycle, and within five minutes by the desk guard.`
             }
           />
 

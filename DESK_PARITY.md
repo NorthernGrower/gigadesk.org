@@ -72,6 +72,31 @@ re-check them after any change to a close or a selection path.
    an unverified key, a backoff, a market its venue cannot fill, or a size under
    the exchange minimum (drop it, do not resize).
 
+## The third book: perps (Hyperliquid)
+
+The perp book is a third book, on its own USDC margin. Two rules hold it apart
+from the spot books, and both are guarded at the order path:
+
+5. **A perp close is the perp book's alone, and no spot close reaches it.**
+   Every order passes `placeMarketOrder` (`shared/orders.ts`), which refuses a
+   perp-book order by name: a perp close is a reduce-only order on Hyperliquid
+   signed by an approved agent wallet, not a spot sale, and without that refusal
+   the close falls through to the spot path and goes to Binance as a spot pair.
+   The pure rule is `refusesCrossBookClose` (`shared/perp.ts`, six assertions in
+   `vps/perp_selftest.ts`). The book is read from `funded_from` (`USDC`), never
+   from the symbol: a perp BTC position and a spot BTC holding are named the
+   same, so only the row's own book may decide. A perp row keeps
+   `quote_asset: "USD"`, so every P&L, R and fx path is unchanged while the
+   venue settles in USDC.
+6. **A perp connection never reaches the wallet sync.** Its balances are margin
+   collateral in the venue's perp wallet, not a spot holding:
+   `refreshBalances` skips `exchange: "hyperliquid"`, so a USDC balance can never
+   be imported as a dollar position the desk never bought.
+
+The perp book's rules are its own (`PERP_RULE_KEYS` / `perpBookView` in
+`shared/perp.ts`): they are never seeded from the dollar desk's values, so a spot
+rule change cannot resize a perp position the study never covered.
+
 ## Checks
 
 - `deno lint` on the changed functions.

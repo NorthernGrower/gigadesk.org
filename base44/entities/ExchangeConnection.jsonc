@@ -9,7 +9,8 @@
         "binance",
         "bybit",
         "kucoin",
-        "kraken"
+        "kraken",
+        "hyperliquid"
       ]
     },
     "label": {
@@ -17,14 +18,14 @@
     },
     "api_key": {
       "type": "string",
-      "description": "AES-256-GCM encrypted at rest; never readable by any client",
+      "description": "The venue's API key. On a Hyperliquid connection this is the wallet's own 0x address: a perp account is read from its address with no signature at all, so no key is involved",
       "rls": {
         "read": false
       }
     },
     "api_secret": {
       "type": "string",
-      "description": "AES-256-GCM encrypted at rest; never readable by any client",
+      "description": "AES-256-GCM encrypted at rest; never readable by any client. A Hyperliquid connection stores none: nothing is signed to read a perp account, and an order there needs an approved agent wallet's own signature, which this desk does not send yet",
       "rls": {
         "read": false
       }
@@ -96,8 +97,7 @@
   },
   "required": [
     "exchange",
-    "api_key",
-    "api_secret"
+    "api_key"
   ],
   "rls": {
     "read": {

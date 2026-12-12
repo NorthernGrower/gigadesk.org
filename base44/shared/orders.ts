@@ -6,6 +6,7 @@ import { decryptSecret } from "./crypto.ts";
 import { round, fetchLivePrices, KRAKEN_HOST } from "./market.ts";
 import { refusesDollarBtcSell } from "./quotes.ts";
 import { assetOf, canUseMarket, settlementQuote } from "./holdings.ts";
+import { isPerpBook } from "./perp.ts";
 
 export const QUOTE_ASSET = { binance_us: "USD", binance: "USDT", bybit: "USDT", kucoin: "USDT", kraken: "USD" };
 
@@ -78,6 +79,25 @@ async function guardConstraints(cfg, { usd, quantity, price, side, pair }) {
 }
 
 export async function placeMarketOrder(cfg, paramsIn) {
+  // A perp position is closed by a reduce-only order on Hyperliquid, signed by
+  // an approved agent wallet — which this desk does not sign yet. This refusal
+  // comes first, ahead of both rules below, because neither of them can read a
+  // third book: the dollar-BTC rule reads a book that is not BTC as the dollar
+  // book, so a perp sell of BTC would be refused with the dollar desk's
+  // explanation; and the market check does the same, so a perp alt sell would
+  // pass it and go out to a spot venue as a spot pair.
+  const asked = paramsIn || {};
+  if (
+    String(asked.book || "").toUpperCase() === "PERP" ||
+    asked.perp === true ||
+    isPerpBook(asked.funded_from)
+  ) {
+    return {
+      ok: false,
+      message:
+        "The perp book sends no orders yet — a Hyperliquid position is closed by a signed reduce-only order, which this desk does not sign.",
+    };
+  }
   // The dollar desk never sells bitcoin, whatever calls it: the bot cycle, the
   // scheduled desk guard, the close buttons, the wallet sync and any path added
   // later all place their orders here. The rule is one pure test (quotes.ts), so

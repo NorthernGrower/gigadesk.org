@@ -5,7 +5,7 @@ import { isBackedOff, edgeRefused } from '../../shared/exchanges.ts';
 import { liveRule, liveRulesView, lockSettings } from '../../shared/deskRules.ts';
 import { btcBookView } from '../../shared/bookRules.ts';
 import { toUsd } from '../../shared/quotes.ts';
-import { singleExit, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from '../../shared/risk.ts';
+import { singleExit, safetyExit, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from '../../shared/risk.ts';
 import { sendWithIntent } from '../../shared/intents.ts';
 // whose coins a close may sell: each trade sells only what it bought, and a book
 // never reaches into the other book's holding of the same coin
@@ -74,28 +74,6 @@ export default async function (req) {
         ),
       ).filter((t) => t.bot_handling !== false);
       if (!open.length) continue;
-      // managing a position must keep working while new live entries are paused
-      const live = await resolveLiveConnection(base44, config, { manage: true });
-      if (!live.conn) {
-        owners.push({ owner: config.created_by_id, skipped: live.reason, closed: [] });
-        continue;
-      }
-      const connRow = await base44.asServiceRole.entities.ExchangeConnection
-        .get(live.conn.id)
-        .catch(() => null);
-      // a locked key needs silence to clear: a signed close attempt would
-      // count against the lockout and extend it, so this pass waits it out.
-      // An edge refusal never reached the exchange, so nothing was sent and
-      // nothing counts — a breached stop must never wait out that pause.
-      if (isBackedOff(connRow) && !edgeRefused(connRow)) {
-        owners.push({ owner: config.created_by_id, skipped: "key lockout", closed: [] });
-        continue;
-      }
-
-      const symbols = [...new Set(open.map((t) => String(t.symbol || "").toUpperCase()))];
-      const prices = await fetchLivePrices([...symbols, "BTC"]);
-      const btcUsd = Number(prices.get("BTC")) || 0;
-      const leverage = Number(liveRule(LR, "margin_leverage", 2)) || 2;
       // each book's own guard: the dollar book reads the live rules, the
       // Bitcoin book its own live rules, so one book's loss cap or profit lock
       // never acts on the other's positions. The profit lock must be up by its
@@ -113,6 +91,77 @@ export default async function (req) {
               timeframe: liveRule(LR, "timeframe", "1h"),
               ...lockSettings(LR),
             };
+
+      // The desk cannot send a close this pass — no account to send it through,
+      // or a key locked out after failed attempts. A position already past its
+      // stop or its loss cap must not go quiet then: pricing needs no key, so
+      // the breach is still found, and the reason is stamped on the position
+      // in the words its card already prints. A stop that could not be sent is
+      // never a mystery, and the note is cleared by the next pass that checks.
+      const markUnchecked = async (why: string) => {
+        let prices;
+        try {
+          prices = await fetchLivePrices(open.map((t) => String(t.symbol || "").toUpperCase()));
+        } catch (e) {
+          return; // nothing priceable: the card keeps whatever it had
+        }
+        for (const t of open) {
+          const quote = String(t.quote_asset || "").toUpperCase() === "BTC" ? "BTC" : "USD";
+          if (quote === "USD" && String(t.symbol || "").toUpperCase() === "BTC") continue;
+          const entry = Number(t.entry_price) || 0;
+          if (!(entry > 0)) continue;
+          const priceNow = Number(prices.get(String(t.symbol || "").toUpperCase())) || 0;
+          if (!(priceNow > 0)) continue;
+          const side = t.side === "short" ? "short" : "long";
+          // the same stop the check below reads: the position's own, and the
+          // tighter of the two a V3 row may carry
+          let stop = Number(t.stop_price) || (side === "long" ? entry * 0.975 : entry * 1.025);
+          if (t.v3_algo === true) {
+            const v3Stop = Number(t.v3_stop) || 0;
+            if (v3Stop > 0) stop = side === "long" ? Math.max(stop, v3Stop) : Math.min(stop, v3Stop);
+          }
+          const at = safetyExit({
+            side,
+            entry,
+            stop,
+            price: priceNow,
+            maxLossPct: rulesFor(quote).maxLossPct,
+          });
+          if (!at) continue;
+          const said =
+            `The desk guard could not close this at its ` +
+            `${at.reason === "stop" ? "stop" : "per-trade loss cap"}: ${why}. ` +
+            `It stays open until a close can be sent.`;
+          if (String(t.close_blocked || "") !== said) {
+            await base44.asServiceRole.entities.Trade.update(t.id, { close_blocked: said }).catch(() => {});
+          }
+        }
+      };
+
+      // managing a position must keep working while new live entries are paused
+      const live = await resolveLiveConnection(base44, config, { manage: true });
+      if (!live.conn) {
+        await markUnchecked(live.reason || "no exchange account is available");
+        owners.push({ owner: config.created_by_id, skipped: live.reason, closed: [] });
+        continue;
+      }
+      const connRow = await base44.asServiceRole.entities.ExchangeConnection
+        .get(live.conn.id)
+        .catch(() => null);
+      // a locked key needs silence to clear: a signed close attempt would
+      // count against the lockout and extend it, so this pass waits it out.
+      // An edge refusal never reached the exchange, so nothing was sent and
+      // nothing counts — a breached stop must never wait out that pause.
+      if (isBackedOff(connRow) && !edgeRefused(connRow)) {
+        await markUnchecked("the key is locked out after failed attempts");
+        owners.push({ owner: config.created_by_id, skipped: "key lockout", closed: [] });
+        continue;
+      }
+
+      const symbols = [...new Set(open.map((t) => String(t.symbol || "").toUpperCase()))];
+      const prices = await fetchLivePrices([...symbols, "BTC"]);
+      const btcUsd = Number(prices.get("BTC")) || 0;
+      const leverage = Number(liveRule(LR, "margin_leverage", 2)) || 2;
       const closed = [];
       // positions this pass closed on the profit lock, for the summary
       let lockedCloses = 0;
@@ -180,6 +229,13 @@ export default async function (req) {
         // of this book's timeframe — the same call the cycle makes, so the two
         // can never disagree about whether a trade ends or where it fills.
         const rules = rulesFor(quote);
+        // a V3 position is held on daily bars, for the horizon its own row
+        // records — exactly as its cycle holds it. This pass used the book's
+        // scan timeframe (an hour by default) and the shared horizon, so it cut
+        // a V3 trade after fifteen hours while the cycle held it fifteen days:
+        // the one place the two runners could disagree about whether a trade
+        // ends. The stop and the loss cap are unchanged either way.
+        const v3Row = t.v3_algo === true;
         const decision = singleExit({
           side,
           entry,
@@ -187,8 +243,10 @@ export default async function (req) {
           price,
           openedAt: t.opened_at,
           peak: Number(t.mfe_price) || 0,
-          barMs: barMsFor(rules.timeframe),
-          horizonBars: EXIT_HORIZON_BARS,
+          barMs: barMsFor(v3Row ? "1d" : rules.timeframe),
+          horizonBars: v3Row
+            ? Math.max(1, Number(t.v3_horizon_bars) || EXIT_HORIZON_BARS)
+            : EXIT_HORIZON_BARS,
           maxLossPct: rules.maxLossPct,
           // the profit lock the owner switched on, running here so it holds
           // while the app is closed
@@ -198,6 +256,10 @@ export default async function (req) {
         });
         if (decision.exit && decision.locked) lockedCloses += 1;
         if (!decision.exit) {
+          // a position this pass could check is no longer unexplained: the note
+          // a skipped pass stamped is cleared here, so a card never goes on
+          // saying a stop could not be sent after one was checked
+          if (t.close_blocked) update.close_blocked = "";
           // nothing closed: persist the excursion this pass priced
           if (Object.keys(update).length)
             await base44.asServiceRole.entities.Trade.update(t.id, update).catch(() => {});

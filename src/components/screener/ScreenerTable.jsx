@@ -11,6 +11,11 @@ const COLUMNS = [
   { key: 'change24h', label: '24h', align: 'right' },
   { key: 'change7d', label: '7d', align: 'right' },
   { key: 'volume24h', label: 'Volume', align: 'right' },
+  // the coin's perp on Hyperliquid, beside the spot figures: funding as a year
+  // and the open interest behind it. A coin with no perp there shows a dash, so
+  // an empty column never reads as 0% funding
+  { key: 'funding_apr', label: 'Funding', align: 'right' },
+  { key: 'open_interest_usd', label: 'Perp OI', align: 'right' },
   { key: 'required_move_pct', label: 'To target', align: 'right' },
 ];
 
@@ -63,7 +68,7 @@ export default function ScreenerTable({ rows = [], onSelect, onWatch, onBuy, wat
   return (
     <div className="surface overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[860px] border-collapse text-sm">
+        <table className="w-full min-w-[980px] border-collapse text-sm">
           <thead>
             <tr className="border-b border-border/70 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
               <th className="px-3 py-2.5 text-left font-medium">Coin</th>
@@ -130,6 +135,27 @@ export default function ScreenerTable({ rows = [], onSelect, onWatch, onBuy, wat
                     {fmtPct(row.change7d)}
                   </td>
                   <td className="num px-3 py-2.5 text-right text-muted-foreground">{fmtCompactUsd(row.volume24h)}</td>
+                  <td
+                    className={`num px-3 py-2.5 text-right ${
+                      row.funding_apr == null
+                        ? 'text-muted-foreground/40'
+                        : Number(row.funding_apr) > 0
+                          ? 'text-destructive'
+                          : 'text-primary'
+                    }`}
+                    title={
+                      row.funding_apr == null
+                        ? 'No Hyperliquid perp for this coin'
+                        : 'Funding a year on Hyperliquid — a long pays a positive rate'
+                    }
+                  >
+                    {row.funding_apr == null
+                      ? '—'
+                      : `${Number(row.funding_apr) > 0 ? '+' : ''}${Number(row.funding_apr).toFixed(1)}%`}
+                  </td>
+                  <td className="num px-3 py-2.5 text-right text-muted-foreground">
+                    {row.open_interest_usd ? fmtCompactUsd(row.open_interest_usd) : '—'}
+                  </td>
                   <td className="px-3 py-2.5 text-right">
                     <span className={`num text-xs ${clears ? 'text-primary' : 'text-muted-foreground'}`}>
                       {fmtPct(row.required_move_pct, 1)}
