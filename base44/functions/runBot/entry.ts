@@ -906,7 +906,7 @@ export default async function (req) {
         maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
       });
       if (capHit) {
-        const ok = await closeOut(t, side, capHit.price, "max_loss", {}, (pnl) => ({
+        const ok = await closeOut(t, side, capHit.price, "max_loss", {}, (pnl: number) => ({
           kind: "stop_hit",
           message: `Max loss: the trade reached the ${round(capHit.cap_pct, 2)}% cap on this book's rules (${round(capHit.loss_pct, 2)}% from entry) — closed at market at ${round(capHit.price, 8)}. P&L ${round(pnl)} USD.`,
         }));
