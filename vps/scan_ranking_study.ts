@@ -239,6 +239,9 @@ const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 const times = all.map((c) => c.t).sort((a, b) => a - b);
 const cut1 = times[Math.floor(times.length * 0.5)];
 const cut2 = times[Math.floor(times.length * 0.75)];
+// the split's end is the tape's own: the fetched 1h tape starts after the daily
+// archive's cut-off, so cutting there left every window empty in 1h mode
+const END = MODE === "1h" ? lastT + 1 : CUTOFF + 1;
 
 console.log(`tape ${day(firstT)} to ${day(lastT)} · ${MODE} bars · ${series.length} pairs · ${all.length} V3 candidates`);
 
@@ -388,12 +391,12 @@ const money = (x: number) => `${x >= 0 ? "+" : "-"}$${Math.abs(Math.round(x)).to
 const segs: [number, number, string][] = [
   [firstT, cut1, "train"],
   [cut1, cut2, "validate"],
-  [cut2, CUTOFF + 1, "oos"],
+  [cut2, END, "oos"],
 ];
 
 type Row = { name: string; total: ReturnType<typeof simulate>; seg: number[]; v: Variant };
 function evaluate(v: Variant): Row {
-  const total = simulate(v, firstT, CUTOFF + 1);
+  const total = simulate(v, firstT, END);
   return { name: v.name, total, seg: segs.map(([a, b]) => simulate(v, a, b).eq - START), v };
 }
 
@@ -446,7 +449,7 @@ const legFailed = evaluate({ name: "leg queue + failed exit 0.25R", rank: sorter
 const legBoth = evaluate({ name: "leg queue + failed + rotate", rank: sorter("leg", 1), failed: true, rotate: true });
 rows.push(rotateOnly, legRotate, legFailed, legBoth);
 
-console.log("\n2. queue orders on $10,000, entries to 2026-09-30 (profit per window, each window starts at $10,000)");
+console.log(`\n2. queue orders on $10,000, ${MODE} tape (profit per window, each window starts at $10,000)`);
 console.log("variant                                   n  win%    profit   maxDD    PF    train   valid     oos  beats live queue");
 for (const r of rows) {
   const beats = r === control || r === legQueue ? "" : r.seg.every((x, i) => x > legQueue.seg[i]) && r.total.eq > legQueue.total.eq ? "ALL FOUR" : r.seg.filter((x, i) => x > legQueue.seg[i]).length + "/3 windows";
@@ -482,8 +485,8 @@ console.log(`   ${"leg percentile".padEnd(28)} low ${money(legQueue.total.eq - S
 const survivors = rows.filter((r) => r !== control && r.seg.every((x, i) => x > legQueue.seg[i]) && r.total.eq > legQueue.total.eq);
 console.log("\n4. cost stress and forward window");
 for (const r of [control, legQueue, ...survivors, legRotate, legFailed, legBoth]) {
-  const hi = simulate(r.v, firstT, CUTOFF + 1, COST * 1.8);
-  const fwd = simulate(r.v, CUTOFF + 1, lastT + 1);
+  const hi = simulate(r.v, firstT, END, COST * 1.8);
+  const fwd = simulate(r.v, END, lastT + 1);
   console.log(`   ${r.name.padEnd(40)} 1.8x cost ${money(hi.eq - START).padStart(9)}  maxDD ${hi.maxDD.toFixed(1)}%   forward n=${fwd.n} ${money(fwd.eq - START)}`);
 }
 
