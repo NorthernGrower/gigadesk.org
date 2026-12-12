@@ -288,6 +288,32 @@ export function lockArmed(input: {
 }
 
 export type SafetyExit = { reason: string; price: number; gain_pct: number } | null;
+
+/**
+ * The owner's per-trade loss cap, on its own. This one is checked before every
+ * other rule on the position — V3's plan, the profit lock, the horizon, every
+ * exit branch that exists or is added later — so nothing can keep a trade open
+ * past the figure typed on the rules page of the desk and book that holds it.
+ *
+ * It is a percent of the entry and it reads the side: a long is cut when the
+ * price is that far below its entry, a short when it is that far above. 0 turns
+ * it off, and a trade with no entry or no price cannot be measured.
+ */
+export function lossCapHit(input: {
+  side?: any;
+  entry?: any;
+  price?: any;
+  maxLossPct?: any;
+}): { price: number; loss_pct: number; cap_pct: number } | null {
+  const long = String(input && input.side) !== "short";
+  const entry = Number(input && input.entry) || 0;
+  const price = Number(input && input.price) || 0;
+  const cap = Number(input && input.maxLossPct) || 0;
+  if (!(entry > 0) || !(price > 0) || !(cap > 0)) return null;
+  const lossPct = ((long ? entry - price : price - entry) / entry) * 100;
+  return lossPct >= cap ? { price, loss_pct: lossPct, cap_pct: cap } : null;
+}
+
 /**
  * The two exits a live position can never wait on: a breached stop and the
  * per-trade loss cap. Pure, so the scheduled desk guard and the bot cycle can

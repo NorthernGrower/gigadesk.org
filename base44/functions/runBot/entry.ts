@@ -19,7 +19,7 @@ import { detectHarmonic, HARMONIC } from "../../shared/harmonics.ts";
 import { harmonicPlan, HARMONIC_ALGO } from "../../shared/harmonicAlgo.ts";
 import { readDominance } from "../../shared/dominance.ts";
 import { usdInQuote, quoteOf, patternFor } from "../../shared/quotes.ts";
-import { capPositionSize, losingStreak, riskState, seedBaseline, singleExit, lockArmed, lockPeak, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
+import { capPositionSize, losingStreak, riskState, seedBaseline, singleExit, lossCapHit, lockArmed, lockPeak, barMsFor, EXIT_HORIZON_BARS, EXIT_GIVE_R } from "../../shared/risk.ts";
 // every live order goes out under an intent: one identity per order, so a retry
 // after a timeout is the same order to the venue and never a duplicate position
 import { sendWithIntent } from "../../shared/intents.ts";
@@ -892,6 +892,25 @@ export default async function (req) {
       // bitcoin; closing it stays the user's own call, from the Journal.
       if (posQuote === "USD" && String(t.symbol || "").toUpperCase() === "BTC") {
         console.log(`dollar desk leaves the BTC position ${t.id} alone: bitcoin is not a dollar-book trade`);
+        continue;
+      }
+
+      // the owner's per-trade loss cap is law on this position: it is checked
+      // here, before V3's plan, the profit lock, the horizon and every other
+      // exit, so no rule can keep a trade open past the figure typed on the
+      // rules page of the desk and book that holds it
+      const capHit = lossCapHit({
+        side,
+        entry,
+        price,
+        maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
+      });
+      if (capHit) {
+        const ok = await closeOut(t, side, capHit.price, "max_loss", {}, (pnl) => ({
+          kind: "stop_hit",
+          message: `Max loss: the trade reached the ${round(capHit.cap_pct, 2)}% cap on this book's rules (${round(capHit.loss_pct, 2)}% from entry) — closed at market at ${round(capHit.price, 8)}. P&L ${round(pnl)} USD.`,
+        }));
+        if (!ok) continue;
         continue;
       }
 

@@ -10,7 +10,7 @@
 //
 // Pure: no network, no keys, no orders.
 
-import { EXIT_HORIZON_BARS, barMsFor, safetyExit, singleExit } from "../base44/shared/risk.ts";
+import { EXIT_HORIZON_BARS, barMsFor, lossCapHit, safetyExit, singleExit } from "../base44/shared/risk.ts";
 
 function assert(ok: boolean, label: string) {
   if (!ok) throw new Error(`FAILED: ${label}`);
@@ -117,5 +117,24 @@ assert(pricing > 0 && pricing < exitLoop, "the cycle prices an unpriced position
 assert(/const dollarPx = [\s\S]{0,160}?exitPx\.get\(/.test(cycleSrc), "and the exit loop reads that fallback price");
 assert(/maxLossPct: Number\(deskCfg\.max_trade_loss_pct\) \|\| 0/.test(cycleSrc),
   "both exit loops read the owner's own cap from the book being traded");
+
+// 8. the cap is the law on the position, whatever any other exit says: it is
+// cut at the owner's own figure, before V3's plan, the lock and the horizon
+for (const cap of [3, 5, 20]) {
+  const longAt = lossCapHit({ side: "long", entry: 100, price: 100 - cap, maxLossPct: cap });
+  assert(longAt != null && longAt.cap_pct === cap, `a long at the ${cap}% cap is cut`);
+  assert(
+    lossCapHit({ side: "long", entry: 100, price: 100 - cap + 0.01, maxLossPct: cap }) === null,
+    `a long inside the ${cap}% cap is left to the other exits`,
+  );
+  const shortAt = lossCapHit({ side: "short", entry: 100, price: 100 + cap, maxLossPct: cap });
+  assert(shortAt != null && shortAt.cap_pct === cap, `a short at the ${cap}% cap is cut`);
+}
+assert(lossCapHit({ side: "long", entry: 100, price: 0, maxLossPct: 5 }) === null, "no price is not a measurement");
+assert(lossCapHit({ side: "long", entry: 0, price: 50, maxLossPct: 5 }) === null, "no entry is not a measurement");
+assert(lossCapHit({ side: "long", entry: 100, price: 50, maxLossPct: 0 }) === null, "a cap of 0 turns it off");
+const capCheckAt = cycleSrc.indexOf("const capHit = lossCapHit(");
+const v3BranchAt = cycleSrc.indexOf("if (t.v3_algo === true) {");
+assert(capCheckAt > 0 && capCheckAt < v3BranchAt, "the cycle checks the cap before the V3 branch and every other exit");
 
 console.log("all user-exit self-tests passed");
