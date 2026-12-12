@@ -1,17 +1,19 @@
 // Should the scanner take its setups in leg order instead of score order?
-//   deno run --allow-read vps/scan_ranking_study.ts
+//   deno run --allow-read vps/scan_ranking_study.ts            (4h tape)
+//   deno run --allow-read vps/scan_ranking_study.ts 1h         (1h tape)
 //
 // The proven order on the desk (vps/RANKING_RESULTS.md) is earliest leg first:
 // +$57,842 against +$46,340 over daily V3 setups, and it won in train,
 // validation and out of sample. The scanner ranks by score and has never been
-// measured as a ranker. This runs the same queue experiment on the research
-// box's 4h tape, the closest history it carries (there is no 1h archive), so a
-// 15-hour hold is 4 bars here. The BTC gate still reads daily bars.
+// measured as a ranker. This runs the same queue experiment on the scanner's
+// own 1h bars when vps/fetch_1h.ts has fetched them (30 days at a page), and
+// on the research box's 4h tape otherwise. The BTC gate always reads daily.
 //
 // Same harness as vps/ranking_study.ts: V3 loose profile with the real BTC
 // gate, next-open entry, 2xATR stop at the signal close, one position per
 // coin, 1% risk, five slots, 0.68% round trip. Every feature is read from
-// bars up to and including the signal bar.
+// bars up to and including the signal bar. The hold is the scanner's own:
+// 15 bars of its timeframe.
 //
 // Not tested here: the scanner's own score. It reads the live scan's inputs,
 // which this tape does not carry, so ties fall back to the order they were
@@ -21,17 +23,21 @@ import { evaluateV3, v3Plan, V3, atrSeries } from "../base44/shared/v3algo.ts";
 type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
 type Leg = { fromIdx: number; toIdx: number; dir: 1 | -1; sizeAtr: number };
 
+const MODE = String(Deno.args[0] || "4h") === "1h" ? "1h" : "4h";
+const D1H = "/root/candlestick-research/data/raw/kraken_1h";
 const BASE = "/root/candlestick-research/data/raw/kraken";
 const EXT = "/root/candlestick-research/data/raw/kraken_ext";
+const DATA_DIR = MODE === "1h" ? D1H : BASE;
+const MINUTES = MODE === "1h" ? 60 : 240;
 const START = 10_000;
 const COST = 0.68;
 const CUTOFF = 1790726400 * 1000; // 2026-09-30, the split's last bar
 const WINDOW = 400; // bars evaluateV3 reads at each signal: the rest is history
-const ZIGZAG_ATR = 4;
+const ZIGZAG_ATR = MODE === "1h" ? 24 : 4; // ~a day of bars, either tape
 const MIN_LEGS = 20;
 const SLOTS = 5;
-const STEP = 6; // one evaluation a day: a 4-bar hold is about a day
-const HOLD = 4; // 15 hours on 4h bars, the scanner's 15 bars of 1h
+const STEP = MODE === "1h" ? 1 : 6; // one evaluation an hour, or a day at 4h
+const HOLD = MODE === "1h" ? 15 : 4; // 15 bars of the tape, as the scanner holds
 
 function readCsv(path: string): Bar[] {
   try {
@@ -47,24 +53,26 @@ function readCsv(path: string): Bar[] {
   }
 }
 
-function load(symbol: string, minutes = 240): Bar[] {
+function load(symbol: string, minutes = MINUTES, dir = DATA_DIR): Bar[] {
   const suffix = `_${minutes}.csv`;
-  const base = readCsv(`${BASE}/${symbol}${suffix}`);
+  const base = readCsv(`${dir}/${symbol}${suffix}`);
   if (!base.length) return [];
+  // only the daily archive has an extension folder: the 1h fetch is one pull
+  if (dir === D1H) return base.sort((a, b) => a.t - b.t);
   const last = base[base.length - 1].t;
   const ext = readCsv(`${EXT}/${symbol}${suffix}`).filter((b) => b.t > last);
   const seen = new Set<number>();
   return [...base, ...ext].filter((b) => (seen.has(b.t) ? false : (seen.add(b.t), true))).sort((a, b) => a.t - b.t);
 }
 
-const files = [...Deno.readDirSync(BASE)]
-  .filter((e) => e.isFile && e.name.endsWith("_240.csv"))
-  .map((e) => e.name.replace("_240.csv", ""))
+const files = [...Deno.readDirSync(DATA_DIR)]
+  .filter((e) => e.isFile && e.name.endsWith(`_${MINUTES}.csv`))
+  .map((e) => e.name.replace(`_${MINUTES}.csv`, ""))
   .filter((s) => (s.endsWith("USD") || s.endsWith("USDT")) && !s.includes("XBT"))
   .sort();
 const baseOf = (s: string) => s.replace(/(USDT|USD)$/, "");
 // the regime is a daily one: 200 daily closes, whatever the scan timeframe is
-const btc = load("XBTUSD", 1440);
+const btc = load("XBTUSD", 1440, BASE);
 
 /** The daily BTC bar at or before this time: the tape's timeframes differ. */
 function btcIndexAt(t: number): number {
@@ -224,7 +232,7 @@ const times = all.map((c) => c.t).sort((a, b) => a - b);
 const cut1 = times[Math.floor(times.length * 0.5)];
 const cut2 = times[Math.floor(times.length * 0.75)];
 
-console.log(`tape ${day(firstT)} to ${day(lastT)} · ${series.length} pairs · ${all.length} V3 candidates`);
+console.log(`tape ${day(firstT)} to ${day(lastT)} · ${MODE} bars · ${series.length} pairs · ${all.length} V3 candidates`);
 
 type Pos = { c: Cand; qty: number; cashIn: number; stop: number; bars: number; barsPrev: number; peak: number; peakPrev: number };
 type Variant = {
