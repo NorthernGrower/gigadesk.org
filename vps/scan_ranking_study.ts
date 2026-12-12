@@ -172,8 +172,8 @@ for (const symbol of files) {
   let lastSetup = -1;
   for (let i = V3.min_bars; i < bars.length - 1; i += STEP) {
     // only the tail is read: every indicator restarts at the window's first bar
-    const win = bars.slice(Math.max(0, i - WINDOW + 1), i + 1);
-    const ev = evaluateV3({ candles: win, btcAboveSma200: btcRegimeAt(bars[i].t), profile: "loose", atrBand: [0, 100] });
+    const tape = bars.slice(Math.max(0, i - WINDOW + 1), i + 1);
+    const ev = evaluateV3({ candles: tape, btcAboveSma200: btcRegimeAt(bars[i].t), profile: "loose", atrBand: [0, 100] });
     if (ev.state !== "entry") continue;
     const plan = v3Plan({ entryPx: bars[i].c, atr: ev.atr });
     const entry = bars[i + 1].o;
