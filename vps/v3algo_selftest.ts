@@ -104,4 +104,15 @@ assert(strict.state === "entry" && strict.gates.confluence === true,
 const atr = atrSeries(candles);
 assert(Number(atr[atr.length - 1]) > 0 && atr[10] === null, "ATR warms up then produces a value");
 
+// 9. a stop closer than the round trip the order pays can never win: the fees
+// alone cost more than the trade risks, so the setup is refused rather than
+// opened and cut for nothing — the GRT trade that closed at $0.00
+const hairStop = v3Plan({ entryPx: 100, atr: 0.2 });
+assert(hairStop === null, "a 0.4% stop, inside the 0.68% round trip, has no plan");
+const feeStop = v3Plan({ entryPx: 100, atr: 0.34 });
+assert(feeStop === null, "a stop exactly at the round trip is refused too: it can only break even");
+const realStop = v3Plan({ entryPx: 100, atr: 2 });
+assert(realStop != null && Math.abs(realStop.risk_pct - 4) < 1e-9, "a 4% stop plans as it always did");
+assert(v3Plan({ entryPx: 100, atr: 0 }) === null, "no ATR is no plan");
+
 console.log("all V3 self-tests passed");

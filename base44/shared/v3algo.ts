@@ -16,6 +16,9 @@
 // Two things deliberately differ from the app's scored engines: this is long
 // only, and it reads daily bars regardless of the desk's scan timeframe.
 
+// the round trip every order pays: a stop closer than it can never be a winner
+import { ROUND_TRIP_PCT } from "./risk.ts";
+
 export const V3 = {
   atr_period: 14,
   stop_atr: 2,
@@ -299,9 +302,16 @@ export function v3Plan({ entryPx, atr }: { entryPx: number; atr: number }) {
   const px = Number(entryPx) || 0;
   const risk = V3.stop_atr * (Number(atr) || 0);
   if (!(px > 0) || !(risk > 0) || risk >= px) return null;
+  const riskPct = (risk / px) * 100;
+  // A stop closer than the round trip the order pays can never win: the fees
+  // alone cost more than the trade is risking, so it is refused here rather
+  // than opened and cut for nothing. This is the trade that closed at $0.00
+  // and paid both sides of the fee — the measured stop was a hair from entry
+  // on a low-volatility daily bar, and 2xATR was not a stop at all.
+  if (riskPct <= ROUND_TRIP_PCT) return null;
   return {
     stop: px - risk,
-    risk_pct: (risk / px) * 100,
+    risk_pct: riskPct,
     horizon_bars: V3.horizon_bars,
     atr: Number(atr),
   };
