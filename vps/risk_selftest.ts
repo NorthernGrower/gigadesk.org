@@ -222,7 +222,7 @@ const lockBase = {
   barMs: 86400000,
   horizonBars: 15,
 };
-assert(singleExit({ ...lockBase, price: 100, peak: 100 }).reason === "time", "with the lock off the horizon ends a stale trade");
+assert(singleExit({ ...lockBase, price: 101, peak: 101 }).reason === "time", "with the lock off the horizon ends a stale trade that has moved past the fees");
 const armed = singleExit({ ...lockBase, price: 105, peak: 110, lockOn: true, lockArmPct: 6, lockKeepPct: 100 });
 assert(armed.exit === true && armed.reason === "trailing", "a 10% peak armed at 6% books a pullback from the peak");
 assert(Math.abs(armed.price - 110) < 0.01, "keeping all of the peak puts the stop at the peak");
@@ -254,7 +254,7 @@ assert(
   "while an arm of 3% leaves the same 1.6% peak alone",
 );
 assert(
-  singleExit({ ...lockBase, price: 100, peak: 102, lockOn: true, lockArmPct: 0, lockKeepPct: 100 }).reason === "time",
+  singleExit({ ...lockBase, price: 101, peak: 102, lockOn: true, lockArmPct: 0, lockKeepPct: 100 }).reason === "time",
   "and an arm of 0 never arms, so the horizon still ends the trade",
 );
 // every branch that can close a position reads the lock from that position's
