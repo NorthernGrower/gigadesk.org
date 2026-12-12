@@ -42,6 +42,10 @@ const HOLD = MODE === "1h" ? 15 : 4; // 15 bars of the tape, as the scanner hold
 // hourly bars are twenty hours of turnover, 24x less than a day's, so on the 1h
 // tape the floor is stated per hour or every setup reads as illiquid
 const MIN_ADV = MODE === "1h" ? v3Profile("loose").min_adv_usd / 24 : undefined;
+// the scanner does not gate on BTC's trend: V3's loose profile does, and over
+// the fetched 30 days it refused every setup, so the 1h run takes the profile
+// without that gate. The queue is what is being measured, not the gate.
+const PROFILE = MODE === "1h" ? "aggressive" : "loose";
 
 function readCsv(path: string): Bar[] {
   try {
@@ -185,7 +189,7 @@ for (const symbol of files) {
   for (let i = V3.min_bars; i < bars.length - 1; i += STEP) {
     // only the tail is read: every indicator restarts at the window's first bar
     const tape = bars.slice(Math.max(0, i - WINDOW + 1), i + 1);
-    const ev = evaluateV3({ candles: tape, btcAboveSma200: btcRegimeAt(bars[i].t), profile: "loose", atrBand: [0, 100], ...(MIN_ADV != null ? { minAdvUsd: MIN_ADV } : {}) });
+    const ev = evaluateV3({ candles: tape, btcAboveSma200: btcRegimeAt(bars[i].t), profile: PROFILE, atrBand: [0, 100], ...(MIN_ADV != null ? { minAdvUsd: MIN_ADV } : {}) });
     if (ev.state !== "entry") continue;
     const plan = v3Plan({ entryPx: bars[i].c, atr: ev.atr });
     const entry = bars[i + 1].o;
