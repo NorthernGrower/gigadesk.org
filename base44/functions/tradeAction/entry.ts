@@ -519,6 +519,11 @@ export default async function (req) {
     // differs: same booking, same cash returned to the book that funded it.
     if (action === "close" || action === "settle") {
       const settle = action === "settle";
+      // TEMPORARY, XDC ONLY (2026-12-13): XDC's Close books on the desk with no
+      // order, because it was closed on the exchange and the venue refuses the
+      // sell. Remove this line with the rest of the temporary path once the row
+      // is off the desk; every other coin closes through the exchange as before.
+      const deskOnly = String(trade.symbol || "").toUpperCase() === "XDC";
       if (trade.status !== "open") {
         return Response.json({ error: "Only an open position can be closed" }, { status: 409 });
       }
@@ -557,7 +562,9 @@ export default async function (req) {
       // books it, so a scan outage or a missing rate never strands a paper
       // position behind a Close button that answers "no live price". A real close
       // still needs the venue's price, and only it is refused.
-      const paperClose = (trade.mode || "paper") !== "real";
+      // XDC's desk-only close takes the same fallback as a paper one: its own
+      // recorded price books it, so no live feed stands in the way
+      const paperClose = (trade.mode || "paper") !== "real" || deskOnly;
       const ownPx = Number(trade.peak_price) || Number(trade.entry_price) || 0;
       if (!(liveFx > 0) || !(fx > 0)) {
         if (!paperClose || !(ownPx > 0))
@@ -581,8 +588,8 @@ export default async function (req) {
       let closePrice = Number(priceUsd) > 0 && Number(fx) > 0 ? Number(priceUsd) / Number(fx) : ownPx;
       let dustNote = "";
       // closing a real position sends a real sell order first, whichever way it
-      // was opened or imported
-      if (trade.mode === "real" && !settle) {
+      // was opened or imported. XDC's desk-only close sends none (see above)
+      if (trade.mode === "real" && !settle && !deskOnly) {
         const live = await resolveLiveConnection(base44, config, { manage: true });
         if (!live.conn) return Response.json({ error: live.reason }, { status: 409 });
         const shortClose = trade.side === "short";
@@ -631,6 +638,11 @@ export default async function (req) {
         }
       }
       if (settle) dustNote = "Closed on the desk: the exchange no longer holds this position, so no sell was sent.";
+      // TEMPORARY, XDC ONLY: removed with the desk-only line at the top of this
+      // branch, once the row is off the desk
+      if (deskOnly) {
+        dustNote = `Closed on the desk with no order: ${trade.symbol} is closed on the exchange, and this temporary path takes the row off the desk.`;
+      }
       const closed = closingValues(trade, closePrice, fx);
       if (dustNote) {
         closed.alert.message = `${closed.alert.message} ${dustNote}`;
