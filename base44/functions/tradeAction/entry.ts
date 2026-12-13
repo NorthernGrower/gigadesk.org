@@ -11,7 +11,7 @@ import { sendWithIntent } from "../../shared/intents.ts";
 import { isDollarBtcTrade } from "../../shared/sources.ts";
 // whose coins a close may sell: each trade sells only what it bought, and a book
 // never reaches into the other book's holding of the same coin
-import { bookOf, walletUnits } from "../../shared/holdings.ts";
+import { bookOf } from "../../shared/holdings.ts";
 
 /**
  * Exit maths shared by the single close and the close-everything action.
@@ -514,11 +514,7 @@ export default async function (req) {
       return Response.json({ ok: true, status: "rejected" });
     }
 
-    // A close books the position through the exchange; a settle books it on the
-    // desk alone, for a position the exchange already closed. Nothing else
-    // differs: same booking, same cash returned to the book that funded it.
-    if (action === "close" || action === "settle") {
-      const settle = action === "settle";
+    if (action === "close") {
       if (trade.status !== "open") {
         return Response.json({ error: "Only an open position can be closed" }, { status: 409 });
       }
@@ -582,7 +578,7 @@ export default async function (req) {
       let dustNote = "";
       // closing a real position sends a real sell order first, whichever way it
       // was opened or imported
-      if (trade.mode === "real" && !settle) {
+      if (trade.mode === "real") {
         const live = await resolveLiveConnection(base44, config, { manage: true });
         if (!live.conn) return Response.json({ error: live.reason }, { status: 409 });
         const shortClose = trade.side === "short";
@@ -601,28 +597,7 @@ export default async function (req) {
         // dust: the exchange can never sell this little — book the close on
         // the desk without an order instead of stranding the position
         if (!sell.ok && !sell.dust) {
-          // TEMPORARY (2026-12-13, until the stranded positions are cleared):
-          // a real close the venue refuses for insufficient funds is booked on
-          // the desk, so a position already closed on the exchange can be taken
-          // off the desk. A fresh read of the wallet is tried first, and a
-          // refusal for any other reason is still a failure. Restore the plain
-          // refusal — and the wallet check as the only proof — once clear.
-          const acct = await readAccount({
-            exchange: live.conn.exchange,
-            testnet: live.conn.testnet,
-            api_key: live.conn.api_key,
-            api_secret: live.conn.api_secret,
-            passphrase: live.conn.passphrase || "",
-          }).catch(() => null);
-          const heldNow = acct && acct.ok ? walletUnits(acct.balances, trade.symbol) : -1;
-          const refusedFunding = /insufficient funds/i.test(String(sell.message || ""));
-          if (acct && acct.ok && !(heldNow > 0)) {
-            dustNote = `The exchange no longer holds ${trade.symbol} — the position was closed there, and it is booked here without an order.`;
-          } else if (refusedFunding) {
-            dustNote = `The exchange refused the sell (${sell.message}) — booked on the desk so the position leaves it; this is the temporary path, to be restored once the stranded positions are cleared.`;
-          } else {
-            return Response.json({ error: `The exchange refused the close: ${sell.message}` }, { status: 502 });
-          }
+          return Response.json({ error: `The exchange refused the close: ${sell.message}` }, { status: 502 });
         }
         if (sell.dust) {
           dustNote = `The exchange holds ${sell.held_qty} ${trade.symbol}, below its minimum sellable amount — closed here without an order.`;
@@ -630,7 +605,6 @@ export default async function (req) {
           closePrice = sell.avg_price;
         }
       }
-      if (settle) dustNote = "Closed on the desk: the exchange no longer holds this position, so no sell was sent.";
       const closed = closingValues(trade, closePrice, fx);
       if (dustNote) {
         closed.alert.message = `${closed.alert.message} ${dustNote}`;
