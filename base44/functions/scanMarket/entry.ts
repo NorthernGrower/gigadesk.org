@@ -1,7 +1,9 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
 import { scanBoard, persistSignals, raiseSetupAlerts, resolveDeskVenue, resolveBtcVenue, resolveBtcSymbols } from "../../shared/scan.ts";
-import { asArray, fetchLivePrices } from "../../shared/market.ts";
+import { asArray, fetchLivePrices, fetchCandles, chunk } from "../../shared/market.ts";
 import { fetchListedSymbols, pickFundingQuote } from "../../shared/exchanges.ts";
+import { analyzeCoin } from "../../shared/strategy.ts";
+import { rankScans } from "../../shared/scanScore.ts";
 
 const TIMEFRAMES = ["15m", "1h", "4h", "12h", "1d", "1w", "1M"];
 const SCOPES = ["all", "large", "mid", "small"];
@@ -105,6 +107,43 @@ export default async function (req) {
       quote,
       btcUsd,
     });
+
+    // The scan's ranking: its own read, then the same coin's DAILY read, then
+    // the owner's bar. Nothing is dropped here — the score stays exactly as it
+    // was scored, and the order is what changes, so the page reads best to worst
+    // and the signals it persists are the top of that order. A coin whose daily
+    // read cannot be fetched is ranked on its own read alone.
+    if (timeframe !== "1d" && Array.isArray(board.rows) && board.rows.length) {
+      const symbols = [...new Set(
+        board.rows.map((r) => String(r.symbol || "").toUpperCase()).filter(Boolean),
+      )];
+      const dailyRows = new Map();
+      for (const group of chunk(symbols, 6)) {
+        const settled = await Promise.allSettled(
+          group.map((s) => fetchCandles(s, "1d", 260, venue)),
+        );
+        settled.forEach((res, i) => {
+          if (res.status !== "fulfilled" || !res.value) return;
+          try {
+            const row = analyzeCoin(
+              { symbol: group[i], name: group[i] },
+              res.value,
+              { barsPerDay: 1 },
+            );
+            if (row) dailyRows.set(group[i], row);
+          } catch {
+            // a coin whose daily read fails ranks on its own read alone
+          }
+        });
+      }
+      board.rows = rankScans(
+        board.rows.map((r) => ({
+          ...r,
+          daily: dailyRows.get(String(r.symbol || "").toUpperCase()),
+        })),
+        Number(body.score_bar) || 0,
+      );
+    }
 
     // a spot scan reads no perp venue: Hyperliquid's funding and open interest
     // are the perp book's, and its page reads them itself. Nothing here adds
