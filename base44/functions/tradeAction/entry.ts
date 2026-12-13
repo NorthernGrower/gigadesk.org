@@ -549,23 +549,32 @@ export default async function (req) {
       // by a size fixed at an older rate and shows as a fraction of itself.
       const liveFx = Number(coins.find((c) => c.symbol === "BTC")?.price) || Number(freshPx.get("BTC")) || 0;
       const fx = exitFxOf(trade, liveFx);
+      // a paper close needs no live feed at all: the position's own last price
+      // books it, so a scan outage or a missing rate never strands a paper
+      // position behind a Close button that answers "no live price". A real close
+      // still needs the venue's price, and only it is refused.
+      const paperClose = (trade.mode || "paper") !== "real";
+      const ownPx = Number(trade.peak_price) || Number(trade.entry_price) || 0;
       if (!(liveFx > 0) || !(fx > 0)) {
-        return Response.json(
-          { error: "No live Bitcoin price right now — the position was left open, try again in a moment" },
-          { status: 502 },
-        );
+        if (!paperClose || !(ownPx > 0))
+          return Response.json(
+            { error: "No live Bitcoin price right now — the position was left open, try again in a moment" },
+            { status: 502 },
+          );
       }
       const priceUsd =
         Number(coins.find((c) => c.symbol === trade.symbol)?.price) ||
         Number(freshPx.get(String(trade.symbol || "").toUpperCase())) ||
         0;
-      if (!(Number(priceUsd) > 0)) {
+      if (!(Number(priceUsd) > 0) && !(paperClose && ownPx > 0)) {
         return Response.json(
           { error: `No live price for ${trade.symbol} right now — the position was left open, try again in a moment` },
           { status: 502 },
         );
       }
-      let closePrice = Number(priceUsd) / fx;
+      // the live price in the trade's own quote, else the position's own last
+      // price: a paper position is never left unable to close
+      let closePrice = Number(priceUsd) > 0 && Number(fx) > 0 ? Number(priceUsd) / Number(fx) : ownPx;
       let dustNote = "";
       // closing a real position sends a real sell order first, whichever way it
       // was opened or imported
