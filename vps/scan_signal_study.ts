@@ -1,23 +1,33 @@
-// What happens after the scanner flags a setup? Offline, from 1h bars.
-//   deno run --allow-read vps/scan_signal_study.ts
+// What happens after the scanner flags a setup? Offline, from its own bars.
+//   deno run --allow-read vps/scan_signal_study.ts          (fetched 1h tape)
+//   deno run --allow-read vps/scan_signal_study.ts 1d        (13 years, daily)
 //
 // The scanner persists its top signals (score >= 62, at most 12 per scan) from
-// the row analyzeCoin returns, so this rebuilds that same row on the fetched 1h
-// tape and measures what each flagged setup then did: the forward return, the
-// best and worst it reached, and whether its target or its stop came first —
-// the same measures signalLab takes from the app's own rows.
+// the row analyzeCoin returns, so this rebuilds that same row and measures what
+// each flagged setup then did: the forward return, the best and worst it reached,
+// and whether its target or its stop came first — the same measures signalLab
+// takes from the app's own rows.
+//
+// The 1h tape is the scanner's own timeframe but only the 30 days the venue
+// serves; the daily tape is thirteen years of the same pairs, so an ordering
+// that is inverted on a month can be told from one that is noise.
 //
 // Not the live rows: they are in the app's database, which this box cannot
-// read. Same function, same inputs, same 1h bars the venue serves.
+// read. Same function, same inputs.
 import { analyzeCoin } from "../base44/shared/strategy.ts";
 
 type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
 
-const DIR = "/root/candlestick-research/data/raw/kraken_1h";
+const MODE = String(Deno.args[0] || "1h") === "1d" ? "1d" : "1h";
+const BASE = "/root/candlestick-research/data/raw/kraken";
+const EXT = "/root/candlestick-research/data/raw/kraken_ext";
+const DIR = MODE === "1d" ? BASE : "/root/candlestick-research/data/raw/kraken_1h";
+const SUFFIX = MODE === "1d" ? "_1440.csv" : "_60.csv";
+const BARS_PER_DAY = MODE === "1d" ? 1 : 24;
 const WINDOW = 400; // bars analyzeCoin reads at each scan
 const SCORE_BAR = 62; // the scanner's own signal bar
 const TOP = 12; // persistSignals keeps at most this many a scan
-const HOLD = 15; // the 1h desk's own horizon, in bars
+const HOLD = 15; // the desk's own horizon, in bars of the scanned timeframe
 
 const readCsv = (path: string): Bar[] => {
   try {
@@ -34,11 +44,21 @@ const readCsv = (path: string): Bar[] => {
 };
 
 const files = [...Deno.readDirSync(DIR)]
-  .filter((e) => e.isFile && e.name.endsWith("_60.csv"))
-  .map((e) => e.name.replace("_60.csv", ""))
+  .filter((e) => e.isFile && e.name.endsWith(SUFFIX))
+  .map((e) => e.name.replace(SUFFIX, ""))
   .sort();
 
-const series = files.map((symbol) => ({ symbol, bars: readCsv(`${DIR}/${symbol}_60.csv`) })).filter((s) => s.bars.length > 200);
+/** The pair's bars: the daily tape has an extension folder, the 1h fetch one pull. */
+const load = (symbol: string): Bar[] => {
+  const bars = readCsv(`${DIR}/${symbol}${SUFFIX}`);
+  if (!bars.length || MODE !== "1d") return bars;
+  const last = bars[bars.length - 1].t;
+  const ext = readCsv(`${EXT}/${symbol}${SUFFIX}`).filter((b) => b.t > last);
+  const seen = new Set<number>();
+  return [...bars, ...ext].filter((b) => (seen.has(b.t) ? false : (seen.add(b.t), true))).sort((a, b) => a.t - b.t);
+};
+
+const series = files.map((symbol) => ({ symbol, bars: load(symbol) })).filter((s) => s.bars.length > 200);
 const bySymbol = new Map(series.map((s) => [s.symbol, s.bars]));
 const indexOf = new Map(series.map((s) => [s.symbol, new Map(s.bars.map((b, i) => [b.t, i]))]));
 
@@ -95,7 +115,7 @@ for (const t of times) {
       row = analyzeCoin(
         { symbol: s.symbol, name: s.symbol, bucket: "small" },
         window,
-        { barsPerDay: 24, medianChange24h: 0, dailyTargetPct: 2 },
+        { barsPerDay: BARS_PER_DAY, medianChange24h: 0, dailyTargetPct: 2 },
       );
     } catch {
       continue;
@@ -139,7 +159,7 @@ for (const t of times) {
 }
 
 const out = (m: Map<string, Group>) => Object.fromEntries([...m.entries()].sort().map(([k, v]) => [k, shown(v)]));
-console.log(`1h tape ${new Date(times[0]).toISOString().slice(0, 10)} to ${new Date(times[times.length - 1]).toISOString().slice(0, 10)} · ${series.length} pairs`);
+console.log(`${MODE} tape ${new Date(times[0]).toISOString().slice(0, 10)} to ${new Date(times[times.length - 1]).toISOString().slice(0, 10)} · ${series.length} pairs`);
 console.log(`scan cycles with a signal ${scans} · setups flagged ${flagged} (top ${TOP} a scan, score >= ${SCORE_BAR})`);
 console.log(`\noverall, held ${HOLD} bars:`, JSON.stringify(shown(overall)));
 console.log(`\nby score:`, JSON.stringify(out(byBucket)));
