@@ -523,7 +523,10 @@ export default async function (req) {
       // order, because it was closed on the exchange and the venue refuses the
       // sell. Remove this line with the rest of the temporary path once the row
       // is off the desk; every other coin closes through the exchange as before.
-      const deskOnly = String(trade.symbol || "").toUpperCase() === "XDC";
+      // A perp is never booked without its order — the venue would keep the
+      // leveraged position open while the desk forgot it — so it closes as ever.
+      const deskOnly =
+        String(trade.symbol || "").toUpperCase() === "XDC" && !(Number(trade.leverage) > 0);
       if (trade.status !== "open") {
         return Response.json({ error: "Only an open position can be closed" }, { status: 409 });
       }
