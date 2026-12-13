@@ -514,7 +514,11 @@ export default async function (req) {
       return Response.json({ ok: true, status: "rejected" });
     }
 
-    if (action === "close") {
+    // A close books the position through the exchange; a settle books it on the
+    // desk alone, for a position the exchange already closed. Nothing else
+    // differs: same booking, same cash returned to the book that funded it.
+    if (action === "close" || action === "settle") {
+      const settle = action === "settle";
       if (trade.status !== "open") {
         return Response.json({ error: "Only an open position can be closed" }, { status: 409 });
       }
@@ -578,7 +582,7 @@ export default async function (req) {
       let dustNote = "";
       // closing a real position sends a real sell order first, whichever way it
       // was opened or imported
-      if (trade.mode === "real") {
+      if (trade.mode === "real" && !settle) {
         const live = await resolveLiveConnection(base44, config, { manage: true });
         if (!live.conn) return Response.json({ error: live.reason }, { status: 409 });
         const shortClose = trade.side === "short";
@@ -605,6 +609,7 @@ export default async function (req) {
           closePrice = sell.avg_price;
         }
       }
+      if (settle) dustNote = "Closed on the desk: the exchange no longer holds this position, so no sell was sent.";
       const closed = closingValues(trade, closePrice, fx);
       if (dustNote) {
         closed.alert.message = `${closed.alert.message} ${dustNote}`;
