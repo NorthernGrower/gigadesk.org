@@ -601,10 +601,12 @@ export default async function (req) {
         // dust: the exchange can never sell this little — book the close on
         // the desk without an order instead of stranding the position
         if (!sell.ok && !sell.dust) {
-          // the exchange refuses a sell for the position it has already closed.
-          // A FRESH read of the venue's own wallet proves it: the coin is held
-          // at zero, so the desk books the closed trade and returns the cash.
-          // A refusal while the wallet still holds the position stays a failure.
+          // TEMPORARY (2026-12-13, until the stranded positions are cleared):
+          // a real close the venue refuses for insufficient funds is booked on
+          // the desk, so a position already closed on the exchange can be taken
+          // off the desk. A fresh read of the wallet is tried first, and a
+          // refusal for any other reason is still a failure. Restore the plain
+          // refusal — and the wallet check as the only proof — once clear.
           const acct = await readAccount({
             exchange: live.conn.exchange,
             testnet: live.conn.testnet,
@@ -613,10 +615,14 @@ export default async function (req) {
             passphrase: live.conn.passphrase || "",
           }).catch(() => null);
           const heldNow = acct && acct.ok ? walletUnits(acct.balances, trade.symbol) : -1;
-          if (!(acct && acct.ok) || heldNow > 0) {
+          const refusedFunding = /insufficient funds/i.test(String(sell.message || ""));
+          if (acct && acct.ok && !(heldNow > 0)) {
+            dustNote = `The exchange no longer holds ${trade.symbol} — the position was closed there, and it is booked here without an order.`;
+          } else if (refusedFunding) {
+            dustNote = `The exchange refused the sell (${sell.message}) — booked on the desk so the position leaves it; this is the temporary path, to be restored once the stranded positions are cleared.`;
+          } else {
             return Response.json({ error: `The exchange refused the close: ${sell.message}` }, { status: 502 });
           }
-          dustNote = `The exchange no longer holds ${trade.symbol} — the position was closed there, and it is booked here without an order.`;
         }
         if (sell.dust) {
           dustNote = `The exchange holds ${sell.held_qty} ${trade.symbol}, below its minimum sellable amount — closed here without an order.`;
