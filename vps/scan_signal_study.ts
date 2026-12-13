@@ -1,6 +1,7 @@
 // What happens after the scanner flags a setup? Offline, from its own bars.
 //   deno run --allow-read vps/scan_signal_study.ts          (fetched 1h tape)
 //   deno run --allow-read vps/scan_signal_study.ts 1d        (13 years, daily)
+//   deno run --allow-read vps/scan_signal_study.ts cross     (1h + daily read)
 //
 // The scanner persists its top signals (score >= 62, at most 12 per scan) from
 // the row analyzeCoin returns, so this rebuilds that same row and measures what
@@ -18,7 +19,8 @@ import { analyzeCoin } from "../base44/shared/strategy.ts";
 
 type Bar = { t: number; o: number; h: number; l: number; c: number; v: number };
 
-const MODE = String(Deno.args[0] || "1h") === "1d" ? "1d" : "1h";
+const arg = String(Deno.args[0] || "1h");
+const MODE = arg === "1d" ? "1d" : arg === "cross" ? "cross" : "1h";
 const BASE = "/root/candlestick-research/data/raw/kraken";
 const EXT = "/root/candlestick-research/data/raw/kraken_ext";
 const DIR = MODE === "1d" ? BASE : "/root/candlestick-research/data/raw/kraken_1h";
@@ -59,6 +61,42 @@ const load = (symbol: string): Bar[] => {
 };
 
 const series = files.map((symbol) => ({ symbol, bars: load(symbol) })).filter((s) => s.bars.length > 200);
+
+/** The daily tape, for the cross read: it is the only one this box keeps long. */
+const dailyBySymbol = new Map<string, Bar[]>(
+  (MODE === "cross" ? files : []).map((symbol) => {
+    const bars = readCsv(`${BASE}/${symbol}_1440.csv`);
+    const last = bars.length ? bars[bars.length - 1].t : 0;
+    const ext = bars.length ? readCsv(`${EXT}/${symbol}_1440.csv`).filter((b) => b.t > last) : [];
+    const seen = new Set<number>();
+    const all = [...bars, ...ext].filter((b) => (seen.has(b.t) ? false : (seen.add(b.t), true))).sort((a, b) => a.t - b.t);
+    return [symbol, all] as [string, Bar[]];
+  }).filter(([, bars]) => bars.length > 200),
+);
+const dailyCache = new Map<string, any>();
+/** The same coin's daily row at the last daily bar at or before the signal. */
+const dailyRow = (symbol: string, t: number) => {
+  const bars = dailyBySymbol.get(symbol);
+  if (!bars) return null;
+  const key = `${symbol}:${new Date(t).toISOString().slice(0, 10)}`;
+  if (dailyCache.has(key)) return dailyCache.get(key);
+  let own = -1;
+  for (let i = bars.length - 1; i >= 0; i -= 1) if (bars[i].t <= t) { own = i; break; }
+  let row = null;
+  if (own >= 90) {
+    try {
+      row = analyzeCoin(
+        { symbol, name: symbol, bucket: "small" },
+        bars.slice(Math.max(0, own - 399), own + 1),
+        { barsPerDay: 1, medianChange24h: 0, dailyTargetPct: 2 },
+      );
+    } catch {
+      row = null;
+    }
+  }
+  dailyCache.set(key, row);
+  return row;
+};
 const bySymbol = new Map(series.map((s) => [s.symbol, s.bars]));
 const indexOf = new Map(series.map((s) => [s.symbol, new Map(s.bars.map((b, i) => [b.t, i]))]));
 
@@ -92,6 +130,8 @@ const byBucket = new Map<string, Group>();
 const bySide = new Map<string, Group>();
 const byRank = new Map<string, Group>();
 const byGrade = new Map<string, Group>();
+const byDaily = new Map<string, Group>();
+const byAgree = new Map<string, Group>();
 const bucket = (m: Map<string, Group>, k: string) => {
   if (!m.has(k)) m.set(k, blank());
   return m.get(k)!;
@@ -155,6 +195,12 @@ for (const t of times) {
     add(bucket(bySide, p.row.side === "short" ? "short" : "long"), out);
     add(bucket(byRank, rank === 0 ? "1st pick" : rank < 3 ? "2nd-3rd" : rank < 6 ? "4th-6th" : "7th-12th"), out);
     add(bucket(byGrade, String(p.row.grade || "none")), out);
+    if (MODE === "cross") {
+      const d = dailyRow(p.symbol, t);
+      const ds = d ? Number(d.score) || 0 : 0;
+      add(bucket(byDaily, !d ? "no daily bar" : ds >= 80 ? "daily 80+" : ds >= 70 ? "daily 70s" : ds >= 62 ? "daily 60s" : "daily under 62"), out);
+      add(bucket(byAgree, !d ? "no daily bar" : String(d.side) === String(p.row.side) ? "daily agrees" : "daily opposes"), out);
+    }
   });
 }
 
@@ -166,3 +212,7 @@ console.log(`\nby score:`, JSON.stringify(out(byBucket)));
 console.log(`by side:`, JSON.stringify(out(bySide)));
 console.log(`by rank in the scan's list:`, JSON.stringify(out(byRank)));
 console.log(`by grade:`, JSON.stringify(out(byGrade)));
+if (MODE === "cross") {
+  console.log(`\nby the same coin's DAILY score at the signal:`, JSON.stringify(out(byDaily)));
+  console.log(`by whether the daily side agrees:`, JSON.stringify(out(byAgree)));
+}
