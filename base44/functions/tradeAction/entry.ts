@@ -11,7 +11,7 @@ import { sendWithIntent } from "../../shared/intents.ts";
 import { isDollarBtcTrade } from "../../shared/sources.ts";
 // whose coins a close may sell: each trade sells only what it bought, and a book
 // never reaches into the other book's holding of the same coin
-import { bookOf } from "../../shared/holdings.ts";
+import { bookOf, walletUnits } from "../../shared/holdings.ts";
 
 /**
  * Exit maths shared by the single close and the close-everything action.
@@ -601,7 +601,22 @@ export default async function (req) {
         // dust: the exchange can never sell this little — book the close on
         // the desk without an order instead of stranding the position
         if (!sell.ok && !sell.dust) {
-          return Response.json({ error: `The exchange refused the close: ${sell.message}` }, { status: 502 });
+          // the exchange refuses a sell for the position it has already closed.
+          // A FRESH read of the venue's own wallet proves it: the coin is held
+          // at zero, so the desk books the closed trade and returns the cash.
+          // A refusal while the wallet still holds the position stays a failure.
+          const acct = await readAccount({
+            exchange: live.conn.exchange,
+            testnet: live.conn.testnet,
+            api_key: live.conn.api_key,
+            api_secret: live.conn.api_secret,
+            passphrase: live.conn.passphrase || "",
+          }).catch(() => null);
+          const heldNow = acct && acct.ok ? walletUnits(acct.balances, trade.symbol) : -1;
+          if (!(acct && acct.ok) || heldNow > 0) {
+            return Response.json({ error: `The exchange refused the close: ${sell.message}` }, { status: 502 });
+          }
+          dustNote = `The exchange no longer holds ${trade.symbol} — the position was closed there, and it is booked here without an order.`;
         }
         if (sell.dust) {
           dustNote = `The exchange holds ${sell.held_qty} ${trade.symbol}, below its minimum sellable amount — closed here without an order.`;
