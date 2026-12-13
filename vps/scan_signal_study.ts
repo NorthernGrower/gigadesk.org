@@ -132,6 +132,7 @@ const byRank = new Map<string, Group>();
 const byGrade = new Map<string, Group>();
 const byDaily = new Map<string, Group>();
 const byAgree = new Map<string, Group>();
+const byHtf = new Map<string, Group>();
 const bucket = (m: Map<string, Group>, k: string) => {
   if (!m.has(k)) m.set(k, blank());
   return m.get(k)!;
@@ -166,7 +167,18 @@ for (const t of times) {
   if (!rows.length) continue;
   scans += 1;
   rows.sort((a, b) => Number(b.row.score) - Number(a.row.score));
-  const picked = rows.slice(0, TOP);
+  // the shortlist is the score's, then re-ordered by the same coin's daily read:
+  // +5 when the daily side agrees, -5 when it opposes. The rank groups below
+  // then measure the weighted order; the score-only order is what this script
+  // printed before the weight, so the two are compared directly.
+  const weighted = MODE === "cross"
+    ? [...rows].map((p) => {
+        const d = dailyRow(p.symbol, t);
+        const agree = d ? (String(d.side) === String(p.row.side) ? 1 : -1) : 0;
+        return { p, w: Number(p.row.score) + 5 * agree };
+      }).sort((a, b) => b.w - a.w).map((x) => x.p)
+    : rows;
+  const picked = weighted.slice(0, TOP);
   picked.forEach((p, rank) => {
     const bars = bySymbol.get(p.symbol)!;
     const entry = Number(p.row.entry) || bars[p.own].c;
@@ -194,6 +206,11 @@ for (const t of times) {
     add(bucket(byBucket, `${Math.floor(Number(p.row.score) / 10) * 10}s`), out);
     add(bucket(bySide, p.row.side === "short" ? "short" : "long"), out);
     add(bucket(byRank, rank === 0 ? "1st pick" : rank < 3 ? "2nd-3rd" : rank < 6 ? "4th-6th" : "7th-12th"), out);
+    // the 1h row's own higher-timeframe read: the 4x resample of the scanned
+    // timeframe, already in every row — so this split costs no new data
+    const wants = String(p.row.side) === "short" ? "down" : "up";
+    const htf = String(p.row.htf_trend);
+    add(bucket(byHtf, htf === wants ? "4h agrees" : htf === "range" || htf === "unknown" ? "4h unknown" : "4h opposes"), out);
     add(bucket(byGrade, String(p.row.grade || "none")), out);
     if (MODE === "cross") {
       const d = dailyRow(p.symbol, t);
@@ -215,4 +232,5 @@ console.log(`by grade:`, JSON.stringify(out(byGrade)));
 if (MODE === "cross") {
   console.log(`\nby the same coin's DAILY score at the signal:`, JSON.stringify(out(byDaily)));
   console.log(`by whether the daily side agrees:`, JSON.stringify(out(byAgree)));
+  console.log(`by the row's own 4h trend:`, JSON.stringify(out(byHtf)));
 }
