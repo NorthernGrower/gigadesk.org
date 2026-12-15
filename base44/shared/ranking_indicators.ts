@@ -198,6 +198,70 @@ function bollingerSeries(closes: number[], p = 20, mult = 2) {
   return { mid, upper, lower };
 }
 
+// ---- stochRSI: RSI normalised to its own recent range -------------------------
+// The scanner's stoch vote stochastics PRICE, which goes silent on a coin that
+// grinds in a narrow band. This stochastics the RSI, so it still reads the turns
+// of a quiet coin's momentum. %K smoothed 3, the classic reading.
+function stochRsiSeries(candles: Candle[], rsiP = 14, stochP = 14, smooth = 3): (number | null)[] {
+  const n = candles.length;
+  const r = rsiSeries(candles.map((c) => c.c), rsiP);
+  const raw: (number | null)[] = new Array(n).fill(null);
+  for (let i = 0; i < n; i++) {
+    if (r[i] == null) continue;
+    let lo = Infinity, hi = -Infinity, seen = 0;
+    for (let w = Math.max(0, i - stochP + 1); w <= i; w++) {
+      const v = r[w];
+      if (v == null) continue;
+      seen++;
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    if (seen < stochP) continue;
+    raw[i] = hi > lo ? ((r[i]! - lo) / (hi - lo)) * 100 : 50;
+  }
+  const out: (number | null)[] = new Array(n).fill(null);
+  for (let i = smooth - 1; i < n; i++) {
+    let s = 0, c = 0;
+    for (let w = i - smooth + 1; w <= i; w++) { if (raw[w] != null) { s += raw[w]!; c++; } }
+    if (c === smooth) out[i] = s / smooth;
+  }
+  return out;
+}
+
+// ---- rolling VWAP on the typical price (h+l+c)/3 ------------------------------
+// The desk's score already nudges on this by hand, but it was never a pool vote,
+// so the replay has never measured whether it predicts anything.
+function vwapSeries(candles: Candle[], period = 20): number[] {
+  const n = candles.length;
+  const out = new Array(n).fill(NaN);
+  for (let i = period - 1; i < n; i++) {
+    let pv = 0, vv = 0;
+    for (let w = i - period + 1; w <= i; w++) {
+      const tp = (candles[w].h + candles[w].l + candles[w].c) / 3;
+      const v = candles[w].v || 0;
+      pv += tp * v;
+      vv += v;
+    }
+    out[i] = vv > 0 ? pv / vv : NaN;
+  }
+  return out;
+}
+
+// ---- Ichimoku spans, displaced the 26 bars the cloud is drawn ahead -----------
+// The cloud that acts on bar i was computed from bars up to i-26, so it is a
+// pre-committed level rather than a line chasing price. Causal by construction.
+function ichimokuAt(candles: Candle[], i: number) {
+  const shift = 26, spanBPeriod = 52;
+  if (i < shift + spanBPeriod) return null;
+  const at = i - shift;
+  const tenkan = (highestHigh(candles, at, 9) + lowestLow(candles, at, 9)) / 2;
+  const kijun = (highestHigh(candles, at, 26) + lowestLow(candles, at, 26)) / 2;
+  return {
+    spanA: (tenkan + kijun) / 2,
+    spanB: (highestHigh(candles, at, spanBPeriod) + lowestLow(candles, at, spanBPeriod)) / 2,
+  };
+}
+
 function highestHigh(candles: Candle[], i: number, p: number) {
   let hi = -Infinity;
   for (let w = Math.max(0, i - p + 1); w <= i; w++) hi = Math.max(hi, candles[w].h);
@@ -741,6 +805,45 @@ export const INDICATORS: Indicator[] = [
     const out = new Int8Array(cs.length);
     for (let i = 1; i < cs.length; i++) {
       if (Math.abs(cs[i].c - cs[i - 1].c) <= 0.001 * cs[i - 1].c && cs[i].c >= cs[i - 1].c) out[i] = -1;
+    }
+    return out;
+  }},
+  // ---- newcomers from the CryptoSignal review: each must earn its seat here ----
+  // Measured on 8 years of Binance daily, 4h and 1h bars: stochRSI kept on 4h and
+  // 1h (w 12.5 / 6.5, uniform across symbols) yet adds nothing to the composed
+  // engine; VWAP and the cloud were rejected on every board. Kept in the pool so
+  // the next pass re-reads them rather than re-arguing them — see
+  // vps/CRYPTOSIGNAL_RESULTS.md and the ledger.
+  { name: "stoch_rsi_14_extreme", family: "momentum", votes: (cs) => {
+    const k = stochRsiSeries(cs, 14, 14, 3);
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) {
+      if (k[i] == null) continue;
+      out[i] = k[i]! < 20 ? 1 : k[i]! > 80 ? -1 : 0;
+    }
+    return out;
+  }},
+  { name: "vwap_dist_20", family: "volume", votes: (cs) => {
+    const vwap = vwapSeries(cs, 20);
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) {
+      if (!Number.isFinite(vwap[i])) continue;
+      const dist = cs[i].c / vwap[i] - 1;
+      // a dead band, so price sitting on the average is not a claim either way
+      out[i] = dist > 0.0025 ? 1 : dist < -0.0025 ? -1 : 0;
+    }
+    return out;
+  }},
+  { name: "ichimoku_cloud", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) {
+      const spans = ichimokuAt(cs, i);
+      if (!spans) continue;
+      const top = Math.max(spans.spanA, spans.spanB);
+      const bottom = Math.min(spans.spanA, spans.spanB);
+      // inside the cloud is chop: no claim either way
+      if (cs[i].c > top && spans.spanA > spans.spanB) out[i] = 1;
+      else if (cs[i].c < bottom && spans.spanA < spans.spanB) out[i] = -1;
     }
     return out;
   }},
