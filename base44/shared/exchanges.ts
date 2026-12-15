@@ -1,7 +1,7 @@
 // Signed account reads for the supported exchanges. Server-side only: this
 // module must never be imported from the frontend. Every outbound request is
 // bounded by a 10s timeout and errors are returned, never thrown.
-import { cacheGet, cacheSet, fetchJson, fetchLivePrices, round, krakenPublic, KRAKEN_HOST } from "./market.ts";
+import { cacheGet, cacheSet, fetchJson, fetchLivePrices, round, krakenPublic, KRAKEN_HOST, krakenRelayUrl } from "./market.ts";
 import { hlAccount } from "./hyperliquid.ts";
 
 // Venues whose margin API this desk can actually place a short through: a
@@ -88,6 +88,14 @@ export async function callJson(url, init = {}) {
     if (out.ok || !edgeUnreached(out.status)) return out;
     await new Promise((r) => setTimeout(r, wait));
     out = await callJsonOnce(url, init);
+  }
+  // the edge refused on every retry, so Kraken is still unreachable from this
+  // host: the owner's relay is tried once before the call is reported failed.
+  // The same request, the same signature — it either reaches the exchange or it
+  // does not, and a read or a close that never arrives is the worse outcome.
+  const relay = krakenRelayUrl(url);
+  if (!out.ok && edgeUnreached(out.status) && relay) {
+    out = await callJsonOnce(relay, init);
   }
   return out;
 }

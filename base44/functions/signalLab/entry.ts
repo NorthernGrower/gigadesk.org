@@ -52,6 +52,11 @@ export default async function (req) {
     const base44 = createClientFromRequest(req);
     const user = await base44.auth.me();
     if (!user) return Response.json({ error: "Unauthorized" }, { status: 401 });
+    // A research lab, not a desk feature: it walks up to 400 signals across the
+    // market and reads 720 hourly bars for every symbol in them, and no page
+    // calls it. Only the app owner may run it, as with the other labs — its
+    // report is archived for admins anyway.
+    if (!canWriteAuditLog(user)) return Response.json({ error: "Forbidden" }, { status: 403 });
     const body = await req.json().catch(() => ({}));
     const days = Math.max(1, Math.min(60, Number(body.days) || 14));
     const horizon = Math.max(1, Math.min(72, Number(body.horizon_hours) || 24));

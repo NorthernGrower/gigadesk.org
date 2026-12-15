@@ -9,6 +9,12 @@ import { resolveDeskVenue, resolveBtcVenue, resolveBtcSymbols } from "../../shar
 
 const CACHE = new Map();
 const AI_TTL = 10 * 60 * 1000;
+// The paid model call is the one thing in this function that costs money, and
+// any account can ask for it: a person opening charts asks a few times a day,
+// a loop asks hundreds. The day's count is kept on the app and checked before
+// the model is called, so one account can never run up the desk's bill. A
+// cached read is free and is never counted.
+const AI_DAILY_CAP = 40;
 // the analysis bar floor per timeframe: monthly and weekly series only have as
 // many candles as the coin is old (80 monthly bars is ~6.7 years — almost no
 // coin has them), so those floors come down to what the indicators need
@@ -53,10 +59,28 @@ Mechanical score ${snapshot.score}/100 — quality ${snapshot.quality}, ${snapsh
 Rules: judge whether the setup is worth taking and in which direction, refine the entry, target and stop if the numbers above are off, state what would invalidate it, and be explicit about the main risks. Never promise a return and never invent data beyond what is given. Keep thesis under 90 words and risks under 60 words.`;
 }
 
-async function aiAnalysis(base44, coin, timeframe, snapshot) {
+/** True while this account has paid model calls left today; counts the call. */
+async function aiCallAllowed(base44, userId) {
+  const key = `ai_calls:${userId}:${new Date().toISOString().slice(0, 10)}`;
+  const row = asArray(
+    await base44.asServiceRole.entities.MarketCache.filter({ key }, { limit: 1 }).catch(() => []),
+  )[0];
+  const used = Number(((row || {}).value || {}).n) || 0;
+  if (used >= AI_DAILY_CAP) return false;
+  await base44.asServiceRole.entities.MarketCache
+    .upsert([{ key, value: { n: used + 1 } }], { key: "key" })
+    .catch(() => {});
+  return true;
+}
+
+async function aiAnalysis(base44, coin, timeframe, snapshot, userId) {
   const key = `${snapshot.symbol}:${timeframe}:${Math.round(snapshot.score / 5)}:${snapshot.entry_check?.book || "USD"}`;
   const hit = CACHE.get(key);
   if (hit && Date.now() - hit.at < AI_TTL) return hit.value;
+  // over the day's allowance the read is simply absent: the chart, the
+  // indicators and the entry check are all still here, and none of them cost
+  // anything
+  if (!(await aiCallAllowed(base44, userId))) return null;
 
   const value = await base44.asServiceRole.integrations.Core.InvokeLLM({
     prompt: buildPrompt(coin, timeframe, snapshot),
@@ -101,6 +125,15 @@ export default async function (req) {
       ? { symbol, name: symbol, price: 0, change24h: 0, volume24h: 0, market_cap_bucket: "unknown" }
       : coins.find((c) => c.symbol === symbol);
 
+    // a venue board that is down (its edge refusing, a stale listing) has no
+    // row for the coin: the page says so instead of crashing on a missing row
+    if (!coin) {
+      return Response.json(
+        { error: `${symbol} is not on your venue's board right now — try again in a moment` },
+        { status: 404 },
+      );
+    }
+
     const minBars = MIN_BARS[timeframe] || 80;
     const candles = await fetchCandles(symbol, timeframe, 300, venue, quote);
     if (!candles || candles.length < minBars) {
@@ -110,7 +143,9 @@ export default async function (req) {
       );
     }
 
-    const moves = coins.map((c) => c.change24h).filter(Number.isFinite).sort((a, b) => a - b);
+    // a feed that answers with a hole in it must not crash the page: the board's
+    // own rows are what the median is read from, and a missing row is skipped
+    const moves = coins.filter(Boolean).map((c) => c.change24h).filter(Number.isFinite).sort((a, b) => a - b);
     const medianChange24h = moves.length ? moves[Math.floor(moves.length / 2)] : 0;
     const snapshot = analyzeCoin(coin, candles, { medianChange24h, dailyTargetPct: 2, minBars });
     if (!snapshot) {
@@ -178,7 +213,7 @@ export default async function (req) {
 
     let analysis = null;
     if (withAi) {
-      analysis = await aiAnalysis(base44, coin, timeframe, snapshot).catch(() => null);
+      analysis = await aiAnalysis(base44, coin, timeframe, snapshot, user.id).catch(() => null);
     }
 
     return Response.json({

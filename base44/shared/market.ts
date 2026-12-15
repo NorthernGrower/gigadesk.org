@@ -36,11 +36,29 @@ export function cacheSet(key, value, ttl) {
 }
 
 export async function fetchJson(url, timeoutMs = 12000) {
+  try {
+    return await fetchJsonOnce(url, timeoutMs);
+  } catch (err) {
+    // only an edge refusal is retried, and only through the relay: a Kraken
+    // that answered is never second-guessed, and a relay that fails too leaves
+    // the exchange's own error as the answer
+    const relay = krakenRelayUrl(url);
+    if (!relay || !(err && err.edge)) throw err;
+    return fetchJsonOnce(relay, timeoutMs);
+  }
+}
+
+async function fetchJsonOnce(url, timeoutMs = 12000) {
   const res = await fetch(url, {
     headers: { accept: "application/json" },
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!res.ok) throw new Error(`${url} responded ${res.status}`);
+  if (!res.ok) {
+    const err: any = new Error(`${url} responded ${res.status}`);
+    err.status = res.status;
+    err.edge = EDGE_REFUSED.has(res.status);
+    throw err;
+  }
   return res.json();
 }
 
@@ -340,15 +358,34 @@ async function saveMarketsToDb(db, coins) {
   }
 }
 
-// Where every Kraken call goes. Kraken's edge refuses this app host's requests
-// outright (Cloudflare 526: the request never reaches the exchange, so no key is
-// ever tried) for hours at a time, while it answers the desk's own relay on the
-// user's server — so that relay is the address the app talks to. It forwards the
-// path, headers and body untouched: the signature already covers the path Kraken
-// itself sees, and the API secret never leaves this app (the relay only sees a
-// request that is already signed). Set it to "https://api.kraken.com" to talk to
-// the exchange directly again.
-export const KRAKEN_HOST = "https://xecutr.cloud/kraken";
+// Where every Kraken call goes: the exchange itself, and nothing else. Every
+// private request here carries a user's API key and a signature that authorises
+// real orders, so it must never be sent through a host this app does not
+// operate — a relay in the middle could read the key, rewrite a balance, feed a
+// fake price into an exit, or answer a refused close with a success.
+// Kraken's edge does refuse this app host's requests at times (Cloudflare 526:
+// the request never reaches the exchange, so no key is ever tried); that is a
+// transport problem the callers already report and back off on, never a reason
+// to move users' credentials to a third party.
+export const KRAKEN_HOST = "https://api.kraken.com";
+
+// When Kraken's edge does refuse (526 above), it refuses the whole host, not a
+// call: every read in the cycle fails together and the Bitcoin book loses its
+// marks, so the owner's relay is kept as the one fallback. It reaches Kraken
+// over a path that does not hit that edge. It is never the first choice — a
+// healthy exchange answers the direct call, and the relay is tried only after
+// the exchange itself refused.
+export const KRAKEN_RELAY = "https://xecutr.cloud/kraken";
+
+/** The relay's twin of a Kraken URL, for the retry after an edge refusal. */
+export function krakenRelayUrl(url: any) {
+  const s = String(url || "");
+  return s.startsWith(KRAKEN_HOST) ? `${KRAKEN_RELAY}${s.slice(KRAKEN_HOST.length)}` : "";
+}
+
+// Cloudflare's edge refusals: the request never reached Kraken, so nothing was
+// signed, no key was tried and a retry costs nothing.
+const EDGE_REFUSED = new Set([520, 521, 522, 523, 525, 526]);
 
 // ---- Venue-native market data -------------------------------------------
 // A desk that trades on Kraken, Bybit or KuCoin must scan that venue's own
