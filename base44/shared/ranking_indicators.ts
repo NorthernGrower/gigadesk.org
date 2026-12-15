@@ -262,6 +262,86 @@ function ichimokuAt(candles: Candle[], i: number) {
   };
 }
 
+// ---- tally review: helpers for the six indicators our pool lacked ---------------
+// Choppiness: sum of single-bar true range over the period divided by the period's
+// high-low span, on a log scale. 100 is pure chop, 0 is a straight line.
+function chopSeries(candles: Candle[], period = 14): number[] {
+  const n = candles.length;
+  const out = new Array(n).fill(NaN);
+  for (let i = period - 1; i < n; i++) {
+    let trs = 0, hi = -Infinity, lo = Infinity;
+    for (let w = i - period + 1; w <= i; w++) {
+      trs += trAt(candles, w);
+      if (candles[w].h > hi) hi = candles[w].h;
+      if (candles[w].l < lo) lo = candles[w].l;
+    }
+    const span = hi - lo;
+    out[i] = span > 0 && trs > 0 ? (100 * Math.log10(trs / span)) / Math.log10(period) : NaN;
+  }
+  return out;
+}
+
+// Awesome Oscillator: SMA(5) of the median price minus SMA(34), both on (h+l)/2.
+function aoSeries(candles: Candle[], fast = 5, slow = 34): (number | null)[] {
+  const med = candles.map((c) => (c.h + c.l) / 2);
+  const f = smaSeries(med, fast), sl = smaSeries(med, slow);
+  return med.map((_, i) => (f[i] != null && sl[i] != null ? f[i]! - sl[i]! : null));
+}
+
+// True Strength Index: double-smoothed momentum, normalised by its own absolute.
+function tsiSeries(candles: Candle[], slow = 25, fast = 13): (number | null)[] {
+  const closes = candles.map((c) => c.c);
+  const delta: (number | null)[] = closes.map((c, i) => (i === 0 ? null : c - closes[i - 1]));
+  const absDelta: (number | null)[] = delta.map((d) => (d == null ? null : Math.abs(d)));
+  const slowS = emaOfSparse(delta, slow), fastS = emaOfSparse(slowS, fast);
+  const slowA = emaOfSparse(absDelta, slow), fastA = emaOfSparse(slowA, fast);
+  return closes.map((_, i) =>
+    fastS[i] != null && fastA[i] != null && fastA[i] !== 0 ? (100 * fastS[i]!) / fastA[i]! : null,
+  );
+}
+
+// Vortex: directional movement out of a range, both legs over the same true range.
+function vortexSeries(candles: Candle[], period = 14) {
+  const n = candles.length;
+  const plus = new Array(n).fill(NaN), minus = new Array(n).fill(NaN);
+  for (let i = period; i < n; i++) {
+    let pv = 0, mv = 0, trs = 0;
+    for (let w = i - period + 1; w <= i; w++) {
+      pv += Math.abs(candles[w].h - candles[w - 1].l);
+      mv += Math.abs(candles[w].l - candles[w - 1].h);
+      trs += trAt(candles, w);
+    }
+    if (trs > 0) { plus[i] = pv / trs; minus[i] = mv / trs; }
+  }
+  return { plus, minus };
+}
+
+// Know Sure Thing: four smoothed rates of change, weighted by their own length.
+function kstSeries(candles: Candle[], periods = [10, 15, 20, 30], smaPeriods = [10, 10, 10, 15]): (number | null)[] {
+  const closes = candles.map((c) => c.c);
+  const smoothed = periods.map((p, k) => {
+    const roc: (number | null)[] = closes.map((c, i) => (i >= p && closes[i - p] !== 0 ? c / closes[i - p] - 1 : null));
+    return smaSeries(roc.map((v) => v ?? 0), smaPeriods[k]).map((v, i) => (roc[i] == null ? null : v));
+  });
+  return closes.map((_, i) => {
+    let total = 0;
+    for (let k = 0; k < smoothed.length; k++) {
+      const v = smoothed[k][i];
+      if (v == null) return null;
+      total += (k + 1) * v;
+    }
+    return total * 100;
+  });
+}
+
+// Force Index: price change weighted by the volume that produced it, smoothed.
+function forceIndexSeries(candles: Candle[], period = 13): (number | null)[] {
+  const raw = candles.map((c, i) =>
+    i === 0 ? null : (c.c - candles[i - 1].c) * (c.v || 0),
+  );
+  return emaOfSparse(raw, period);
+}
+
 function highestHigh(candles: Candle[], i: number, p: number) {
   let hi = -Infinity;
   for (let w = Math.max(0, i - p + 1); w <= i; w++) hi = Math.max(hi, candles[w].h);
@@ -845,6 +925,56 @@ export const INDICATORS: Indicator[] = [
       if (cs[i].c > top && spans.spanA > spans.spanB) out[i] = 1;
       else if (cs[i].c < bottom && spans.spanA < spans.spanB) out[i] = -1;
     }
+    return out;
+  }},
+  // ---- tally review: the six the pool was missing, each measured before it is kept --
+  // Measured on 8 years of Binance daily, 4h and 1h bars: choppiness was kept on
+  // daily (w 8.7, rank 4 of 67) yet makes the composed daily engine worse in both
+  // segments; the other five fail on every board. Kept in the pool so the next
+  // pass re-reads them rather than re-arguing them — see vps/TALIPP_RESULTS.md.
+  { name: "chop_14_trend", family: "volatility", votes: (cs) => {
+    // Choppiness has no direction of its own: it says whether a trend exists. Below
+    // 38.2 the tape is trending, so the vote follows the 14-bar move; above it the
+    // index is saying range and the vote says nothing.
+    const chop = chopSeries(cs, 14);
+    const out = new Int8Array(cs.length);
+    for (let i = 14; i < cs.length; i++) {
+      if (!Number.isFinite(chop[i]) || chop[i] >= 38.2) continue;
+      out[i] = sgn(cs[i].c - cs[i - 14].c) as 1 | -1 | 0;
+    }
+    return out;
+  }},
+  { name: "ao_5_34", family: "momentum", votes: (cs) => {
+    const ao = aoSeries(cs, 5, 34);
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) { if (ao[i] != null) out[i] = sgn(ao[i]!) as 1 | -1 | 0; }
+    return out;
+  }},
+  { name: "tsi_25_13", family: "momentum", votes: (cs) => {
+    const t = tsiSeries(cs, 25, 13);
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) { if (t[i] != null) out[i] = sgn(t[i]!) as 1 | -1 | 0; }
+    return out;
+  }},
+  { name: "vortex_14", family: "trend", votes: (cs) => {
+    const { plus, minus } = vortexSeries(cs, 14);
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) {
+      if (!Number.isFinite(plus[i]) || !Number.isFinite(minus[i])) continue;
+      out[i] = sgn(plus[i] - minus[i]) as 1 | -1 | 0;
+    }
+    return out;
+  }},
+  { name: "kst_confirm", family: "momentum", votes: (cs) => {
+    const k = kstSeries(cs);
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) { if (k[i] != null) out[i] = sgn(k[i]!) as 1 | -1 | 0; }
+    return out;
+  }},
+  { name: "force_index_13", family: "volume", votes: (cs) => {
+    const f = forceIndexSeries(cs, 13);
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) { if (f[i] != null) out[i] = sgn(f[i]!) as 1 | -1 | 0; }
     return out;
   }},
   // ---- chassis replicas (direction.ts's six votes, ranked like everyone else) ----
