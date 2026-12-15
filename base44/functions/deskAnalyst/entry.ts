@@ -160,7 +160,11 @@ export default async function (req) {
     }
     const ageMs = existing && existing.generated_at ? Date.now() - Date.parse(existing.generated_at) : Infinity;
     const holds = !!existing && (!existing.model_error || ageMs < 15 * 60000);
-    if (holds && !force) {
+    // A forced regeneration is the panel's own button, not a way to run the paid
+    // model in a loop: a note written in the last ten minutes answers the call
+    // instead of paying for another one.
+    const forced = force && ageMs >= 10 * 60000;
+    if (holds && !forced) {
       return Response.json({ enabled: true, cached: true, note: existing, digest, decay, learned, context });
     }
 

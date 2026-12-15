@@ -12,6 +12,11 @@ import {
 // leaderboard again: that file is over five megabytes, and every visit to the
 // desk page used to fetch it, parse it and ask a dozen wallets for their books.
 const CACHE_MS = 3 * 60000;
+// A forced refresh is the panel's own button, not a way to rewrite the board in
+// a loop: the leaderboard file is over five megabytes, and every other user's
+// bot scores from what this call saves. A forced read inside a minute is
+// answered from the board it just wrote.
+const FORCE_FLOOR_MS = 60000;
 
 export default async function (req) {
   const base44 = createClientFromRequest(req);
@@ -55,6 +60,21 @@ export default async function (req) {
         fetched_at: at ? new Date(at).toISOString() : null,
         error: why,
       });
+
+    if (force) {
+      const justSaved = await stored();
+      if (justSaved.at && Date.now() - justSaved.at < FORCE_FLOOR_MS) {
+        const forWindow = justSaved.rows.filter((t) => (t.window || "week") === window);
+        return answer(
+          (forWindow.length ? forWindow : justSaved.rows)
+            .slice(0, count)
+            .map((t, i) => ({ ...t, rank: i + 1 })),
+          justSaved.positions,
+          justSaved.at,
+          null,
+        );
+      }
+    }
 
     if (!force) {
       const cached = await stored();

@@ -31,7 +31,12 @@ export default async function(req) {
     // credential fields are hidden from every client-side read, so this read
     // goes through the service role — with an owner check, since the row
     // rules no longer apply here
-    const conn = await base44.asServiceRole.entities.ExchangeConnection.get(id);
+    // a missing row rejects with a 404 instead of returning null, so only that
+    // status becomes null: the guard below then answers "not found" for an id
+    // that does not exist and for one that belongs to someone else, the same way
+    const conn = await base44.asServiceRole.entities.ExchangeConnection
+      .get(id)
+      .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
     if (!conn || conn.created_by_id !== user.id) {
       return Response.json({ error: 'Connection not found' }, { status: 404 });
     }
@@ -49,8 +54,12 @@ export default async function(req) {
     // a key in backoff is left alone: every retry during the pause counts
     // toward the exchange-side lockout and keeps it alive. The saved balance
     // and status travel back unchanged instead. A manual verify (force) is
-    // the user's own click and may proceed.
-    if (isBackedOff(conn) && body.force !== true) {
+    // the user's own click and may proceed — but at most once a minute: every
+    // signed read during a lockout extends it, so a forced check in a loop is
+    // answered from the saved row instead of being sent.
+    const sinceCheckMs = conn.last_checked_at ? Date.now() - Date.parse(conn.last_checked_at) : Infinity;
+    const forcedNow = body.force === true && sinceCheckMs >= 60000;
+    if (isBackedOff(conn) && !forcedNow) {
       const safePaused = { id };
       for (const f of SAFE_FIELDS) safePaused[f] = conn[f];
       return Response.json({
