@@ -113,8 +113,9 @@ assert(cloud.votes(trend)[trend.length - 1] === 1, "a sustained rise puts price 
 const downtrend = Array.from({ length: 120 }, (_, i) => bar(i * 86400000, 400 - i * 2, 401 - i * 2, 399 - i * 2, 400.9 - i * 2));
 assert(cloud.votes(downtrend)[downtrend.length - 1] === -1, "a sustained fall puts price below a bearish cloud (-1)");
 
-// ---- 5. the pool kept its size and its incumbents ----------------------------
-assert(INDICATORS.length === 58, "the pool is 58: the 55 incumbents plus these three");
+// ---- 5. the incumbents these were compared against are still there -----------
+// Deliberately not a fixed pool size: every study that adds a vote changes it, and
+// a pinned count turns each of those into a false failure in this file.
 assert(!!byName.get("stoch_overbought_meanrev") && !!byName.get("rsi_level_14"), "the votes these were compared against are untouched");
 
 console.log("all CryptoSignal-vote assertions passed");
