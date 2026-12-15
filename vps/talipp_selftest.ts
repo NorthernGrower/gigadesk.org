@@ -1,6 +1,6 @@
-// Pins the six tally votes (vps/TALIPP_RESULTS.md) to the definitions the replay
+// Pins the six talipp votes (vps/TALIPP_RESULTS.md) to the definitions the replay
 // priced, so a later edit cannot quietly change what was measured.
-//   deno run --allow-read vps/tally_selftest.ts
+//   deno run --allow-read vps/talipp_selftest.ts
 //
 // What is checked is arithmetic and causality, not edge: the replay decides edge,
 // and its numbers are in the study. The properties that must hold are that every
@@ -92,4 +92,4 @@ assert(INDICATORS.length === 64, "the pool is 64: the 55 incumbents plus the thr
 assert(!!byName.get("stoch_rsi_14_extreme") && !!byName.get("stoch_overbought_meanrev"),
   "the earlier borrowed vote and the incumbent it was compared against are untouched");
 
-console.log("all tally-vote assertions passed");
+console.log("all talipp-vote assertions passed");

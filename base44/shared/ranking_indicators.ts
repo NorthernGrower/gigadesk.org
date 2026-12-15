@@ -262,7 +262,7 @@ function ichimokuAt(candles: Candle[], i: number) {
   };
 }
 
-// ---- tally review: helpers for the six indicators our pool lacked ---------------
+// ---- talipp review: helpers for the six indicators our pool lacked --------------
 // Choppiness: sum of single-bar true range over the period divided by the period's
 // high-low span, on a log scale. 100 is pure chop, 0 is a straight line.
 function chopSeries(candles: Candle[], period = 14): number[] {
@@ -927,7 +927,7 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
-  // ---- tally review: the six the pool was missing, each measured before it is kept --
+  // ---- talipp review: the six the pool was missing, each measured before it is kept --
   // Measured on 8 years of Binance daily, 4h and 1h bars: choppiness was kept on
   // daily (w 8.7, rank 4 of 67) yet makes the composed daily engine worse in both
   // segments; the other five fail on every board. Kept in the pool so the next

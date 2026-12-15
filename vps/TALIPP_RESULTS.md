@@ -1,4 +1,4 @@
-# The six tally indicators, priced on our own tape
+# The six talipp indicators, priced on our own tape
 
 Run: `deno run --allow-net --allow-read --allow-write vps/replay_backtest.ts`
 Tape: Binance public klines, no keys, no orders. 2018-12-01 to 2026-12-14.
@@ -79,7 +79,7 @@ on both windows alone.
 ## 4. What is now in the pool
 
 All six are in `shared/ranking_indicators.ts` as causal votes and self-tested in
-`vps/tally_selftest.ts`. Nothing is wired into the bot, and no weight in
+`vps/talipp_selftest.ts`. Nothing is wired into the bot, and no weight in
 `direction.ts` changed. They are there so the next pass re-reads them rather than
 re-arguing them.
 
