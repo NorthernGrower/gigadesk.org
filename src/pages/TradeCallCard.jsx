@@ -240,8 +240,34 @@ export default function TradeCallCard() {
 
       <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
         <Stat label="Entry" value={fmtPrice(trade.entry_price)} />
-        <Stat label="Stop" value={trade.stop_price ? fmtPrice(trade.stop_price) : '—'} tone="text-destructive" />
-        <Stat label="Target" value={trade.target_price ? fmtPrice(trade.target_price) : '—'} tone="text-primary" />
+        {/* a top pick carries no stop and no target: its exit is the profit
+            lock on the way up and the desk's per-trade loss cap on the way
+            down, so the card says that rather than a stop it never had */}
+        {trade.entry_source === 'top_pick' ? (
+          <>
+            <Stat
+              label="Exit up"
+              value="Profit lock"
+              tone="text-primary"
+              hint="trails the best gain, and only ever raises its stop"
+            />
+            <Stat
+              label="Exit down"
+              value={
+                Number((trade.rules_snapshot || {}).max_trade_loss_pct) > 0
+                  ? `${(trade.rules_snapshot || {}).max_trade_loss_pct}%`
+                  : '—'
+              }
+              tone="text-destructive"
+              hint="the desk's per-trade loss cap closes it at market"
+            />
+          </>
+        ) : (
+          <>
+            <Stat label="Stop" value={trade.stop_price ? fmtPrice(trade.stop_price) : '—'} tone="text-destructive" />
+            <Stat label="Target" value={trade.target_price ? fmtPrice(trade.target_price) : '—'} tone="text-primary" />
+          </>
+        )}
         <Stat label="Size" value={trade.size_usd ? fmtUsd(trade.size_usd) : '—'} hint={trade.quantity ? `${trade.quantity} units` : undefined} />
         {trade.status === 'closed' ? (
           <Stat

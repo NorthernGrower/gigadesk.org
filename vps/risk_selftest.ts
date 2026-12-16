@@ -331,4 +331,59 @@ assert(lockPeak({ peak_price: 104 }, 100) === 104, "a row with only the stored p
 assert(lockPeak({}, 100) === 100, "a row with neither peak is measured at the price in front of it");
 assert(lockArmed({ side: "long", entry: 100, peak: lockPeak({ peak_price: 103 }, 100), armPct: 2 }) === true, "and that fallback is enough to arm a +3% run at a 2% arm");
 
+// ---- a top pick's own exit: the profit lock on the way up and the desk's
+// per-trade loss cap on the way down — never a stop of the scan's and no
+// horizon (singleExit's pick). A pick is no V3 entry: the measured exit was
+// measured on V3's own entries.
+const pickBase = {
+  side: "long",
+  entry: 100,
+  stop: 94,
+  price: 96,
+  openedAt: new Date(Date.now() - 40 * 3600000).toISOString(),
+  barMs: 3600000,
+  horizonBars: 15,
+  maxLossPct: 20,
+  lockArmPct: 2,
+  lockKeepPct: 80,
+  pick: true,
+};
+// a trade that is not a pick still closes on its own stop, so the flag is what
+// turns the stop off and never a missing stop of its own
+const plainRow = singleExit({ ...pickBase, pick: false, price: 93.9, nowMs: Date.now() });
+assert(plainRow.exit === true && plainRow.reason === "stop", "a trade that is not a pick still closes on its own stop");
+// the scan's stop is 6% away and the price is under it: a pick is not closed
+// by it — the cap (20%) is the only floor under a pick
+const underStop = singleExit({ ...pickBase, price: 95, nowMs: Date.now() });
+assert(!underStop.exit, "a top pick is never closed by the scan's stop");
+// the desk's per-trade loss cap closes the pick going down
+const overCap = singleExit({ ...pickBase, price: 79, nowMs: Date.now() });
+assert(overCap.exit === true && overCap.reason === "max_loss", "the desk's per-trade loss cap closes a top pick going down");
+// the horizon never cuts a pick: 40 bars held on a 15-bar horizon and no lock
+const pickNoHorizon = singleExit({ ...pickBase, price: 101, lockArmPct: 0, nowMs: Date.now() });
+assert(!pickNoHorizon.exit, "a top pick is not timed out on the horizon");
+// the profit lock is the pick's exit on the way up, even with the desk-wide
+// switch off (no lockOn passed)
+const pickLocked = singleExit({ ...pickBase, price: 102.3, peak: 103, nowMs: Date.now() });
+assert(
+  pickLocked.exit === true && pickLocked.reason === "trailing" && pickLocked.locked === true,
+  "the profit lock closes a top pick giving back its run",
+);
+assert(Math.abs(pickLocked.price - 102.4) < 0.01, "keeping 80% of a +3% run books +2.4%");
+// and the cap closes it first when both are hit
+const pickCapFirst = singleExit({ ...pickBase, price: 79, peak: 103, nowMs: Date.now() });
+assert(pickCapFirst.reason === "max_loss", "the per-trade loss cap closes a pick before any other rule");
+
+// the wiring: the cycle and the guard hand a top pick its own exit, the
+// measured V3 exit never books one, and it opens with no stop and no target
+assert(
+  /maxLossPct: Number\(deskCfg\.max_trade_loss_pct\) \|\| 0,[\s\S]{0,240}?\n\s*pick,/.test(runBot),
+  "the cycle hands the one rule the pick's own exit",
+);
+assert(/if \(\(row \|\| \{\}\)\.top_pick\) return null;/.test(runBot), "the measured V3 exit never books a top pick");
+assert(/const pickPlanFor = \(row\) => \(row && row\.top_pick === true/.test(runBot), "a pick opens with no stop and no target");
+assert(/if \(isTopPick\(t\)\) continue;/.test(runBot), "a chart flip never closes a top pick");
+const guardSrc = Deno.readTextFileSync(new URL("../base44/functions/deskGuard/entry.ts", import.meta.url));
+assert(guardSrc.includes("isTopPick("), "the five-minute guard reads a pick's own exit too");
+
 console.log("risk selftest passed");

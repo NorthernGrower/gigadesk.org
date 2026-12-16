@@ -13,7 +13,7 @@ const SOURCES = {
   top_pick: {
     label: 'Top pick',
     tone: 'bg-sky-400/15 text-sky-300',
-    hint: 'Opened by the always-take top picks option: the best of the board, whether or not it clears the score bar.',
+    hint: 'Opened by the always-take top picks option: the best of the board, whether or not it clears the score bar. Its exit is the profit lock on the way up and the desk\'s per-trade loss cap on the way down — no stop and no target.',
   },
   harmonic: {
     label: 'Harmonic',

@@ -26,7 +26,7 @@ import { sendWithIntent } from "../../shared/intents.ts";
 // the correlation cap: eight positions that move together are one wager
 import { correlationCap } from "../../shared/correlation.ts";
 import { pickTopPicks, topPickRoom } from "../../shared/topPicks.ts";
-import { mergeCandidates, openSymbolsFor, isDollarBtcTrade, baseAsset, basesOf } from "../../shared/sources.ts";
+import { mergeCandidates, openSymbolsFor, isDollarBtcTrade, isTopPick, baseAsset, basesOf } from "../../shared/sources.ts";
 // whose coins a close may sell: each trade sells only what it bought, and a book
 // never reaches into the other book's holding of the same coin
 import { bookOf, ownedQuantity } from "../../shared/holdings.ts";
@@ -393,6 +393,11 @@ export default async function (req) {
       // a row the V3 entry gate already planned carries V3's own exit: it
       // must never be booked twice with a different stop
       if ((row || {}).v3) return null;
+      // a top pick is no V3 entry: the measured exit was measured on V3's own
+      // entries, and a pick's exit is the profit lock on the way up and the
+      // desk's per-trade loss cap on the way down (singleExit's pick) — never
+      // V3's 2xATR stop and 30-bar horizon
+      if ((row || {}).top_pick) return null;
       // a harmonic entry keeps the target its own pattern set: the measured
       // exit belongs to V3's gate, not to a pattern's reversal zone
       if ((row || {}).harmonic) return null;
@@ -411,6 +416,14 @@ export default async function (req) {
         v3_atr: round(atr, 8),
       };
     };
+    // A top pick's own plan on the row it opens: no stop and no target — the
+    // scan's levels are not its exit, and V3's exit never was — so neither is
+    // recorded on it, nor a V3 plan. Its exit is the profit lock on the way up
+    // and the desk's per-trade loss cap on the way down (singleExit's pick).
+    // Null on every other trade: their stop and target are their own.
+    const pickPlanFor = (row) => (row && row.top_pick === true
+      ? { stop_price: 0, target_price: null, target_r: 0 }
+      : null);
     // live budget: how much exchange money the bot may put to work in total,
     // minus what its open real positions already hold — once the budget is
     // gone, qualifying setups stay paper instead of breaching the cap
@@ -895,6 +908,23 @@ export default async function (req) {
         continue;
       }
 
+      // a top pick is no V3 trade: the V3 booking the old measured exit wrote
+      // on it — v3_algo, the 2xATR stop, the 30-bar horizon — and the scan's
+      // own stop and target are lifted from the row, and its own exit takes it
+      // from here: the profit lock on the way up and the desk's per-trade loss
+      // cap on the way down (singleExit's pick). One write, once, on the rows
+      // that still carry the old booking; a pick opened today carries none.
+      const pick = isTopPick(t);
+      let pickCleared: Record<string, any> | null = null;
+      if (pick && (t.v3_algo === true || Number(t.stop_price) > 0 || Number(t.target_price) > 0)) {
+        pickCleared = { v3_algo: false, v3_stop: 0, stop_price: 0, target_price: 0, target_r: 0 };
+        t.v3_algo = false;
+        t.v3_stop = 0;
+        t.stop_price = 0;
+        t.target_price = 0;
+        t.target_r = 0;
+      }
+
       // the owner's per-trade loss cap is law on this position: it is checked
       // here, before V3's plan, the profit lock, the horizon and every other
       // exit, so no rule can keep a trade open past the figure typed on the
@@ -906,7 +936,7 @@ export default async function (req) {
         maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
       });
       if (capHit) {
-        const ok = await closeOut(t, side, capHit.price, "max_loss", {}, (pnl: number) => ({
+        const ok = await closeOut(t, side, capHit.price, "max_loss", pickCleared || {}, (pnl: number) => ({
           kind: "stop_hit",
           message: `Max loss: the trade reached the ${round(capHit.cap_pct, 2)}% cap on this book's rules (${round(capHit.loss_pct, 2)}% from entry) — closed at market at ${round(capHit.price, 8)}. P&L ${round(pnl)} USD.`,
         }));
@@ -1061,7 +1091,9 @@ export default async function (req) {
       const target = Number(t.target_price) || 0;
       const prevPeak = Number(t.peak_price) || entry;
       let peak = prevPeak;
-      const updates = {};
+      // the old V3 booking lifted off a top pick above lands on the row with
+      // its first mark, so the desk reads the plan its exit actually runs
+      const updates = pickCleared ? { ...pickCleared } : {};
       // the excursion the position has covered: its best and worst price since
       // it opened, carried on from the row. Written only when it moves, so a
       // position that has not made a new extreme costs no write.
@@ -1096,6 +1128,9 @@ export default async function (req) {
         barMs: barMsFor(deskCfg.timeframe),
         horizonBars: EXIT_HORIZON_BARS,
         maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
+        // a top pick's own exit: the profit lock up, the per-trade loss cap
+        // down — the scan's stop is never its exit and it has no horizon
+        pick,
         ...deskLock,
       });
       // the level the lock is following, on the row the desk reads: a locked run
@@ -1282,8 +1317,16 @@ export default async function (req) {
           // the position's own quote, as above: a BTC-market position reads in
           // bitcoin, a dollar one in dollars
           current_price: round(price, 8),
-          stop_price: round(stop, 8),
+          // a top pick carries no stop: its floor is the desk's per-trade loss
+          // cap, shown with the row below rather than as a stop it never had
+          stop_price: pick ? 0 : round(stop, 8),
           target_price: target,
+          // the floor a top pick's exit runs to: the desk's per-trade loss cap
+          // (singleExit's pick), never a stop level. Copied for the card
+          ...(pick ? { max_loss_pct: Number(deskCfg.max_trade_loss_pct) || 0 } : {}),
+          // the level the profit lock is holding on a top pick, so its card names
+          // the exit that owns it
+          ...(pick && decision.lock_stop > 0 ? { lock_price: round(decision.lock_stop, 8) } : {}),
           size_usd: size,
           pnl_usd: round(unreal),
           pnl_pct: size ? round((unreal / size) * 100) : 0,
@@ -1366,6 +1409,10 @@ export default async function (req) {
       // manual buys trade the sell logic only: stops, targets and trailing —
       // never a sentiment flip or a thesis-decay close
       if (t.manual === true) continue;
+      // a top pick's exit is the profit lock on the way up and the desk's
+      // per-trade loss cap on the way down (singleExit's pick): a chart flip
+      // or a decayed thesis never closes one
+      if (isTopPick(t)) continue;
       const row = sentimentReads.get(`${(t.mode || "paper") === "real" ? "live" : "paper"}${quoteOf(t.quote_asset) === "BTC" ? "btc" : ""}:${t.symbol}`);
       if (!row) continue;
       const side = t.side === "short" ? "short" : "long";
@@ -2966,11 +3013,15 @@ export default async function (req) {
             entry_price: round(real.avg_price || rl.entry, 8),
             quantity: round(real.filled_qty || realSizeUsd / r.entry, 8),
             size_usd: round(realSizeUsd),
-            stop_price: measured ? measured.v3_stop : r.stop,
-            // a harmonic entry keeps the target its own pattern set, and its own
-            // R, so the desk's exits manage it exactly as the pattern planned
-            target_price: measured || r.v3 ? null : r.harmonic ? r.target : liveUseEngine ? liveEngineTarget(rl) : r.target,
-            target_r: measured || r.v3 ? 0 : r.harmonic ? r.risk_reward : liveEngine.targetR,
+            // a top pick carries no stop and no target: its exit is the profit
+            // lock up and the desk's per-trade loss cap down (singleExit's pick)
+            ...(pickPlanFor(r) || {
+              stop_price: measured ? measured.v3_stop : r.stop,
+              // a harmonic entry keeps the target its own pattern set, and its own
+              // R, so the desk's exits manage it exactly as the pattern planned
+              target_price: measured || r.v3 ? null : r.harmonic ? r.target : liveUseEngine ? liveEngineTarget(rl) : r.target,
+              target_r: measured || r.v3 ? 0 : r.harmonic ? r.risk_reward : liveEngine.targetR,
+            }),
             ...(r.v3
               ? {
                   v3_algo: true,
@@ -3056,10 +3107,14 @@ export default async function (req) {
           entry_price: round(r.entry, 8),
           quantity: round(qty, 8),
           size_usd: round(sizeUsd),
-          stop_price: measured ? measured.v3_stop : r.stop,
-          // a harmonic entry keeps the pattern's own target and R (see above)
-          target_price: measured || r.v3 ? null : r.harmonic ? r.target : paperUseEngine ? paperEngineTarget(r) : r.target,
-          target_r: measured || r.v3 ? 0 : r.harmonic ? r.risk_reward : paperEngine.targetR,
+          // a top pick carries no stop and no target: its exit is the profit
+          // lock up and the desk's per-trade loss cap down (singleExit's pick)
+          ...(pickPlanFor(r) || {
+            stop_price: measured ? measured.v3_stop : r.stop,
+            // a harmonic entry keeps the pattern's own target and R (see above)
+            target_price: measured || r.v3 ? null : r.harmonic ? r.target : paperUseEngine ? paperEngineTarget(r) : r.target,
+            target_r: measured || r.v3 ? 0 : r.harmonic ? r.risk_reward : paperEngine.targetR,
+          }),
           ...(r.v3
             ? {
                 v3_algo: true,
@@ -3236,9 +3291,13 @@ export default async function (req) {
             entry_price: round(btcRow.entry, 8),
             quantity: round(btcQty, 8),
             size_usd: round(btcSizeUsd),
-            stop_price: btcMeasured ? btcMeasured.v3_stop : round(btcRow.stop, 8),
-            target_price: btcMeasured || btcTarget == null ? null : round(btcTarget, 8),
-            target_r: btcMeasured || btcRow.v3 ? 0 : btcRow.harmonic ? btcRow.risk_reward : paperBtcEngine.targetR,
+            // a top pick carries no stop and no target: its exit is the profit
+            // lock up and the Bitcoin book's per-trade loss cap down
+            ...(pickPlanFor(btcRow) || {
+              stop_price: btcMeasured ? btcMeasured.v3_stop : round(btcRow.stop, 8),
+              target_price: btcMeasured || btcTarget == null ? null : round(btcTarget, 8),
+              target_r: btcMeasured || btcRow.v3 ? 0 : btcRow.harmonic ? btcRow.risk_reward : paperBtcEngine.targetR,
+            }),
             ...(btcRow.v3
               ? {
                   v3_algo: true,
@@ -3665,9 +3724,13 @@ export default async function (req) {
                 entry_price: round(btcLiveRow.entry, 8),
                 quantity: baseQty,
                 size_usd: sizeBtcUsd,
-                stop_price: btcLiveMeasured ? btcLiveMeasured.v3_stop : round(btcLiveRow.stop, 8),
-                target_price: btcLiveMeasured || btcTargetLive == null ? null : round(btcTargetLive, 8),
-                target_r: btcLiveMeasured || btcLiveRow.v3 ? 0 : btcLiveRow.harmonic ? btcLiveRow.risk_reward : liveEngine.targetR,
+                // a top pick carries no stop and no target: its exit is the
+                // profit lock up and the book's per-trade loss cap down
+                ...(pickPlanFor(btcLiveRow) || {
+                  stop_price: btcLiveMeasured ? btcLiveMeasured.v3_stop : round(btcLiveRow.stop, 8),
+                  target_price: btcLiveMeasured || btcTargetLive == null ? null : round(btcTargetLive, 8),
+                  target_r: btcLiveMeasured || btcLiveRow.v3 ? 0 : btcLiveRow.harmonic ? btcLiveRow.risk_reward : liveEngine.targetR,
+                }),
                 ...(btcLiveRow.v3
                   ? {
                       v3_algo: true,
@@ -3782,9 +3845,13 @@ export default async function (req) {
               entry_price: fillPx,
               quantity: filledQty,
               size_usd: sizeBtcUsd,
-              stop_price: btcLiveMeasured ? btcLiveMeasured.v3_stop : round(btcLiveRow.stop, 8),
-              target_price: btcLiveMeasured || btcTargetLive == null ? null : round(btcTargetLive, 8),
-              target_r: btcLiveMeasured || btcLiveRow.v3 ? 0 : btcLiveRow.harmonic ? btcLiveRow.risk_reward : liveEngine.targetR,
+              // a top pick carries no stop and no target: its exit is the
+              // profit lock up and the book's per-trade loss cap down
+              ...(pickPlanFor(btcLiveRow) || {
+                stop_price: btcLiveMeasured ? btcLiveMeasured.v3_stop : round(btcLiveRow.stop, 8),
+                target_price: btcLiveMeasured || btcTargetLive == null ? null : round(btcTargetLive, 8),
+                target_r: btcLiveMeasured || btcLiveRow.v3 ? 0 : btcLiveRow.harmonic ? btcLiveRow.risk_reward : liveEngine.targetR,
+              }),
               ...(btcLiveRow.v3
                 ? {
                     v3_algo: true,
@@ -4012,6 +4079,14 @@ export default async function (req) {
         // then the source the entry was recorded under
         v3: t.v3_algo === true,
         entry_source: t.entry_source || null,
+        // a top pick's own exit on the live card too: the desk's per-trade loss
+        // cap is the floor, and the lock level the row carries is its exit up
+        ...(isTopPick(t)
+          ? {
+              max_loss_pct: Number((posQuote === "BTC" ? liveBtcView : liveView).max_trade_loss_pct) || 0,
+              lock_price: Number(t.lock_price) || 0,
+            }
+          : {}),
         manual: t.manual === true,
         imported: t.imported === true,
       };

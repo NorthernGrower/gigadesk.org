@@ -11,6 +11,9 @@ import { sendWithIntent } from '../../shared/intents.ts';
 // never reaches into the other book's holding of the same coin
 import { ownedQuantity } from '../../shared/holdings.ts';
 import { excursionOf, outcomeFields, recordLesson } from '../../shared/learn.ts';
+// a top pick's own exit: the profit lock up and the desk's per-trade loss cap
+// down — never a stop of the scan's and no horizon (see singleExit's pick)
+import { isTopPick } from '../../shared/sources.ts';
 
 // The desk's safety net, on a schedule. Until now a live position's stop was
 // only checked inside a bot cycle, and a bot cycle only runs while the app is
@@ -114,9 +117,12 @@ export default async function (req) {
           if (!(priceNow > 0)) continue;
           const side = t.side === "short" ? "short" : "long";
           // the same stop the check below reads: the position's own, and the
-          // tighter of the two a V3 row may carry
-          let stop = Number(t.stop_price) || (side === "long" ? entry * 0.975 : entry * 1.025);
-          if (t.v3_algo === true) {
+          // tighter of the two a V3 row may carry. A top pick carries none:
+          // the desk's per-trade loss cap is the floor the safety exit below
+          // still checks
+          const pick = isTopPick(t);
+          let stop = pick ? 0 : Number(t.stop_price) || (side === "long" ? entry * 0.975 : entry * 1.025);
+          if (!pick && t.v3_algo === true) {
             const v3Stop = Number(t.v3_stop) || 0;
             if (v3Stop > 0) stop = side === "long" ? Math.max(stop, v3Stop) : Math.min(stop, v3Stop);
           }
@@ -204,8 +210,12 @@ export default async function (req) {
         // stop_price: the cycle files the raise on both, but an older row or a
         // wallet import may carry it in one field only. Enforce the tighter of
         // the two, so a V3 trade can never slip past the guard's stop check.
-        let stop = Number(t.stop_price) || (side === "long" ? entry * 0.975 : entry * 1.025);
-        if (t.v3_algo === true) {
+        // a top pick carries no stop of the scan's: its downside exit is the
+        // desk's per-trade loss cap, which the one rule below still checks
+        // (singleExit's pick), and the profit lock is its exit on the way up
+        const pick = isTopPick(t);
+        let stop = pick ? 0 : Number(t.stop_price) || (side === "long" ? entry * 0.975 : entry * 1.025);
+        if (!pick && t.v3_algo === true) {
           const v3Stop = Number(t.v3_stop) || 0;
           if (v3Stop > 0)
             stop = side === "long" ? Math.max(stop, v3Stop) : Math.min(stop, v3Stop);
@@ -250,6 +260,9 @@ export default async function (req) {
           maxLossPct: rules.maxLossPct,
           // a V3 position names its own stop, so its close reads "v3stop"
           stopReason: v3Row ? "v3stop" : "stop",
+          // a top pick's own exit: the profit lock up, the per-trade loss cap
+          // down — no stop of the scan's and no horizon
+          pick,
           // the profit lock the owner switched on, running here so it holds
           // while the app is closed
           lockOn: rules.lockOn === true,

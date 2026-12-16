@@ -484,9 +484,16 @@ export default async function (req) {
         // the money there and may only sell the coins this book bought
         funded_from: snapshotBook,
         // the risk the position is opened with, measured from the fill to the
-        // stop it carries: fixed here so its R divides by what it risked
+        // stop it carries: fixed here so its R divides by what it risked. A
+        // top pick carries no stop — its sizing stop is the default the order
+        // was sized against above, so the same distance is recorded for it
         risk_pct: round(
-          riskPctAt(real ? real.avg_price || trade.entry_price : trade.entry_price, trade.stop_price),
+          riskPctAt(
+            real ? real.avg_price || trade.entry_price : trade.entry_price,
+            Number(trade.stop_price) ||
+              (Number(trade.entry_price) || 0) *
+                (1 - (Number(liveRule(LR, "default_stop_pct", 2.5)) || 2.5) / 100),
+          ),
           2,
         ),
         ...(real

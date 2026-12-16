@@ -462,13 +462,27 @@ export function singleExit(input: {
   lockKeepPct?: any;
   horizonBars?: any;
   barMs?: any;
+  /**
+   * A top pick's own exit: the profit lock on the way up and the desk's
+   * per-trade loss cap on the way down. A pick is no V3 entry, so it has no
+   * stop of the scan's, no fixed target and no horizon (the measured V3 exit
+   * was measured on V3's own entries). Passing `pick: true` makes this call
+   * that exit: the stop is ignored, the horizon is not read, the R cut has no
+   * unit to cut against, and the lock runs whether or not the desk's switch
+   * carries every other trade — the cap, the stop and the lock still bind
+   * exactly as they do on any trade.
+   */
+  pick?: boolean;
 }) {
   const side = String((input && input.side) || "long") === "short" ? "short" : "long";
   const up = side === "long";
+  const pick = !!(input && input.pick);
   const e = Number(input && input.entry) || 0;
-  const s = Number(input && input.stop) || 0;
+  // a top pick carries no stop: the scan's stop is never its exit
+  const s = pick ? 0 : Number(input && input.stop) || 0;
   const px = Number(input && input.price) || 0;
-  const openedMs = input && input.openedAt ? Date.parse(input.openedAt) : 0;
+  // a top pick has no horizon: the measured 30-bar hold was V3's, never a pick's
+  const openedMs = !pick && input && input.openedAt ? Date.parse(input.openedAt) : 0;
   const nowMs = Number(input && input.nowMs) || Date.now();
   const barMs = Number(input && input.barMs) > 0 ? Number(input.barMs) : 3600000;
   const horizon = Math.max(1, Number(input && input.horizonBars) || EXIT_HORIZON_BARS);
@@ -476,8 +490,10 @@ export function singleExit(input: {
   const gainPct = e > 0 && px > 0 ? ((up ? px - e : e - px) / e) * 100 : 0;
   const cap = Number(input && input.maxLossPct) || 0;
   // the lock's own switch: on, and armed at a positive figure. Until it arms it
-  // is dormant: every other exit still manages the trade.
-  const lockOn = !!(input && input.lockOn);
+  // is dormant: every other exit still manages the trade. A top pick's exit is
+  // the lock itself, so it runs on one whether or not the desk-wide switch
+  // carries every other trade.
+  const lockOn = pick ? true : !!(input && input.lockOn);
   const lockArmPct = Number(input && input.lockArmPct) || 0;
   let locked = false;
   // the level the lock is holding, for the desk: a run the lock has taken over

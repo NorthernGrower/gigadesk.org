@@ -10,10 +10,13 @@ import { fmtPct, fmtPrice, fmtUsd } from '@/lib/format';
 
 // What a position is aiming at, as its row prints it. A V3 position has no fixed
 // target — it exits on its own 2xATR stop or at its 30-bar horizon — so it shows
-// that plan rather than an empty target, which read as a broken figure.
+// that plan rather than an empty target, which read as a broken figure. A top
+// pick has neither a target nor a stop: its exit is the profit lock on the way
+// up and the desk's per-trade loss cap on the way down.
 function exitLine(p) {
   const target = Number(p.target_price);
   if (target > 0) return `target ${fmtPrice(target)}`;
+  if (p.entry_source === 'top_pick') return 'profit lock';
   if (p.v3) {
     const bars = Number(p.v3_horizon_bars) || 30;
     const day = Number(p.v3_days_held);
@@ -147,12 +150,16 @@ export default function PositionsPanel({
                     title={
                       Number(p.target_price) > 0
                         ? undefined
-                        : p.v3
-                          ? 'V3 exits on its own plan: the 2xATR stop, or the 30-bar horizon — it takes no fixed target'
-                          : 'This position has no fixed target'
+                        : p.entry_source === 'top_pick'
+                          ? 'A top pick exits on the profit lock when up and the desk\'s per-trade loss cap when down — it carries no stop and no target'
+                          : p.v3
+                            ? 'V3 exits on its own plan: the 2xATR stop, or the 30-bar horizon — it takes no fixed target'
+                            : 'This position has no fixed target'
                     }
                   >
-                    stop {fmtPrice(p.stop_price)}
+                    {p.entry_source === 'top_pick'
+                      ? `max loss ${Number(p.max_loss_pct) > 0 ? `${Number(p.max_loss_pct)}%` : 'off'}`
+                      : `stop ${fmtPrice(p.stop_price)}`}
                     {Number(p.lock_price) > 0 ? ` · lock ${fmtPrice(p.lock_price)}` : ''} · {exitLine(p)}
                     {p.quote_asset === 'BTC' ? ' (BTC)' : ''}
                   </span>

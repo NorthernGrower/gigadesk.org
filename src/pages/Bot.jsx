@@ -5,6 +5,7 @@ import BotControls from '@/components/bot/BotControls';
 import ProposedTrades from '@/components/bot/ProposedTrades';
 import RiskSettings from '@/components/bot/RiskSettings';
 import LearnedPanel from '@/components/bot/LearnedPanel';
+import LiveVsPaper from '@/components/bot/LiveVsPaper';
 import AnalystPanel from '@/components/bot/AnalystPanel';
 import { ErrorNotice, LoadingBlock } from '@/components/common/States';
 import { bookRuleSet } from '@/lib/bookRules';
@@ -358,6 +359,10 @@ export default function Bot() {
               dominance={bot?.dominance || null}
             />
           </div>
+          {/* where the two desks can still read differently, beside the rules
+              they are measured against: read-only, and the full read of the
+              cycle, guard and order path is in the chat's report */}
+          <LiveVsPaper />
         </div>
       </div>
     </div>

@@ -262,7 +262,7 @@ export function entryFields(form, setNum, setV) {
       <ScoreBarField form={form} setNum={setNum} />
       <Toggle
         label="Always take the top picks"
-        hint={`Buys only this book's ${Number(form.always_take_count) || 5} highest scoring coins, on the cycle it is switched on — no waiting for price to pull back to its average. Only coins at or over the entry score bar above are bought; if none clears the bar, nothing opens. That number is the total this desk and book keep open, not one per cycle: with that many open nothing more is taken until one closes. Every other buy signal — the scored gates, the V3 plan and the harmonic tool — is overridden for that pass. Stops, targets, exits and risk sizing are unchanged — it changes what is bought, not how it is managed.`}
+        hint={`Buys only this book's ${Number(form.always_take_count) || 5} highest scoring coins, on the cycle it is switched on — no waiting for price to pull back to its average. Only coins at or over the entry score bar above are bought; if none clears the bar, nothing opens. That number is the total this desk and book keep open, not one per cycle: with that many open nothing more is taken until one closes. Every other buy signal — the scored gates, the V3 plan and the harmonic tool — is overridden for that pass. A pick is no V3 entry, so its exit is the profit lock on the way up and the per-trade loss cap on the way down — no stop and no target of the scan's; risk sizing is unchanged.`}
         checked={form.always_take_top === true}
         onChange={setV('always_take_top')}
       />

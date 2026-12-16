@@ -99,6 +99,13 @@ from the spot books, and the first two are guarded at the order path:
    spot desk (paper or live, dollar or Bitcoin), a spot coin's page and the
    screener show no perp number at all, and a spot scan reads no perp venue: a
    fourth book's figures on a spot desk read as that desk's own.
+8. **A top pick exits on the profit lock up and the per-trade loss cap down.**
+   A pick is no V3 entry, so the measured V3 exit never books one
+   (`measuredExitFields` returns null for a top pick), it carries no stop of the
+   scan's, no target and no horizon (`pickPlanFor`), and `singleExit` with
+   `pick: true` runs the owner's profit lock on the way up and the desk's
+   `max_trade_loss_pct` on the way down. The cycle, the guard, the close-out
+   and an open pick's old V3 booking (`v3_algo` lifted once) all read it.
 
 The perp book's rules are its own (`PERP_RULE_KEYS` / `perpBookView` in
 `shared/perp.ts`): they are never seeded from the dollar desk's values, so a spot

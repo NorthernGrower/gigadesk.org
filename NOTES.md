@@ -80,6 +80,27 @@ books). Anything that changes behaviour and is not settled goes here as well.
   page stays out of live (20), by design. `vps/userexit_selftest.ts` pins the
   rule at 2.5, 3, 5, 7.5 and 12% for a long and a short, on a coin at 0.0259
   and one at 40,000, and pins the stop ahead of the cap.
+- **A top pick exits on the profit lock up and the per-trade loss cap down
+  (2026-12-11).** A pick is no V3 entry: the measured V3 exit (a 2xATR stop,
+  no target, a 30-bar horizon) was measured on V3's own entries and must never
+  book a pick — `measuredExitFields` now returns null for one — and a pick
+  carries no stop of the scan's, no target and no horizon either. `singleExit`
+  takes `pick: true`: the stop is ignored, the horizon is not read, the R cut
+  has no unit, and the profit lock runs whether or not the desk-wide switch
+  carries every other trade — the per-trade loss cap (`max_loss_pct`) is the
+  floor and the lock the exit on the way up. The cycle, the guard and the
+  sentiment pass all read it (a flip or a decayed thesis never closes a pick),
+  a pick opens with `stop_price: 0` and no target (`pickPlanFor`), and an open
+  pick the old V3 exit booked has that booking lifted once (`v3_algo: false`,
+  `v3_stop: 0`, the scan's stop and target: 0) so its exit is the same rule.
+  `risk_selftest.ts` pins the pick's exit and the source wiring.
+- **A missing config no longer crashes the Desk page (2026-12-15).** The Desk
+  page reads the paper Bitcoin book's rules on every render (`btcTargetPct`), and
+  `bookRuleSet(undefined, 'paper', 'BTC')` threw `config[key]` on an undefined
+  config — the ErrorBoundary showed "undefined is not an object (evaluating
+  'e[n]')" whenever no config had loaded (a failed cycle, a cached row without
+  one). `bookRuleSet` now reads its defaults from a missing config
+  (`base = config || {}`), so the page renders and shows the cycle's own error.
 - **The guard holds a V3 position on its own bars, and says when it cannot close
   (2026-12-11).** It ran `singleExit` on every book's scan timeframe (an hour)
   with the shared 15-bar horizon, so a V3 trade was cut after 15 hours while the
