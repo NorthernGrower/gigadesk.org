@@ -183,6 +183,11 @@ export function deskRuleWarnings(rules) {
   // at best, so it is named here and the reset is the way out
   if (rules.harmonic_algo === true)
     w.push('Standalone harmonic patterns are no longer a switch on this panel, and this book still has them on. They measured +0.11% per trade at base costs and −0.51% at realistic ones over 110 out-of-sample trades — Reset rules switches them off.');
+  // an old saved switch with no keep setting saved beside it reads OFF in the
+  // cycle and the guard — the panel shows it off and says why, so it can never
+  // show a lock that is not running. Ticking it and Save writes its settings
+  if (rules.legacy_lock === true)
+    w.push('The profit lock was switched on by an old build and carries no keep setting with it — it reads OFF, so no trade is locked. Tick Profit lock on again and Save to run it.');
   return w;
 }
 

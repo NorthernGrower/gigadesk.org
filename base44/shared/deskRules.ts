@@ -109,8 +109,12 @@ export function lockSettings(view: any) {
   return {
     lockOn: v.profit_lock === true && !legacy,
     // the arm the owner typed runs exactly: 0 keeps the lock from arming at all,
-    // and no floor of ours overrides the figure on screen
-    lockArmPct: Number.isFinite(Number(v.lock_arm_pct)) ? Math.max(0, Number(v.lock_arm_pct)) : 2,
+    // and no floor of ours overrides the figure on screen. A missing or null
+    // arm is the 2% default the panel shows — never an arm of 0, which is the
+    // switch that never arms
+    lockArmPct: v.lock_arm_pct == null || !Number.isFinite(Number(v.lock_arm_pct))
+      ? 2
+      : Math.max(0, Number(v.lock_arm_pct)),
     lockKeepPct: Number(v.lock_keep_pct ?? 80),
   };
 }
@@ -120,5 +124,11 @@ export function lockSettings(view: any) {
 export function liveRulesView(config) {
   const LR = (config || {}).live_rules || {};
   const saved = Object.fromEntries(Object.entries(LR).filter(([, v]) => v != null));
-  return { ...config, ...LIVE_DEFAULTS, ...saved };
+  const view = { ...config, ...LIVE_DEFAULTS, ...saved };
+  // the lock reads the same here as on the five-minute guard and the rules
+  // panel: an old saved switch (a profit_lock with no lock_keep_pct beside it)
+  // reads OFF. The live defaults must not fill a keep setting the owner never
+  // saved — they did, so the cycle ran a legacy switch the guard never ran.
+  if (LR.profit_lock === true && LR.lock_keep_pct == null) view.profit_lock = false;
+  return view;
 }

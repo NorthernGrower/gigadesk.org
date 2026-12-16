@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/components/ui/use-toast';
 import { roundTo } from '@/lib/market';
 import { readConnections } from '@/lib/reads';
-import { bookRuleKeys, bookRuleSet } from '@/lib/bookRules';
+import { bookRuleKeys, bookRuleSet, lockRead } from '@/lib/bookRules';
 import { bestRulesFor } from '@/lib/bestRules';
 import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, marginFields, pyramidFields, BtcBalanceNote, SectionTitle } from '@/components/bot/ruleFields';
 
@@ -33,6 +33,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
   // a rule never saved shows this book's own default, never another book's value
   const fromConfig = (c) => {
     const lr = bookRuleSet(c, 'live', book);
+    // the lock the engine runs: an old saved switch (no keep setting saved
+    // beside it) reads OFF here too, so the panel never shows it on
+    const lock = lockRead(lr);
     return {
       real_orders_enabled: c?.real_orders_enabled ?? false,
       real_connection_id: c?.real_connection_id || lr.real_connection_id || '',
@@ -47,9 +50,10 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       trailing_stop: lr.trailing_stop ?? true,
       trailing_trigger_pct: lr.trailing_trigger_pct ?? 3,
       trailing_distance_pct: lr.trailing_distance_pct ?? 1.5,
-      profit_lock: lr.profit_lock === true,
-      lock_arm_pct: lr.lock_arm_pct ?? 2,
-      lock_keep_pct: lr.lock_keep_pct ?? 80,
+      profit_lock: lock.lockOn,
+      legacy_lock: lock.legacy,
+      lock_arm_pct: lock.lockArmPct,
+      lock_keep_pct: lock.lockKeepPct,
       trading_style: lr.trading_style ?? 'mild',
       timeframe: lr.timeframe ?? '1h',
       market_cap_scope: lr.market_cap_scope ?? 'all',
@@ -208,6 +212,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
         desk_notes: String(live.desk_notes || '').slice(0, 2000),
       });
       toast({ title: `${isBtc ? 'Bitcoin' : 'Dollar'} live rules saved`, description: 'The other book’s rules are untouched.' });
+      // the form now holds what was saved: an old saved switch is written
+      // with its settings on this save, so it no longer reads as an old row
+      setLive((prev) => ({ ...prev, legacy_lock: false }));
       if (onSaved) onSaved();
     } catch (error) {
       toast({ title: 'Could not save', description: error.message, variant: 'destructive' });

@@ -83,3 +83,24 @@ export function bookRuleSet(config, desk, book) {
 export function bookRuleKeys(desk, book) {
   return BOOK_KEYS[desk === 'live' ? 'live' : 'paper'][book === 'BTC' ? 'BTC' : 'USD'];
 }
+
+// The lock's one read on this side, the same rule as lockSettings in
+// shared/deskRules.ts: an old saved switch (a profit_lock with no lock_keep_pct
+// beside it, saved by the build that shipped the lock on by default) reads OFF.
+// The panel reads it through here, so it can never show a switch that is on
+// while the cycle and the five-minute guard read the lock off.
+export function lockRead(view) {
+  const v = view || {};
+  const legacy = v.profit_lock === true && v.lock_keep_pct == null;
+  return {
+    lockOn: v.profit_lock === true && !legacy,
+    legacy,
+    // a missing arm is the 2% default the panel shows — never an arm of 0,
+    // which is the switch that never arms
+    lockArmPct:
+      v.lock_arm_pct == null || !Number.isFinite(Number(v.lock_arm_pct))
+        ? 2
+        : Math.max(0, Number(v.lock_arm_pct)),
+    lockKeepPct: Number(v.lock_keep_pct ?? 80),
+  };
+}

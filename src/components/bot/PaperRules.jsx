@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/components/ui/use-toast';
 import { pageItems, roundTo } from '@/lib/market';
 import { fmtUsd } from '@/lib/format';
-import { bookRuleKeys, bookRuleSet } from '@/lib/bookRules';
+import { bookRuleKeys, bookRuleSet, lockRead } from '@/lib/bookRules';
 import { bestRulesFor } from '@/lib/bestRules';
 import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, pyramidFields, SectionTitle } from '@/components/bot/ruleFields';
 // The margin engine is live-desk only — the paper panel never shows or saves it.
@@ -26,6 +26,9 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcRate = 0,
 
   const fromConfig = (c) => {
     const view = bookRuleSet(c, 'paper', book);
+    // the lock the engine runs: an old saved switch (no keep setting saved
+    // beside it) reads OFF here too, so the panel never shows it on
+    const lock = lockRead(view);
     return {
       starting_btc: isBtc ? c?.btc_starting_btc ?? 0 : 0,
       starting_balance: isBtc ? c?.btc_starting_balance ?? 10000 : c?.starting_balance ?? 10000,
@@ -41,9 +44,10 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcRate = 0,
       trailing_stop: view.trailing_stop ?? true,
       // the profit lock belongs to the paper book too: a paper winner is kept
       // by the same rule a live one is
-      profit_lock: view.profit_lock === true,
-      lock_arm_pct: view.lock_arm_pct ?? 2,
-      lock_keep_pct: view.lock_keep_pct ?? 80,
+      profit_lock: lock.lockOn,
+      legacy_lock: lock.legacy,
+      lock_arm_pct: lock.lockArmPct,
+      lock_keep_pct: lock.lockKeepPct,
       trailing_trigger_pct: view.trailing_trigger_pct ?? 3,
       trailing_distance_pct: view.trailing_distance_pct ?? 1.5,
       allow_shorts: view.allow_shorts ?? true,
@@ -193,6 +197,9 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcRate = 0,
         });
       }
       toast({ title: `${isBtc ? 'Bitcoin' : 'Dollar'} paper rules saved`, description: 'The other book’s rules are untouched.' });
+      // the form now holds what was saved: an old saved switch is written
+      // with its settings on this save, so it no longer reads as an old row
+      setPaper((prev) => ({ ...prev, legacy_lock: false }));
       if (onSaved) onSaved();
     } catch (error) {
       toast({ title: 'Could not save', description: error.message, variant: 'destructive' });

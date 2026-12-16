@@ -17,6 +17,9 @@ import { HARMONIC, detectHarmonic } from "../base44/shared/harmonics.ts";
 import { V3, V3_PROFILES, evaluateV3, v3Plan, v3ExitDue, btcTrendUp } from "../base44/shared/v3algo.ts";
 import { pickTopPicks, entryReady } from "../base44/shared/topPicks.ts";
 import { excursionOf, outcomeFields, rulesSnapshot } from "../base44/shared/learn.ts";
+// the panel's own lock reader: the same rule as lockSettings, so a switch the
+// engine reads off can never be shown on
+import { lockRead } from "../src/lib/bookRules.js";
 
 let checks = 0;
 function assert(ok: boolean, label: string) {
@@ -569,14 +572,44 @@ assert(
 assert(lockSettings({}).lockArmPct === 2 && lockSettings({}).lockKeepPct === 80, "and the defaults are the 1h arm and 80%");
 
 // the panel and the engine must agree on the numbers: the arm an owner types is
-// the arm that runs, with no floor of ours applied on either side
+// the arm that runs, with no floor of ours applied on either side. The panel
+// reads the lock through lockRead, the same rule as lockSettings, so a switch
+// the engine reads off is never shown on
 for (const [name, file] of [["live", "LiveRules.jsx"], ["paper", "PaperRules.jsx"]] as [string, string][]) {
   const panel = Deno.readTextFileSync(new URL(`../src/components/bot/${file}`, import.meta.url));
-  assert(/lock_arm_pct: Number\.isFinite\(/.test(panel), `the ${name} panel keeps the arm the owner typed`);
+  assert(/lockRead\(/.test(panel), `the ${name} panel reads the lock through the one rule`);
+  assert(/profit_lock: lock\.lockOn/.test(panel), `and shows the switch as the engine reads it`);
   assert(!/Math\.max\(1\.5,/.test(panel), `and applies no floor of its own on the ${name} panel`);
 }
+assert(lockRead({}).lockOn === false, "the panel's reader reads no saved lock as off");
+assert(
+  lockRead({ profit_lock: true }).lockOn === false && lockRead({ profit_lock: true }).legacy === true,
+  "an old saved switch reads off in the panel, as it does in the engine",
+);
+assert(lockRead({ profit_lock: true, lock_keep_pct: 80 }).lockOn === true, "and a row with its keep setting reads on");
+assert(lockRead({}).lockArmPct === 2 && lockRead({}).lockKeepPct === 80, "with the engine's own defaults");
+assert(lockRead({ lock_arm_pct: 0 }).lockArmPct === 0, "a chosen arm of 0 stays 0 in the panel");
 assert(lockSettings({ profit_lock: true, lock_arm_pct: 0 }).lockArmPct === 0, "a chosen arm of 0 is kept, never turned into 2%");
 assert(lockSettings({ profit_lock: true, lock_arm_pct: 0.5 }).lockArmPct === 0.5, "and a chosen 0.5% runs as 0.5%");
+assert(
+  lockSettings({ profit_lock: true, lock_arm_pct: null }).lockArmPct === 2,
+  "a saved null arm is the 2% default the panel shows, never an arm of 0 that never arms",
+);
+// the live view must not fill a keep setting the owner never saved: an old
+// switch then reads OFF in the cycle, as it already does on the five-minute
+// guard and in the panel
+assert(
+  liveRulesView({ live_rules: { profit_lock: true } }).profit_lock === false,
+  "an old live switch reads off in the live view too",
+);
+assert(
+  liveRulesView({ live_rules: { profit_lock: true, lock_keep_pct: 80 } }).profit_lock === true,
+  "a live row that carries its keep setting is on",
+);
+assert(
+  lockSettings(liveRulesView({ live_rules: { profit_lock: true } })).lockOn === false,
+  "so the cycle and the five-minute guard read the old switch the same way",
+);
 
 // a desk's open-positions figure and the rows beneath it are one set. The cycle
 // counts each book off the rows it lists — the ones it just opened included —
