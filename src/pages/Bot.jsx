@@ -10,7 +10,7 @@ import AnalystPanel from '@/components/bot/AnalystPanel';
 import { ErrorNotice, LoadingBlock } from '@/components/common/States';
 import { bookRuleSet } from '@/lib/bookRules';
 import { useToast } from '@/components/ui/use-toast';
-import { fmtUsd } from '@/lib/format';
+import { fmtPrice, fmtUsd } from '@/lib/format';
 import useSavedBalance from '@/hooks/useSavedBalance';
 import { onTradesChange } from '@/lib/live';
 import { emitBotTick, ensureBotConfig, getLastBot, runBot, tradeAction } from '@/lib/market';
@@ -157,7 +157,13 @@ export default function Bot() {
   const closePosition = async (position) => {
     setClosingId(position.id);
     try {
-      await tradeAction('close', position.id);
+      const res = await tradeAction('close', position.id);
+      // the closed trade sends no alert the page reads, so the close says so
+      // here — without it a good close looked like a button that did nothing
+      toast({
+        title: `${position.symbol} closed`,
+        description: `${fmtUsd(res.pnl_usd)} booked at ${fmtPrice(res.exit_price)}.`,
+      });
       await cycle(true);
     } catch (err) {
       toast({ title: 'Could not close the position', description: err.message, variant: 'destructive' });

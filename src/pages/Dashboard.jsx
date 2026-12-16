@@ -30,7 +30,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { base44 } from '@/api/base44Client';
 import { onTradesChange } from '@/lib/live';
 import { emitBotTick, getLastBot, getLastPulse, lastBotAgeMs, rememberPulse, requestBotRun, runBot, scanMarket, tradeAction, withPreviousBoard } from '@/lib/market';
-import { fmtUsd, fmtPct } from '@/lib/format';
+import { fmtUsd, fmtPct, fmtPrice } from '@/lib/format';
 
 // The book a saved value names: the dollar book, the Bitcoin book, or the perp
 // book on Hyperliquid. A value the desk does not know falls back to the dollar
@@ -228,7 +228,13 @@ export default function Dashboard() {
   const closePosition = async (position) => {
     setClosingId(position.id);
     try {
-      await tradeAction('close', position.id);
+      const res = await tradeAction('close', position.id);
+      // the closed trade sends no alert the page reads, so the close says so
+      // here — without it a good close looked like a button that did nothing
+      toast({
+        title: `${position.symbol} closed`,
+        description: `${fmtUsd(res.pnl_usd)} booked at ${fmtPrice(res.exit_price)}.`,
+      });
       const fresh = await runBot(true);
       setBot(fresh);
       emitBotTick(fresh);

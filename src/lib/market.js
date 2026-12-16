@@ -322,7 +322,16 @@ export function runBot(light = false) {
 /** `tradeId` is optional — `close_all` needs none — and `extra` carries a sale's amount. */
 export async function tradeAction(action, tradeId = '', extra = {}) {
   try {
-    return unwrap(await base44.functions.invoke('tradeAction', { action, trade_id: tradeId, ...(extra || {}) }));
+    const result = unwrap(await base44.functions.invoke('tradeAction', { action, trade_id: tradeId, ...(extra || {}) }));
+    // the change has landed by the time the call answers: a cycle kept from
+    // before it (the few-second shared light run) would hand the page the
+    // position it just closed — so the Close button looked as though it did
+    // nothing while the row stayed on screen until the cache expired
+    if (action === 'close' || action === 'close_all' || action === 'approve' || action === 'reject') {
+      lastLightRun = null;
+      lastFullRun = null;
+    }
+    return result;
   } catch (err) {
     // a refused close answers 502 with the reason — which coin could not be
     // priced — and the SDK's bare "status code 502" would hide it
