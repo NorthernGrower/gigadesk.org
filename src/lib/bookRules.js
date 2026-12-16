@@ -60,7 +60,12 @@ export function bookRuleSet(config, desk, book) {
   }
   const btc = config?.btc_rules || {};
   if (book === 'BTC') {
-    const merged = { ...config, ...btc };
+    // a config that has not loaded yet (a failed first cycle, a cached row
+    // from before it) must read the defaults, never crash: `config[key]` on
+    // an undefined config took the whole Desk page down with
+    // "undefined is not an object (evaluating 'e[n]')"
+    const base = config || {};
+    const merged = { ...base, ...btc };
     for (const key of LOCK_KEYS) {
       merged[key] = btc[key] != null ? btc[key] : LOCK_DEFAULTS[key];
     }
@@ -68,7 +73,7 @@ export function bookRuleSet(config, desk, book) {
       merged[key] = btc[key] != null ? btc[key] : FAILED_DEFAULTS[key];
     }
     for (const key of TOP_KEYS) {
-      merged[key] = config[key] != null ? config[key] : TOP_DEFAULTS[key];
+      merged[key] = base[key] != null ? base[key] : TOP_DEFAULTS[key];
     }
     return merged;
   }
