@@ -10,6 +10,14 @@
 // S/R pressure and the mean-reversion cluster carry intraday, and
 // three_white_soldiers carries daily.
 //
+// Review batch (2026-12-17): connors_rsi joined the 1h table at weight 8 with the
+// other ten weights unchanged (the 1h table now sums 107.9). Measured on the same
+// tape (vps/REVIEW_RESULTS.md): alone on 1h +4.00/+4.52, OOS +2.50; composed
+// with the live table at weight 8 the 1h read went +2.80/+2.94/+1.65 →
+// +3.18/+3.33/+1.84. Not added to 4h (flat there: +1.73/+1.56/+3.88) or to 1d
+// (train-negative, −0.23). The measured path is the read with no htf score —
+// directionRead's norm is 100, so a 1h caller passes no htfScore.
+//
 // Owner-required feature: a larger timeframe's read confirms direction for a
 // shorter-timeframe setup. Pass opts.timeframe + opts.htfScore (the daily read's
 // score) on an intraday timeframe and the confirmation enters as its own weighted
@@ -48,6 +56,9 @@ export function atrMean(candles: any[], period = 14): number | null {
 // Weights are mean(train, validation) hit-rate edge, rescaled to sum 100 per
 // timeframe. On 4h/1h, chassis_location merged into sr_pressure_2atr (identical
 // vote series); on 1d, chassis_flow merged into obv_slope_10 for the same reason.
+// connors_rsi is the one addition since: weight 8 added to the 1h table with the
+// ten weights unchanged (the 1h table sums 107.9; the read's norm stays 100, so
+// the measured path is a 1h read with no htf score) — vps/REVIEW_RESULTS.md.
 export const WEIGHTS_BY_TF: Record<string, [string, number][]> = {
   "1d": [
     ["three_white_soldiers", 39.7],
@@ -78,6 +89,7 @@ export const WEIGHTS_BY_TF: Record<string, [string, number][]> = {
     ["matching_high", 6.7],
     ["harami_reversal", 3.9],
     ["shooting_star", 3.3],
+    ["connors_rsi", 8.0],
   ],
 };
 

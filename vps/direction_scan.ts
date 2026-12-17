@@ -20,7 +20,7 @@ import { directionRead } from "../base44/shared/direction.ts";
 const USD_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "ADAUSDT",
   "DOTUSDT", "LINKUSDT", "LTCUSDT"];
 const BTC_SYMBOLS = ["ETHBTC", "SOLBTC", "XRPBTC", "BNBBTC", "LTCBTC"];
-const TIMEFRAMES = ["1d", "4h"];
+const TIMEFRAMES = ["1d", "4h", "1h"];
 const KLINES_URL = "https://api.binance.com/api/v3/klines";
 const REQUEST_DELAY_MS = 700; // stay well inside the public rate limits
 
@@ -58,7 +58,14 @@ async function scanSymbol(symbol) {
   let dailyScore = null;
   for (const interval of TIMEFRAMES) {
     const candles = await fetchCandles(symbol, interval);
-    const read = directionRead(candles, { timeframe: interval, htfScore: dailyScore });
+    // the daily read confirms 4h. The 1h read takes no htf score: the 1h table's
+    // connors_rsi weight (8) and the rest were measured on the no-htf path —
+    // norm 100, vps/REVIEW_RESULTS.md — and passing the daily score scales the
+    // read by 115.
+    const read = directionRead(candles, {
+      timeframe: interval,
+      htfScore: interval === "4h" ? dailyScore : undefined,
+    });
     if (interval === "1d") dailyScore = read.score;
     reads[interval] = {
       direction: read.direction,

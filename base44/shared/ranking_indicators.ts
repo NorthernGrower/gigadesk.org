@@ -13,7 +13,7 @@
 // The `chassis:*` family are causal replicas of the six direction.ts votes, so the
 // engine's own components are ranked by the same ruler as every newcomer.
 
-export interface Candle { t: number; o: number; h: number; l: number; c: number; v: number; }
+export interface Candle { t: number; o: number; h: number; l: number; c: number; v: number; tb?: number; }
 export interface Indicator { name: string; family: string; votes: (candles: Candle[]) => Int8Array; }
 
 const sgn = (x: number) => (x > 0 ? 1 : x < 0 ? -1 : 0);
@@ -340,6 +340,200 @@ function forceIndexSeries(candles: Candle[], period = 13): (number | null)[] {
     i === 0 ? null : (c.c - candles[i - 1].c) * (c.v || 0),
   );
   return emaOfSparse(raw, period);
+}
+
+// ---- review batch: helpers for the eight borrowed indicators ----------------
+// Fisher Transform: Ehlers' IIR of a range-normalised median price, seeded at
+// zero, defined once the period-bar window fills.
+function fisherSeries(candles: Candle[], period = 9): number[] {
+  const n = candles.length;
+  const price = candles.map((c) => (c.h + c.l) / 2);
+  const out: number[] = new Array(n).fill(NaN);
+  let value = 0, fisher = 0;
+  for (let i = period - 1; i < n; i++) {
+    let hi = -Infinity, lo = Infinity;
+    for (let w = i - period + 1; w <= i; w++) {
+      if (price[w] > hi) hi = price[w];
+      if (price[w] < lo) lo = price[w];
+    }
+    const rng = hi - lo;
+    const ratio = rng <= 0 ? 0.5 : (price[i] - lo) / rng;
+    value = 0.33 * (2 * (ratio - 0.5)) + 0.67 * value;
+    if (value > 0.999) value = 0.999;
+    else if (value < -0.999) value = -0.999;
+    fisher = 0.5 * Math.log((1 + value) / (1 - value)) + 0.5 * fisher;
+    out[i] = fisher;
+  }
+  return out;
+}
+
+// Chande Momentum Oscillator: 100 * (sum up - sum down) / (sum up + sum down).
+function cmoSeries(closes: number[], p = 14): (number | null)[] {
+  const out: (number | null)[] = new Array(closes.length).fill(null);
+  for (let i = p; i < closes.length; i++) {
+    let up = 0, dn = 0;
+    for (let w = i - p + 1; w <= i; w++) {
+      const d = closes[w] - closes[w - 1];
+      if (d > 0) up += d;
+      else dn -= d;
+    }
+    if (up + dn > 0) out[i] = (100 * (up - dn)) / (up + dn);
+  }
+  return out;
+}
+
+// Chaikin Money Flow: money-flow volume over the period, divided by its volume.
+function cmfSeries(candles: Candle[], p = 20): number[] {
+  const out: number[] = new Array(candles.length).fill(NaN);
+  for (let i = p - 1; i < candles.length; i++) {
+    let mfv = 0, vol = 0;
+    for (let w = i - p + 1; w <= i; w++) {
+      const c = candles[w];
+      const rng = c.h - c.l;
+      const mult = rng > 0 ? ((c.c - c.l) - (c.h - c.c)) / rng : 0;
+      mfv += mult * (c.v || 0);
+      vol += c.v || 0;
+    }
+    if (vol > 0) out[i] = mfv / vol;
+  }
+  return out;
+}
+
+/** Linearly weighted moving average over a sparse series (weights 1..p, newest heaviest). */
+function wmaOfSparse(vals: (number | null)[], p: number): (number | null)[] {
+  const out: (number | null)[] = new Array(vals.length).fill(null);
+  for (let i = p - 1; i < vals.length; i++) {
+    let s = 0, ws = 0, ok = true;
+    for (let k = 0; k < p; k++) {
+      const v = vals[i - p + 1 + k];
+      if (v == null || !Number.isFinite(v)) { ok = false; break; }
+      s += v * (k + 1);
+      ws += k + 1;
+    }
+    if (ok) out[i] = s / ws;
+  }
+  return out;
+}
+
+/** Simple moving average over a sparse series; null until p valid values land in the window. */
+function smaOfSparse(vals: (number | null)[], p: number): (number | null)[] {
+  const out: (number | null)[] = new Array(vals.length).fill(null);
+  for (let i = p - 1; i < vals.length; i++) {
+    let s = 0, c = 0;
+    for (let k = 0; k < p; k++) {
+      const v = vals[i - p + 1 + k];
+      if (v == null) continue;
+      s += v;
+      c++;
+    }
+    if (c === p) out[i] = s / p;
+  }
+  return out;
+}
+
+// Coppock Curve: WMA(10) of ROC(14) + ROC(11), both in percent.
+function coppockSeries(closes: number[], longP = 14, shortP = 11, wmaP = 10): (number | null)[] {
+  const sum: (number | null)[] = closes.map((c, i) =>
+    i >= longP && closes[i - longP] !== 0 && i >= shortP && closes[i - shortP] !== 0
+      ? 100 * (c / closes[i - longP] - 1) + 100 * (c / closes[i - shortP] - 1)
+      : null);
+  return wmaOfSparse(sum, wmaP);
+}
+
+/** Simple rolling-mean RSI (Connors' convention: flat window 50, no loss 100). */
+function rsiSimpleSeries(values: number[], p: number): (number | null)[] {
+  const out: (number | null)[] = new Array(values.length).fill(null);
+  for (let i = p; i < values.length; i++) {
+    let g = 0, l = 0;
+    let ok = true;
+    for (let w = i - p + 1; w <= i; w++) {
+      const d = values[w] - values[w - 1];
+      if (!Number.isFinite(d)) { ok = false; break; }
+      if (d > 0) g += d;
+      else l -= d;
+    }
+    if (!ok) continue;
+    g /= p;
+    l /= p;
+    out[i] = g === 0 && l === 0 ? 50 : l === 0 ? 100 : 100 - 100 / (1 + g / l);
+  }
+  return out;
+}
+
+// Connors RSI: RSI(3) of price, RSI(2) of the signed close streak, and the
+// percent rank of the 1-bar return among the prior 100, averaged.
+function connorsRsiSeries(closes: number[], rsiP = 3, streakP = 2, rankP = 100, minRank = 20): (number | null)[] {
+  const n = closes.length;
+  const rsiPrice = rsiSimpleSeries(closes, rsiP);
+  const streak: number[] = new Array(n).fill(0);
+  for (let i = 1; i < n; i++) {
+    const d = closes[i] - closes[i - 1];
+    if (d > 0) streak[i] = streak[i - 1] > 0 ? streak[i - 1] + 1 : 1;
+    else if (d < 0) streak[i] = streak[i - 1] < 0 ? streak[i - 1] - 1 : -1;
+    else streak[i] = 0;
+  }
+  const rsiStreak = rsiSimpleSeries(streak, streakP);
+  const rets: number[] = closes.map((c, i) => (i === 0 ? NaN : c / closes[i - 1] - 1));
+  const out: (number | null)[] = new Array(n).fill(null);
+  for (let i = 1; i < n; i++) {
+    if (rsiPrice[i] == null || rsiStreak[i] == null) continue;
+    const avail = i - 1;
+    if (avail < minRank) continue;
+    const eff = Math.min(rankP, avail);
+    let less = 0;
+    for (let w = i - eff; w < i; w++) if (rets[w] < rets[i]) less++;
+    const pr = (100 * less) / eff;
+    out[i] = (rsiPrice[i]! + rsiStreak[i]! + pr) / 3;
+  }
+  return out;
+}
+
+/** One stochastic pass of a series over `cycle` bars, then recursive smoothing. */
+function stochSmoothSparse(src: (number | null)[], cycle: number, smooth: number): (number | null)[] {
+  const n = src.length;
+  const out: (number | null)[] = new Array(n).fill(null);
+  let prevFrac: number | null = null;
+  let prevOut: number | null = null;
+  for (let i = cycle - 1; i < n; i++) {
+    let hi = -Infinity, lo = Infinity, ok = true;
+    for (let w = i - cycle + 1; w <= i; w++) {
+      const v = src[w];
+      if (v == null || !Number.isFinite(v)) { ok = false; break; }
+      if (v > hi) hi = v;
+      if (v < lo) lo = v;
+    }
+    if (!ok) continue;
+    const rng = hi - lo;
+    const frac = rng > 0 ? ((src[i]! - lo) / rng) * 100 : prevFrac != null ? prevFrac : 50;
+    prevFrac = frac;
+    const cur = prevOut == null ? frac : prevOut + smooth * (frac - prevOut);
+    out[i] = cur;
+    prevOut = cur;
+  }
+  return out;
+}
+
+// Schaff Trend Cycle: MACD(23, 50) run through two smoothed stochastics of 10.
+function stcSeries(closes: number[], fast = 23, slow = 50, cycle = 10, smooth = 0.5): (number | null)[] {
+  const ef = emaSeries(closes, fast);
+  const es = emaSeries(closes, slow);
+  const macd: (number | null)[] = closes.map((_, i) =>
+    ef[i] != null && es[i] != null ? ef[i]! - es[i]! : null);
+  return stochSmoothSparse(stochSmoothSparse(macd, cycle, smooth), cycle, smooth);
+}
+
+// WaveTrend (LazyBear): WT1 is an EMA of the EMA-standardised hlc3 stretch,
+// WT2 its 4-bar average.
+function waveTrendSeries(candles: Candle[], n1 = 10, n2 = 21, sig = 4) {
+  const ap = candles.map((c) => (c.h + c.l + c.c) / 3);
+  const esa = emaSeries(ap, n1);
+  const dev: (number | null)[] = ap.map((v, i) => (esa[i] != null ? Math.abs(v - esa[i]!) : null));
+  const d = emaOfSparse(dev, n1);
+  const ci: (number | null)[] = ap.map((v, i) =>
+    esa[i] == null || d[i] == null ? null : d[i]! === 0 ? 0 : (v - esa[i]!) / (0.015 * d[i]!));
+  const wt1 = emaOfSparse(ci, n2);
+  const wt2 = smaOfSparse(wt1, sig);
+  return { wt1, wt2 };
 }
 
 function highestHigh(candles: Candle[], i: number, p: number) {
@@ -975,6 +1169,116 @@ export const INDICATORS: Indicator[] = [
     const f = forceIndexSeries(cs, 13);
     const out = new Int8Array(cs.length);
     for (let i = 0; i < cs.length; i++) { if (f[i] != null) out[i] = sgn(f[i]!) as 1 | -1 | 0; }
+    return out;
+  }},
+  // ---- review batch: eight borrowed indicators, each priced before it is kept --
+  // Sources: Dive-into-Crypto (indicators/fisher_transform.py, cmo.py, cmf.py,
+  // coppock_curve.py, connors_rsi.py, schaff_trend_cycle.py, wavetrend.py),
+  // ta.js (oscillators/fisher.js, oscillators/mom-osc.js) and the Sunflow taker
+  // buy ratio gate. The vote is the source's BUY/SELL reading, NEUTRAL = 0.
+  // Measured in vps/REVIEW_RESULTS.md.
+  { name: "fisher_9", family: "momentum", votes: (cs) => {
+    const f = fisherSeries(cs, 9);
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) {
+      if (!Number.isFinite(f[i])) continue;
+      const prev = i > 0 && Number.isFinite(f[i - 1]) ? f[i - 1] : f[i];
+      let v = 0;
+      if (f[i] <= -2.5) v = 1;
+      else if (f[i] <= -1.5) v = f[i] > prev ? 1 : 0;
+      else if (f[i] >= 2.5) v = -1;
+      else if (f[i] >= 1.5) v = f[i] < prev ? -1 : 0;
+      else if (prev <= 0 && f[i] > 0) v = 1;
+      else if (prev >= 0 && f[i] < 0) v = -1;
+      out[i] = v as 1 | -1 | 0;
+    }
+    return out;
+  }},
+  { name: "cmo_14", family: "momentum", votes: (cs) => {
+    const c = cmoSeries(cs.map((b) => b.c), 14);
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) {
+      if (c[i] == null) continue;
+      out[i] = c[i]! >= 15 ? 1 : c[i]! <= -15 ? -1 : 0;
+    }
+    return out;
+  }},
+  { name: "cmf_20", family: "volume", votes: (cs) => {
+    const c = cmfSeries(cs, 20);
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) {
+      if (!Number.isFinite(c[i])) continue;
+      out[i] = c[i] >= 0.05 ? 1 : c[i] <= -0.05 ? -1 : 0;
+    }
+    return out;
+  }},
+  { name: "coppock_curve", family: "momentum", votes: (cs) => {
+    const cp = coppockSeries(cs.map((b) => b.c));
+    const out = new Int8Array(cs.length);
+    for (let i = 2; i < cs.length; i++) {
+      const cur = cp[i], prev = cp[i - 1], prev2 = cp[i - 2];
+      if (cur == null || prev == null || prev2 == null) continue;
+      const rising = cur > prev, falling = cur < prev;
+      const turnUp = rising && prev <= prev2;
+      const turnDown = falling && prev >= prev2;
+      let v = 0;
+      if (turnUp || (cur > 0 && rising)) v = 1;
+      else if (turnDown || (cur < 0 && falling)) v = -1;
+      out[i] = v as 1 | -1 | 0;
+    }
+    return out;
+  }},
+  { name: "connors_rsi", family: "momentum", votes: (cs) => {
+    const c = connorsRsiSeries(cs.map((b) => b.c));
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) {
+      if (c[i] == null) continue;
+      out[i] = c[i]! <= 20 ? 1 : c[i]! >= 80 ? -1 : 0;
+    }
+    return out;
+  }},
+  { name: "schaff_trend_cycle", family: "trend", votes: (cs) => {
+    const s = stcSeries(cs.map((b) => b.c));
+    const out = new Int8Array(cs.length);
+    for (let i = 1; i < cs.length; i++) {
+      if (s[i] == null || s[i - 1] == null) continue;
+      out[i] = s[i]! > s[i - 1]! ? 1 : s[i]! < s[i - 1]! ? -1 : 0;
+    }
+    return out;
+  }},
+  { name: "wavetrend_10_21", family: "momentum", votes: (cs) => {
+    const { wt1, wt2 } = waveTrendSeries(cs, 10, 21, 4);
+    const out = new Int8Array(cs.length);
+    for (let i = 1; i < cs.length; i++) {
+      const a = wt1[i], b = wt2[i], ap = wt1[i - 1], bp = wt2[i - 1];
+      if (a == null || b == null || ap == null || bp == null) continue;
+      const bull = ap <= bp && a > b;
+      const bear = ap >= bp && a < b;
+      let v = 0;
+      if (bull) v = a < 53 ? 1 : 0;
+      else if (bear) v = a > -53 ? -1 : 0;
+      else if (a <= -60 && a > ap) v = 1;
+      else if (a >= 60 && a < ap) v = -1;
+      out[i] = v as 1 | -1 | 0;
+    }
+    return out;
+  }},
+  { name: "taker_buy_share_10", family: "volume", votes: (cs) => {
+    // Binance klines carry taker-buy base volume in `tb`. Candles from a venue
+    // that does not report it leave the vote silent.
+    const out = new Int8Array(cs.length);
+    for (let i = 9; i < cs.length; i++) {
+      let t = 0, v = 0, ok = true;
+      for (let w = i - 9; w <= i; w++) {
+        const c = cs[w];
+        if (c.tb == null || !Number.isFinite(c.tb)) { ok = false; break; }
+        t += c.tb;
+        v += c.v || 0;
+      }
+      if (!ok || v <= 0) continue;
+      const share = t / v;
+      out[i] = share >= 0.55 ? 1 : share <= 0.45 ? -1 : 0;
+    }
     return out;
   }},
   // ---- chassis replicas (direction.ts's six votes, ranked like everyone else) ----

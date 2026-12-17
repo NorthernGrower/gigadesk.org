@@ -82,7 +82,7 @@ for (const tf of timeframes) {
   if (WEIGHTS_BY_TF[tf]) INDICATORS.push(engineIndicator(tf));
 }
 
-interface Candle { t: number; o: number; h: number; l: number; c: number; v: number; }
+interface Candle { t: number; o: number; h: number; l: number; c: number; v: number; tb?: number; }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -117,7 +117,7 @@ async function loadCandles(symbol: string, interval: string): Promise<Candle[]> 
     for (const row of rows) {
       const t = row[0];
       if (t + step > Date.now()) continue; // drop the in-progress bar
-      const c: Candle = { t, o: parseFloat(row[1]), h: parseFloat(row[2]), l: parseFloat(row[3]), c: parseFloat(row[4]), v: parseFloat(row[5]) };
+      const c: Candle = { t, o: parseFloat(row[1]), h: parseFloat(row[2]), l: parseFloat(row[3]), c: parseFloat(row[4]), v: parseFloat(row[5]), tb: parseFloat(row[9]) };
       if (!candles.length || t > candles[candles.length - 1].t) candles.push(c);
     }
     fetched += rows.length;
