@@ -11,7 +11,7 @@ import { sendWithIntent } from "../../shared/intents.ts";
 import { isDollarBtcTrade } from "../../shared/sources.ts";
 // whose coins a close may sell: each trade sells only what it bought, and a book
 // never reaches into the other book's holding of the same coin
-import { bookOf } from "../../shared/holdings.ts";
+import { bookOf, walletUnits } from "../../shared/holdings.ts";
 
 /**
  * Exit maths shared by the single close and the close-everything action.
@@ -521,7 +521,11 @@ export default async function (req) {
       return Response.json({ ok: true, status: "rejected" });
     }
 
-    if (action === "close") {
+    // A close books the position through the exchange; a settle books it on the
+    // desk alone, for a position the exchange already closed. Nothing else
+    // differs: same booking, same cash returned to the book that funded it.
+    if (action === "close" || action === "settle") {
+      const settle = action === "settle";
       if (trade.status !== "open") {
         return Response.json({ error: "Only an open position can be closed" }, { status: 409 });
       }
@@ -584,8 +588,8 @@ export default async function (req) {
       let closePrice = Number(priceUsd) > 0 && Number(fx) > 0 ? Number(priceUsd) / Number(fx) : ownPx;
       let dustNote = "";
       // closing a real position sends a real sell order first, whichever way it
-      // was opened or imported
-      if (trade.mode === "real") {
+      // was opened or imported. A settle sends none (see above)
+      if (trade.mode === "real" && !settle) {
         const live = await resolveLiveConnection(base44, config, { manage: true });
         if (!live.conn) return Response.json({ error: live.reason }, { status: 409 });
         const shortClose = trade.side === "short";
@@ -604,7 +608,25 @@ export default async function (req) {
         // dust: the exchange can never sell this little — book the close on
         // the desk without an order instead of stranding the position
         if (!sell.ok && !sell.dust) {
-          return Response.json({ error: `The exchange refused the close: ${sell.message}` }, { status: 502 });
+          // the exchange refuses a sell for a position it no longer holds. A
+          // FRESH read of the venue's own wallet proves it: when the coins it
+          // holds are under what this trade bought, they cannot be sold as the
+          // trade recorded — the position was closed there (or the venue's fee
+          // took its share) — so the desk books the close. A refusal while the
+          // wallet still holds the trade's coins stays a failure.
+          const acct = await readAccount({
+            exchange: live.conn.exchange,
+            testnet: live.conn.testnet,
+            api_key: live.conn.api_key,
+            api_secret: live.conn.api_secret,
+            passphrase: live.conn.passphrase || "",
+          }).catch(() => null);
+          const heldNow = acct && acct.ok ? walletUnits(acct.balances, trade.symbol) : 0;
+          const bought = Number(trade.quantity) || 0;
+          if (!(acct && acct.ok) || !(bought > 0) || heldNow >= bought) {
+            return Response.json({ error: `The exchange refused the close: ${sell.message}` }, { status: 502 });
+          }
+          dustNote = `The exchange holds ${round(heldNow, 8)} ${trade.symbol} — under the ${round(bought, 8)} this trade bought, so it was closed there: booked here on the desk without an order.`;
         }
         if (sell.dust) {
           dustNote = `The exchange holds ${sell.held_qty} ${trade.symbol}, below its minimum sellable amount — closed here without an order.`;
@@ -612,6 +634,7 @@ export default async function (req) {
           closePrice = sell.avg_price;
         }
       }
+      if (settle) dustNote = "Closed on the desk: the exchange no longer holds this position, so no sell was sent.";
       const closed = closingValues(trade, closePrice, fx);
       if (dustNote) {
         closed.alert.message = `${closed.alert.message} ${dustNote}`;
