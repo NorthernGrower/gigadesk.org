@@ -26,6 +26,13 @@ import { isTopPick } from '../../shared/sources.ts';
 // break-even, trailing, scale-outs, mood flips, entries and the scan all stay
 // in the app's cycle, because none of them can lose money by waiting.
 //
+// Both desks are guarded. A live close is a real market order; a paper one is
+// booked on the desk at the price the same rule gives, with no order and no
+// key. Until the paper pass was added the paper desk was managed only by the
+// app's own cycle, so a paper position could sit past its loss cap while the
+// app was closed and be cut at whatever price the next cycle found — a 5% cap
+// booked −9.10% and −10.02% on two short top picks that way.
+//
 // One run per window keeps a repeated hit on this URL from firing signed sells
 // into every user's exchange again.
 const RUN_KEY = "desk_guard";
@@ -67,6 +74,156 @@ export default async function (req) {
       if (!config.created_by_id || seen.has(config.created_by_id)) continue;
       seen.add(config.created_by_id);
       const LR = config.live_rules || {};
+      // ---- the paper desk: the same safety net with the app closed. A paper
+      // close sends no order and needs no key, but until this pass nothing
+      // looked at a paper position while the app was closed: the app's own
+      // cycle runs only while it is open (a light pass every 90 s). A paper
+      // trade that ran past its loss cap in that time was cut on the first
+      // cycle after the app opened, at whatever price was then — two short top
+      // picks against a 5% cap booked −9.10% and −10.02% that way. The same
+      // two rules the live pass runs are checked here for every open paper
+      // position too (the breached stop and the per-trade loss cap, with the
+      // owner's profit lock and the horizon the one rule carries).
+      let paperClosed = 0;
+      const paperOpen = asArray(
+        await base44.asServiceRole.entities.Trade.filter(
+          { created_by_id: config.created_by_id, status: "open" },
+          { limit: 200 },
+        ),
+      ).filter(
+        (t) => t.bot_handling !== false && String(t.mode || "paper") !== "real",
+      );
+      if (paperOpen.length) {
+        // each book reads its own rules, as the cycle does: the dollar book
+        // the config's own paper values, the Bitcoin book its own saved set
+        const paperBtc = btcBookView(config, config.btc_rules || {});
+        const paperRules = (quote: string) => {
+          const view = quote === "BTC" ? paperBtc : config;
+          return {
+            maxLossPct: Number(view.max_trade_loss_pct) || 0,
+            timeframe: view.timeframe || "1h",
+            ...lockSettings(view),
+          };
+        };
+        const paperPx = await fetchLivePrices([
+          ...new Set([...paperOpen.map((t) => String(t.symbol || "").toUpperCase()), "BTC"]),
+        ]);
+        const paperBtcUsd = Number(paperPx.get("BTC")) || 0;
+        for (const t of paperOpen) {
+          const quote = String(t.quote_asset || "").toUpperCase() === "BTC" ? "BTC" : "USD";
+          // bitcoin itself is no dollar-book position: the cycle leaves it
+          // alone and so does this pass
+          if (quote === "USD" && String(t.symbol || "").toUpperCase() === "BTC") continue;
+          const fx = quote === "BTC"
+            ? Number(t.exit_fx_usd) > 0 ? Number(t.exit_fx_usd) : Number(t.fx_usd) || paperBtcUsd
+            : 1;
+          if (!(fx > 0)) continue;
+          const priceUsd = Number(paperPx.get(String(t.symbol || "").toUpperCase())) || 0;
+          if (!(priceUsd > 0)) continue; // cannot price it: leave it for the next pass
+          const price = quote === "BTC" ? priceUsd / (paperBtcUsd > 0 ? paperBtcUsd : fx) : priceUsd;
+          const side = t.side === "short" ? "short" : "long";
+          const entry = Number(t.entry_price) || 0;
+          if (!(entry > 0)) continue;
+          // the same stop fields the live pass reads: the position's own stop,
+          // and the tighter of the two a V3 row may carry; a top pick carries
+          // none, its only down-exit is the per-trade loss cap below
+          const pick = isTopPick(t);
+          let stop = pick ? 0 : Number(t.stop_price) || (side === "long" ? entry * 0.975 : entry * 1.025);
+          if (!pick && t.v3_algo === true) {
+            const v3Stop = Number(t.v3_stop) || 0;
+            if (v3Stop > 0) stop = side === "long" ? Math.max(stop, v3Stop) : Math.min(stop, v3Stop);
+          }
+          const rules = paperRules(quote);
+          const v3Row = t.v3_algo === true;
+          const decision = singleExit({
+            side,
+            entry,
+            stop,
+            price,
+            openedAt: t.opened_at,
+            peak: Number(t.mfe_price) || 0,
+            barMs: barMsFor(v3Row ? "1d" : rules.timeframe),
+            horizonBars: v3Row
+              ? Math.max(1, Number(t.v3_horizon_bars) || EXIT_HORIZON_BARS)
+              : EXIT_HORIZON_BARS,
+            maxLossPct: rules.maxLossPct,
+            stopReason: v3Row ? "v3stop" : "stop",
+            pick,
+            lockOn: rules.lockOn === true,
+            lockArmPct: rules.lockArmPct,
+            lockKeepPct: rules.lockKeepPct,
+          });
+          if (!decision.exit) {
+            // still running: keep its excursion, exactly as the live pass does
+            const ride = excursionOf(t, side, price);
+            if (
+              ride &&
+              (round(ride.mfe, 8) !== round(Number(t.mfe_price) || 0, 8) ||
+                round(ride.mae, 8) !== round(Number(t.mae_price) || 0, 8))
+            ) {
+              await base44.asServiceRole.entities.Trade.update(t.id, {
+                mfe_price: round(ride.mfe, 8),
+                mae_price: round(ride.mae, 8),
+              }).catch(() => {});
+            }
+            continue;
+          }
+          const exitPrice = decision.price;
+          const reason = decision.reason;
+          // the app's own cycle and this pass can meet on the same position:
+          // the row is re-read so only the first writer books the close
+          const current = await base44.asServiceRole.entities.Trade.get(t.id).catch(() => null);
+          if (!current || current.status !== "open") continue;
+          const qty = Number(t.quantity) || 0;
+          const size = Number(t.size_usd) || 0;
+          const pnlInQuote =
+            side === "long" ? (exitPrice - entry) * qty : (entry - exitPrice) * qty;
+          const pnl = toUsd(pnlInQuote, quote, fx);
+          const pnlPct = size ? (pnl / size) * 100 : 0;
+          // the fill is the price the close is booked at, so the excursion is
+          // completed with it rather than with the level the decision read
+          const closingRide = excursionOf(t, side, exitPrice);
+          await base44.asServiceRole.entities.Trade.update(t.id, {
+            status: "closed",
+            close_blocked: null,
+            exit_price: round(exitPrice, 8),
+            pnl_usd: round(pnl),
+            pnl_pct: round(pnlPct),
+            ...(closingRide
+              ? { mfe_price: round(closingRide.mfe, 8), mae_price: round(closingRide.mae, 8) }
+              : {}),
+            ...outcomeFields(t, pnlPct),
+            closed_at: new Date().toISOString(),
+            exit_reason: reason,
+          });
+          await base44.asServiceRole.entities.Alert.create({
+            symbol: t.symbol,
+            quote_asset: quote,
+            title: `${t.symbol} closed ${pnl >= 0 ? "in profit" : "at a loss"} (${round(pnlPct)}%)`,
+            message:
+              `${
+                reason === "stop"
+                  ? `Stop hit at ${round(exitPrice, 8)}${quote === "BTC" ? " BTC" : ""}`
+                  : reason === "max_loss"
+                    ? `Per-trade loss cap reached at ${round(exitPrice, 8)}${quote === "BTC" ? " BTC" : ""}`
+                    : reason === "time"
+                      ? `Horizon reached after ${decision.bars_held} bars, closed at ${round(exitPrice, 8)}${quote === "BTC" ? " BTC" : ""}`
+                      : decision.locked
+                        ? `Profit lock: the run came back to the level it keeps and closed at ${round(exitPrice, 8)}${quote === "BTC" ? " BTC" : ""}`
+                        : `Run booked at ${round(exitPrice, 8)}${quote === "BTC" ? " BTC" : ""} after giving back ${EXIT_GIVE_R}R from the best price`
+              } — closed by the desk guard while the app was closed. P&L ${round(pnl)} USD.`,
+            mode: "paper",
+            kind: reason === "stop" || reason === "max_loss" ? "stop_hit" : "bot_close",
+            severity: pnl >= 0 ? "success" : "danger",
+            trade_id: t.id,
+            created_by_id: config.created_by_id,
+          }).catch(() => {});
+          // the result carries into the desk's own pattern lessons, exactly as
+          // the live pass and the cycle both do
+          await recordLesson(base44, { ...t, quote_asset: quote }, pnlPct, pnl, reason).catch(() => {});
+          paperClosed += 1;
+        }
+      }
       // every open real position is guarded, however it was opened or imported:
       // a breached stop or the per-trade loss cap closes it. Only a trade whose
       // Bot handling switch is off is the user's own and never touched here
@@ -76,7 +233,12 @@ export default async function (req) {
           { limit: 200 },
         ),
       ).filter((t) => t.bot_handling !== false);
-      if (!open.length) continue;
+      if (!open.length) {
+        // a desk holding only paper positions still reports what this pass
+        // booked for it: the paper closes are the summary's own number
+        if (paperClosed) owners.push({ owner: config.created_by_id, paper: paperClosed, closed: [] });
+        continue;
+      }
       // each book's own guard: the dollar book reads the live rules, the
       // Bitcoin book its own live rules, so one book's loss cap or profit lock
       // never acts on the other's positions. The profit lock must be up by its
@@ -148,7 +310,7 @@ export default async function (req) {
       const live = await resolveLiveConnection(base44, config, { manage: true });
       if (!live.conn) {
         await markUnchecked(live.reason || "no exchange account is available");
-        owners.push({ owner: config.created_by_id, skipped: live.reason, closed: [] });
+        owners.push({ owner: config.created_by_id, paper: paperClosed, skipped: live.reason, closed: [] });
         continue;
       }
       const connRow = await base44.asServiceRole.entities.ExchangeConnection
@@ -160,7 +322,7 @@ export default async function (req) {
       // nothing counts — a breached stop must never wait out that pause.
       if (isBackedOff(connRow) && !edgeRefused(connRow)) {
         await markUnchecked("the key is locked out after failed attempts");
-        owners.push({ owner: config.created_by_id, skipped: "key lockout", closed: [] });
+        owners.push({ owner: config.created_by_id, paper: paperClosed, skipped: "key lockout", closed: [] });
         continue;
       }
 
@@ -393,7 +555,7 @@ export default async function (req) {
         await recordLesson(base44, { ...t, quote_asset: quote }, pnlPct, pnl, reason).catch(() => {});
         closed.push({ symbol: t.symbol, side, reason, exit_price: round(filled, 8), pnl_usd: round(pnl) });
       }
-      owners.push({ owner: config.created_by_id, exchange: live.conn.label, closed, locked: lockedCloses });
+      owners.push({ owner: config.created_by_id, paper: paperClosed, exchange: live.conn.label, closed, locked: lockedCloses });
     }
 
     // per-owner summaries carry other users' positions for an admin caller

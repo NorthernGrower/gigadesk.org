@@ -385,3 +385,57 @@ Still open: the response block after the stats section and the Bitcoin exit code
 - Verified on the VPS at `b7fd6da`: all 28 self-test suites exit 0; `deno check` on the cycle gives 999 errors, identical to `main` in the same environment, none on the changed lines; a targeted arithmetic check of the pending sum passes.
 - `deno check` on a fresh clone needs `--node-modules-dir=auto` to fetch `@base44/sdk`. Without it the check fails before reading any code. This is a test-environment flag, not a repo change.
 - Still open: the response block after line 4300 and the Bitcoin exit code were not reviewed.
+
+
+
+## The per-trade loss cap on the paper desk, with the app closed
+
+Two paper top picks, both shorts, closed on the per-trade loss cap at −9.10% and
+−10.02% against a 5% cap. The cap is a check on the next pass and the close is
+at market, never an order resting at the level, so a pass that misses the move
+books the whole of it. The paper desk was checked only by the app's own cycle,
+which runs while the app is open (`BotRunner.jsx`: light every 90 s, full every
+5 min); the scheduled Desk Guard covered `mode: "real"` positions only. With the
+app closed a paper position was checked by nothing, so it ran past its cap and
+was cut on the first cycle after the app opened, at the price then.
+
+`deskGuard` now runs the same rule on every open paper position as well, on the
+same five-minute schedule: each paper book's own cap, lock and horizon (`config`
+for the dollar book, `btc_rules` for the Bitcoin book), the close booked on the
+desk — alert `mode: "paper"`, lesson and excursion — with no order and no key.
+The live pass is unchanged. `vps/risk_selftest.ts` pins the paper pass (the
+paper rule view, the per-book cap, the paper mode); the guard suites pass and
+`deno lint` reports only the four problems `main` already has.
+
+## Significance, on the full 2018–2026 tape
+
+The first significance run was judged on whatever tape the cache held, and two of
+the three were short — 1h held 1.9 years and daily 3 years. The study now backfills
+a short cache rather than trusting it, so all three boards run on 2018-12-01 →
+2026-12-17 (2,939 daily bars, 17,629 4h, 70,477 1h). That **reverses the daily
+headline**: the composed daily engine pays +1.10% a trade net of 68 bps (p 0.001,
+q 0.003) and ten daily candidates clear the return ruler, against "nothing" on the
+three-year tape. 4h and 1h are unchanged — significant on hit rate, unable to pay at
+any horizon from 3 to 100 bars.
+
+Two follow-up passes, because a net figure alone can lie:
+
+- `vps/significance_attribution.ts` splits every trade exactly,
+  `mean(v·r) = alpha + tilt·drift`. The daily engine's positions are net long
+  (+0.202 tilt), so part of its net is drift — but at a 10- and 20-bar hold the alpha
+  is larger than the drift, and on the untouched quarter the drift is ~0.00% while
+  the alpha is +2.42% and +3.60%. Daily is a real read. 4h and 1h have neither drift
+  nor alpha, which is why no hold length rescues them.
+- `vps/significance_holdout.ts` prices every candidate on the fitted part and the
+  last quarter side by side. 46 of 69 daily candidates pay on the fitted part and
+  **29 of those 46 still pay out of sample** — the board generalises better than its
+  search width deserves, but two thirds of a mixed pool paying says the tape is
+  easy. Almost every survivor loses most of its margin; the composed engine is the
+  one row with no decay (+2.477% fitted, +2.447% out of sample at 10 bars).
+  `three_white_soldiers`, the one candidate that cleared both rulers on the short
+  tape, does not clear the return ruler on the full tape (q 0.177) and decays 7
+  points out of sample: it is a fitted pattern and must not be promoted.
+
+Nothing is wired in. The daily 10–30 bar band is the one lead worth following, and
+the next step is a rolling walk-forward, not a rule.
+

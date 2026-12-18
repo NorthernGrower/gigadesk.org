@@ -15,8 +15,8 @@
           },
           "then": "end",
           "x-base44": {
-            "title": "Check every live stop",
-            "description": "Closes a live position whose stop was breached, or whose per-trade loss cap was reached, while the app is closed"
+            "title": "Check every stop",
+            "description": "Closes a live position whose stop was breached, or whose per-trade loss cap was reached, while the app is closed, and books the same close on a paper position"
           }
         }
       }
@@ -40,5 +40,5 @@
     }
   },
   "name": "Desk Guard",
-  "description": "Every five minutes, with the app closed: checks each live position's stop and per-trade loss cap and closes a breached one with a real market order. Until now a stop was only checked inside a bot cycle, which only runs while the app is open — a position could run straight past it. This closes only; targets, trailing, entries and the scan stay in the app's cycle."
+  "description": "Every five minutes, with the app closed: checks each live position's stop and per-trade loss cap and closes a breached one with a real market order, and books the same close on each paper position so its cap binds too. Until now a stop was only checked inside a bot cycle, which only runs while the app is open — a position could run straight past it, and a paper one sat out its loss cap entirely. This closes only; targets, trailing, entries and the scan stay in the app's cycle."
 }

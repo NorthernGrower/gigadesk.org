@@ -385,5 +385,23 @@ assert(/const pickPlanFor = \(row\) => \(row && row\.top_pick === true/.test(run
 assert(/if \(isTopPick\(t\)\) continue;/.test(runBot), "a chart flip never closes a top pick");
 const guardSrc = Deno.readTextFileSync(new URL("../base44/functions/deskGuard/entry.ts", import.meta.url));
 assert(guardSrc.includes("isTopPick("), "the five-minute guard reads a pick's own exit too");
+// ---- the guard's paper pass. The app's own cycle runs only while the app is
+// open, so while it was closed a paper position was checked by nothing: two
+// short top picks against a 5% cap were cut at −9.10% and −10.02% on the
+// first cycle after the app opened. The guard now runs the same rule on every
+// open paper position, at each paper book's own loss cap, and books the close
+// on the paper desk — no order, no key.
+assert(
+  /const paperOpen = asArray\([\s\S]{0,400}?String\(t\.mode \|\| "paper"\) !== "real"/.test(guardSrc),
+  "the five-minute guard reads the paper desk's open positions too",
+);
+assert(
+  /const paperRules = \(quote: string\) => \{[\s\S]{0,200}?maxLossPct: Number\(view\.max_trade_loss_pct\) \|\| 0/.test(guardSrc),
+  "with each paper book's own loss cap, never the live desk's",
+);
+assert(
+  /mode: "paper",\n\s+kind: reason === "stop" \|\| reason === "max_loss" \? "stop_hit" : "bot_close"/.test(guardSrc),
+  "and books its close on the paper desk, never as a live order",
+);
 
 console.log("risk selftest passed");
