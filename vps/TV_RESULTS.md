@@ -60,4 +60,11 @@ untouched quarter has not been priced for it yet.
 3. Nothing wired in. The raw run is `vps/output/significance.json`; the wide-tape
    run is `SIGNIFICANCE_WIDE_RESULTS.md`.
 
+## The holdout (`SIGNIFICANCE_HOLDOUT_WIDE.md`)
+
+`eqh_eql_break` was the only fitted payer on the wide 4h tape. On the untouched
+quarter it decays at every hold — Fit 3 +0.278% → Hold 3 −0.285% (Δ −0.563%),
+Fit 20 +1.247% → Hold −0.781% — and 0 of 1 still pay there. Nothing from the
+batch is wired; SMI stays in the pool as a hit-rate vote.
+
 A measured probability is not a certainty, and not financial advice.
