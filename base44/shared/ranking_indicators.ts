@@ -689,6 +689,20 @@ function vwMedianAt(candles: Candle[], i: number, window = 50): number | null {
   return pts[pts.length - 1].p;
 }
 
+// ---- TradingView batch 4: one helper for the four votes off page 4 ----
+
+// Shannon entropy of the last `window` bars' return signs, as a share of the
+// maximum: 0 when every bar went one way, 1 on an even mix — a structured tape
+// against a chaotic one.
+function signEntropyAt(candles: Candle[], i: number, window = 50): number | null {
+  if (i < window) return null;
+  let up = 0;
+  for (let w = i - window + 1; w <= i; w++) if (candles[w].c > candles[w - 1].c) up++;
+  const p = up / window;
+  if (p <= 0 || p >= 1) return 0;
+  return -(p * Math.log(p) + (1 - p) * Math.log(1 - p)) / Math.LN2;
+}
+
 // ---- candlestick shapes -------------------------------------------------------
 
 interface Shape { range: number; body: number; bodyFrac: number; upperFrac: number; lowerFrac: number; bullish: boolean; }
@@ -1768,6 +1782,71 @@ export const INDICATORS: Indicator[] = [
       }
       if (!Number.isNaN(upBreak) && cs[i].c < upBreak) { out[i] = -1; upBreak = NaN; }
       else if (!Number.isNaN(dnBreak) && cs[i].c > dnBreak) { out[i] = 1; dnBreak = NaN; }
+    }
+    return out;
+  }},
+  // ---- TradingView batch 4 (2026-12-19, page 4 of the scripts board) ----
+  { name: "vsa_climax", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const vs = smaSeries(cs.map((c) => c.v || 0), 20);
+    const atr = atrWilder(cs, 14);
+    for (let i = 20; i < cs.length; i++) {
+      if (vs[i] == null || Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      const wide = cs[i].h - cs[i].l >= 1.5 * atr[i];
+      const highVol = (cs[i].v || 0) >= 2 * vs[i]!;
+      const run = (cs[i].c - cs[i - 20].c) / atr[i];
+      // a wide, heavy bar at the end of a stretched run is a volume climax:
+      // the move is spent, so the vote goes against the bar's close
+      if (Math.abs(run) >= 3 && wide && highVol) out[i] = cs[i].c > cs[i].o ? -1 : 1;
+    }
+    return out;
+  }},
+  { name: "smvi_20", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 21; i < cs.length; i++) {
+      let upSum = 0, upAbs = 0, dnSum = 0, dnAbs = 0;
+      for (let w = i - 19; w <= i; w++) {
+        const r = cs[w].c / cs[w - 1].c - 1;
+        if (cs[w].v > cs[w - 1].v) { upSum += r; upAbs += Math.abs(r); }
+        else { dnSum += r; dnAbs += Math.abs(r); }
+      }
+      const total = upAbs + dnAbs;
+      if (!(total > 0)) continue;
+      // money flow: the returns on rising volume against the returns on falling
+      // volume — the vote goes with whichever side carries the money
+      const idx = (upSum - dnSum) / total;
+      if (idx > 0.2) out[i] = 1;
+      else if (idx < -0.2) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "inside_bar_break", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    let inHi = NaN, inLo = NaN, age = 0;
+    for (let i = 1; i < cs.length; i++) {
+      if (cs[i].h <= cs[i - 1].h && cs[i].l >= cs[i - 1].l) {
+        inHi = cs[i].h; inLo = cs[i].l; age = 0;
+        continue;
+      }
+      age++;
+      if (age > 10) { inHi = NaN; inLo = NaN; }
+      if (Number.isNaN(inHi)) continue;
+      // the first close outside the inside bar's range breaks the compression:
+      // the vote goes with the break, and the level is spent
+      if (cs[i].c > inHi) { out[i] = 1; inHi = NaN; inLo = NaN; }
+      else if (cs[i].c < inLo) { out[i] = -1; inHi = NaN; inLo = NaN; }
+    }
+    return out;
+  }},
+  { name: "entropy_trend_50", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const closes = cs.map((c) => c.c);
+    const s20 = smaSeries(closes, 20);
+    for (let i = 50; i < cs.length; i++) {
+      const h = signEntropyAt(cs, i, 50);
+      if (h == null || h > 0.9 || s20[i] == null) continue;
+      // a one-sided, orderly tape: the vote follows the 20-bar average
+      out[i] = sgn(closes[i] - s20[i]!);
     }
     return out;
   }},

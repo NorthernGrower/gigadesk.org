@@ -1,5 +1,5 @@
-// Self-test for the eight TradingView-batch votes (2026-12-19): the names are
-// in the pool, every one reads only candles[0..i], and the branch each is
+// Self-test for the TradingView-batch votes (pages 1-4, 2026-12-19): the names
+// are in the pool, every one reads only candles[0..i], and the branch each is
 // built on fires where it should.
 //   deno run --allow-read vps/tv_selftest.ts
 // Pure functions, synthetic candles, non-zero exit on the first failed assertion.
@@ -18,6 +18,8 @@ const NEW = [
   "liq_sweep_reject", "vwap_band_revert_20", "sa_supertrend_10",
   // page 3 of the scripts board
   "nw_regression_slope_50", "vw_median_osc_50", "hma_trend_50", "wedge_break",
+  // page 4 of the scripts board
+  "vsa_climax", "smvi_20", "inside_bar_break", "entropy_trend_50",
 ];
 
 // ---- 1. the names are in the pool
@@ -189,6 +191,72 @@ for (const name of NEW) {
   dn[10].l = 92; dn[18].l = 87; dn[26].l = 84;
   dn[29].c = 102; dn[29].o = 101; dn[29].h = 102; dn[29].l = 101;
   assert(byName.get("wedge_break")!.votes(dn)[29] === 1, "a falling wedge's ceiling broken votes long");
+}
+
+// ---- 14. vsa_climax: a wide, heavy bar after a stretched run fades
+{
+  const cs: Candle[] = [];
+  for (let i = 0; i < 25; i++) {
+    const c = 100 + i * 0.2;
+    cs.push({ t: i * 3600000, o: c - 0.1, h: c + 0.05, l: c - 0.15, c, v: 10 });
+  }
+  cs.push({ t: 25 * 3600000, o: 104.8, h: 107.5, l: 104.5, c: 107, v: 1000 });
+  assert(byName.get("vsa_climax")!.votes(cs)[25] === -1, "a wide high-volume up bar at the top of a run votes short");
+  const dn: Candle[] = [];
+  for (let i = 0; i < 25; i++) {
+    const c = 105 - i * 0.2;
+    dn.push({ t: i * 3600000, o: c + 0.1, h: c + 0.15, l: c - 0.05, c, v: 10 });
+  }
+  dn.push({ t: 25 * 3600000, o: 100.2, h: 100.5, l: 97.5, c: 98, v: 1000 });
+  assert(byName.get("vsa_climax")!.votes(dn)[25] === 1, "a wide high-volume down bar at the bottom of a run votes long");
+}
+
+// ---- 15. smvi_20: money flow follows the returns on rising volume
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 40 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 1, l: f(i) - 1, c: f(i), v: 10 + 2 * i }));
+  assert(byName.get("smvi_20")!.votes(mk((i) => 100 + i))[39] === 1, "a rise on rising volume votes long");
+  assert(byName.get("smvi_20")!.votes(mk((i) => 300 - i))[39] === -1, "a fall on rising volume votes short");
+}
+
+// ---- 16. inside_bar_break: the first close outside the inside bar votes with the break
+{
+  const mk = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ t: i * 3600000, o: 100, h: 101, l: 99, c: 100, v: 1 }));
+  const up = mk(10);
+  up[5] = { t: 5 * 3600000, o: 100, h: 100.5, l: 99.5, c: 100, v: 1 };
+  up[6] = { t: 6 * 3600000, o: 100, h: 102, l: 99, c: 101.5, v: 1 };
+  assert(byName.get("inside_bar_break")!.votes(up)[6] === 1, "a close above the inside bar votes long");
+  const dn = mk(10);
+  dn[5] = { t: 5 * 3600000, o: 100, h: 100.5, l: 99.5, c: 100, v: 1 };
+  dn[6] = { t: 6 * 3600000, o: 100, h: 101, l: 98, c: 98.8, v: 1 };
+  assert(byName.get("inside_bar_break")!.votes(dn)[6] === -1, "a close below the inside bar votes short");
+  // the level holds for ten bars (the bars widening around it are never inside),
+  // and is dropped before the eleventh
+  const wings = (n: number) => {
+    const a = mk(n);
+    a[5] = { t: 5 * 3600000, o: 100, h: 100.5, l: 99.5, c: 100, v: 1 };
+    for (let j = 6; j < n; j++) a[j] = { t: j * 3600000, o: 100, h: 101 + j * 0.1, l: 99 - j * 0.1, c: 100, v: 1 };
+    return a;
+  };
+  const late = wings(20);
+  late[15].c = 101;
+  assert(byName.get("inside_bar_break")!.votes(late)[15] === 1, "a break ten bars later still votes");
+  const stale = wings(20);
+  stale[17].c = 102;
+  assert(byName.get("inside_bar_break")!.votes(stale)[17] === 0, "a break eleven bars later is too late");
+}
+
+// ---- 17. entropy_trend_50: only a one-sided tape votes, with the 20-bar average
+{
+  const rise = Array.from({ length: 80 }, (_, i) => ({
+    t: i * 3600000, o: 100 + i, h: 101 + i, l: 99 + i, c: 100 + i, v: 1,
+  }));
+  assert(byName.get("entropy_trend_50")!.votes(rise)[79] === 1, "a one-sided rise votes long");
+  const chop = Array.from({ length: 80 }, (_, i) => ({
+    t: i * 3600000, o: i % 2 ? 101 : 100, h: i % 2 ? 102 : 101, l: i % 2 ? 100 : 99, c: i % 2 ? 101 : 100, v: 1,
+  }));
+  assert(byName.get("entropy_trend_50")!.votes(chop)[79] === 0, "a tape that goes both ways has no vote");
 }
 
 console.log("tv selftest passed");
