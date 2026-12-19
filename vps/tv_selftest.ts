@@ -93,12 +93,13 @@ for (const name of NEW) {
   assert(byName.get("qrb_quarter")!.votes(cs)[10] === -1, "a close below the previous low votes short");
 }
 
-// ---- 6. linreg_midline_50: a steady rise votes long, a steady fall short
+// ---- 6. linreg_midline_50: a convex rise sits above the midline and votes long,
+//         a convex fall below it and votes short (a straight line sits on it)
 {
   const mk = (f: (i: number) => number) =>
     Array.from({ length: 80 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 1, l: f(i) - 1, c: f(i), v: 1 }));
-  assert(byName.get("linreg_midline_50")!.votes(mk((i) => 100 + i))[79] === 1, "a straight rise votes long");
-  assert(byName.get("linreg_midline_50")!.votes(mk((i) => 200 - i))[79] === -1, "a straight fall votes short");
+  assert(byName.get("linreg_midline_50")!.votes(mk((i) => 100 + i + (i * i) / 200))[79] === 1, "a convex rise votes long");
+  assert(byName.get("linreg_midline_50")!.votes(mk((i) => 400 - i - (i * i) / 200))[79] === -1, "a convex fall votes short");
 }
 
 // ---- 7. smi: a fall reads oversold and votes long; a rise overbought, short
