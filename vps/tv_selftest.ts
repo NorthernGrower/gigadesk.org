@@ -14,6 +14,8 @@ const byName = new Map(INDICATORS.map((i) => [i.name, i]));
 const NEW = [
   "smi_14_3_3", "vp_value_accept_100", "eqh_eql_break", "double_top_bottom",
   "qrb_quarter", "session_asia_break", "fvg_3bar", "linreg_midline_50",
+  // page 2 of the scripts board
+  "liq_sweep_reject", "vwap_band_revert_20", "sa_supertrend_10",
 ];
 
 // ---- 1. the names are in the pool
@@ -108,6 +110,41 @@ for (const name of NEW) {
     Array.from({ length: 60 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 1, l: f(i) - 1, c: f(i), v: 1 }));
   assert(byName.get("smi_14_3_3")!.votes(mk((i) => 200 - i))[59] === 1, "a straight fall votes long");
   assert(byName.get("smi_14_3_3")!.votes(mk((i) => 100 + i))[59] === -1, "a straight rise votes short");
+}
+
+// ---- 8. liq_sweep_reject: a wick through a swing, the close back inside it
+{
+  const mk = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ t: i * 3600000, o: 100, h: 101, l: 99, c: 100, v: 1 }));
+  const up = mk(12);
+  up[4].h = 110; up[4].c = 105; up[4].o = 104; // a swing high confirmed at bar 6
+  up[8].h = 112; up[8].c = 104.5; up[8].o = 105; up[8].l = 104; // swept and rejected
+  assert(byName.get("liq_sweep_reject")!.votes(up)[8] === -1, "a swept swing high closed back under it votes short");
+  const dn = mk(12);
+  dn[4].l = 90; dn[4].c = 95; dn[4].o = 96;
+  dn[8].l = 88; dn[8].c = 95.5; dn[8].o = 95; dn[8].h = 96;
+  assert(byName.get("liq_sweep_reject")!.votes(dn)[8] === 1, "a swept swing low closed back over it votes long");
+}
+
+// ---- 9. vwap_band_revert_20: a close outside two volume-weight deviations fades
+{
+  const cs: Candle[] = [];
+  for (let i = 0; i < 30; i++) {
+    const tp = i % 2 ? 99.2 : 100.8;
+    cs.push({ t: i * 3600000, o: tp, h: tp + 0.5, l: tp - 0.5, c: tp, v: 10 });
+  }
+  cs.push({ t: 30 * 3600000, o: 104, h: 105, l: 104, c: 105, v: 10 });
+  assert(byName.get("vwap_band_revert_20")!.votes(cs)[30] === -1, "a close above the upper band votes short");
+  cs[30].c = 95; cs[30].o = 96; cs[30].h = 96; cs[30].l = 95;
+  assert(byName.get("vwap_band_revert_20")!.votes(cs)[30] === 1, "a close below the lower band votes long");
+}
+
+// ---- 10. sa_supertrend_10: a steady rise votes long, a steady fall short
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 80 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 1, l: f(i) - 1, c: f(i), v: 1 }));
+  assert(byName.get("sa_supertrend_10")!.votes(mk((i) => 100 + i))[79] === 1, "a straight rise votes long");
+  assert(byName.get("sa_supertrend_10")!.votes(mk((i) => 200 - i))[79] === -1, "a straight fall votes short");
 }
 
 console.log("tv selftest passed");

@@ -1588,4 +1588,80 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // ---- TradingView batch 2 (2026-12-19, page 2 of the scripts board) ----
+  { name: "liq_sweep_reject", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    let hiLevel = NaN, loLevel = NaN;
+    for (let i = 0; i < cs.length; i++) {
+      const p = i - 2;
+      if (p >= 2) {
+        const piv = pivotAt(cs, p, 2);
+        if (piv.high) hiLevel = cs[p].h;
+        if (piv.low) loLevel = cs[p].l;
+      }
+      // a wick beyond a confirmed swing with the close back inside it: the
+      // level was swept and rejected, and the vote goes against the sweep
+      if (!Number.isNaN(hiLevel) && cs[i].h > hiLevel && cs[i].c < hiLevel) {
+        out[i] = -1;
+        hiLevel = NaN;
+      } else if (!Number.isNaN(loLevel) && cs[i].l < loLevel && cs[i].c > loLevel) {
+        out[i] = 1;
+        loLevel = NaN;
+      }
+    }
+    return out;
+  }},
+  { name: "vwap_band_revert_20", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const vw = vwapSeries(cs, 20);
+    for (let i = 19; i < cs.length; i++) {
+      if (!(vw[i] > 0)) continue;
+      let vv = 0, varr = 0;
+      for (let w = i - 19; w <= i; w++) {
+        const tp = (cs[w].h + cs[w].l + cs[w].c) / 3;
+        const v = cs[w].v || 0;
+        vv += v;
+        varr += v * (tp - vw[i]) * (tp - vw[i]);
+      }
+      if (!(vv > 0) || !(varr > 0)) continue;
+      const sd = Math.sqrt(varr / vv);
+      // a close outside two volume-weighted deviations of the VWAP is stretched
+      // away from the average buyer: the vote fades it back to the VWAP
+      if (cs[i].c > vw[i] + 2 * sd) out[i] = -1;
+      else if (cs[i].c < vw[i] - 2 * sd) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "sa_supertrend_10", family: "trend", votes: (cs) => {
+    // the SuperTrend with its multiplier learned from the room the market has
+    // actually needed: the mean excursion off the 20-EMA, in ATR units, over the
+    // last 50 bars — instead of a fixed 3
+    const atr = atrWilder(cs, 10);
+    const e20 = emaSeries(cs.map((c) => c.c), 20);
+    const out = new Int8Array(cs.length);
+    let dir = 0, finalUpper = NaN, finalLower = NaN;
+    for (let i = 0; i < cs.length; i++) {
+      if (Number.isNaN(atr[i]) || !(atr[i] > 0) || e20[i] == null) continue;
+      let sum = 0, count = 0;
+      for (let w = Math.max(0, i - 49); w <= i; w++) {
+        if (e20[w] == null || Number.isNaN(atr[w]) || !(atr[w] > 0)) continue;
+        sum += Math.abs(cs[w].c - e20[w]!) / atr[w];
+        count++;
+      }
+      if (count < 20) continue;
+      const mult = clamp(1 + sum / count, 1, 6);
+      const hl2 = (cs[i].h + cs[i].l) / 2;
+      let bu = hl2 + mult * atr[i], bl = hl2 - mult * atr[i];
+      if (!Number.isNaN(finalUpper)) {
+        bu = cs[i - 1].c > finalUpper ? bu : Math.min(bu, finalUpper);
+        bl = cs[i - 1].c < finalLower ? bl : Math.max(bl, finalLower);
+      }
+      if (dir === 0) { dir = cs[i].c > hl2 ? 1 : -1; }
+      else if (dir === 1 && cs[i].c < finalLower) dir = -1;
+      else if (dir === -1 && cs[i].c > finalUpper) dir = 1;
+      finalUpper = bu; finalLower = bl;
+      if (i >= 20) out[i] = dir as 1 | -1;
+    }
+    return out;
+  }},
 ];
