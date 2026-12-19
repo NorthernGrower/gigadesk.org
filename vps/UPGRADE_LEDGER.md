@@ -13,7 +13,10 @@ every candidate losing most of its margin on the untouched quarter. A row marked
 "measured" here means measured against the old rule, not proved. Re-run on a widened
 tape of 50 coins (`SIGNIFICANCE_WIDE_RESULTS.md`), the verdict is the same: the
 daily engine pays +0.93% a trade and the 4h and 1h boards lose after cost at every
-hold.
+hold. Eight votes lifted off TradingView's technical-analysis scripts
+(`TV_RESULTS.md`) are in the pool and priced: SMI passes the hit-rate ruler on
+both boards and loses on the return, and only `eqh_eql_break` pays (+0.30% a trade
+on 4h; 1h still 0).
 
 ## Live today
 
