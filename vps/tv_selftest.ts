@@ -16,6 +16,8 @@ const NEW = [
   "qrb_quarter", "session_asia_break", "fvg_3bar", "linreg_midline_50",
   // page 2 of the scripts board
   "liq_sweep_reject", "vwap_band_revert_20", "sa_supertrend_10",
+  // page 3 of the scripts board
+  "nw_regression_slope_50", "vw_median_osc_50", "hma_trend_50", "wedge_break",
 ];
 
 // ---- 1. the names are in the pool
@@ -145,6 +147,46 @@ for (const name of NEW) {
     Array.from({ length: 80 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 1, l: f(i) - 1, c: f(i), v: 1 }));
   assert(byName.get("sa_supertrend_10")!.votes(mk((i) => 100 + i))[79] === 1, "a straight rise votes long");
   assert(byName.get("sa_supertrend_10")!.votes(mk((i) => 200 - i))[79] === -1, "a straight fall votes short");
+}
+
+// ---- 11. nw_regression_slope_50 and hma_trend_50: a steady rise votes long
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 90 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 1, l: f(i) - 1, c: f(i), v: 1 }));
+  assert(byName.get("nw_regression_slope_50")!.votes(mk((i) => 100 + i))[89] === 1, "the Nadaraya-Watson slope of a rise votes long");
+  assert(byName.get("hma_trend_50")!.votes(mk((i) => 100 + i))[89] === 1, "the Hull average of a rise votes long");
+  assert(byName.get("hma_trend_50")!.votes(mk((i) => 300 - i))[89] === -1, "and of a fall votes short");
+}
+
+// ---- 12. vw_median_osc_50: a close far above the volume-weighted median fades
+{
+  const cs: Candle[] = [];
+  for (let i = 0; i < 60; i++) {
+    const tp = i % 2 ? 99.5 : 100.5;
+    cs.push({ t: i * 3600000, o: tp, h: tp + 0.5, l: tp - 0.5, c: tp, v: 10 });
+  }
+  cs.push({ t: 60 * 3600000, o: 105, h: 106, l: 104, c: 105, v: 10 });
+  assert(byName.get("vw_median_osc_50")!.votes(cs)[60] === -1, "a close above the volume-weighted median votes short");
+  cs[60].c = 95; cs[60].o = 96; cs[60].h = 96; cs[60].l = 95;
+  assert(byName.get("vw_median_osc_50")!.votes(cs)[60] === 1, "a close below it votes long");
+}
+
+// ---- 13. wedge_break: a rising wedge's floor broken votes short, a falling wedge's ceiling long
+{
+  const flat = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ t: i * 3600000, o: 100, h: 100.2, l: 99.8, c: 100, v: 1 }));
+  // rising wedge: higher highs 101,103,104 and higher lows 90,95,98, narrowing
+  const up = flat(32);
+  up[6].h = 101; up[14].h = 103; up[22].h = 104;
+  up[10].l = 90; up[18].l = 95; up[26].l = 98;
+  up[29].c = 97; up[29].o = 98; up[29].h = 98; up[29].l = 97;
+  assert(byName.get("wedge_break")!.votes(up)[29] === -1, "a rising wedge's floor broken votes short");
+  // falling wedge: lower highs 110,104,101 and lower lows 92,87,84, narrowing
+  const dn = flat(32);
+  dn[6].h = 110; dn[14].h = 104; dn[22].h = 101;
+  dn[10].l = 92; dn[18].l = 87; dn[26].l = 84;
+  dn[29].c = 102; dn[29].o = 101; dn[29].h = 102; dn[29].l = 101;
+  assert(byName.get("wedge_break")!.votes(dn)[29] === 1, "a falling wedge's ceiling broken votes long");
 }
 
 console.log("tv selftest passed");

@@ -649,6 +649,46 @@ function quarterOf(t: number) {
   return d.getUTCFullYear() * 4 + Math.floor(d.getUTCMonth() / 3);
 }
 
+// ---- TradingView batch 3: helpers for the four votes off page 3 ----
+// Nadaraya-Watson: a Gaussian-kernel weighted mean of the closes over `look`
+// bars with bandwidth `h` — a smoother that follows the tape's own density
+// rather than a fixed exponential memory.
+function nwSeries(closes: number[], look = 50, h = 25): (number | null)[] {
+  const n = closes.length;
+  const out: (number | null)[] = new Array(n).fill(null);
+  const w: number[] = [];
+  for (let k = 0; k < look; k++) w.push(Math.exp(-0.5 * (k / h) * (k / h)));
+  for (let i = look - 1; i < n; i++) {
+    let num = 0, den = 0;
+    for (let k = 0; k < look; k++) { num += w[k] * closes[i - k]; den += w[k]; }
+    if (den > 0) out[i] = num / den;
+  }
+  return out;
+}
+
+// The volume-weighted median of the typical price over `window` bars: walk the
+// bars sorted by price, volume accumulating, to the bar that crosses half the
+// window's volume — the level where most of the trading actually happened.
+function vwMedianAt(candles: Candle[], i: number, window = 50): number | null {
+  if (i < window - 1) return null;
+  const pts: { p: number; v: number }[] = [];
+  let total = 0;
+  for (let w = i - window + 1; w <= i; w++) {
+    const v = Number(candles[w].v) || 0;
+    if (!(v > 0)) continue;
+    pts.push({ p: (candles[w].h + candles[w].l + candles[w].c) / 3, v });
+    total += v;
+  }
+  if (!(total > 0)) return null;
+  pts.sort((a, b) => a.p - b.p);
+  let acc = 0;
+  for (const x of pts) {
+    acc += x.v;
+    if (acc >= total * 0.5) return x.p;
+  }
+  return pts[pts.length - 1].p;
+}
+
 // ---- candlestick shapes -------------------------------------------------------
 
 interface Shape { range: number; body: number; bodyFrac: number; upperFrac: number; lowerFrac: number; bullish: boolean; }
@@ -1661,6 +1701,73 @@ export const INDICATORS: Indicator[] = [
       else if (dir === -1 && cs[i].c > finalUpper) dir = 1;
       finalUpper = bu; finalLower = bl;
       if (i >= 20) out[i] = dir as 1 | -1;
+    }
+    return out;
+  }},
+  // ---- TradingView batch 3 (2026-12-19, page 3 of the scripts board) ----
+  { name: "nw_regression_slope_50", family: "trend", votes: (cs) => {
+    const nw = nwSeries(cs.map((c) => c.c), 50, 25);
+    const out = new Int8Array(cs.length);
+    for (let i = 1; i < cs.length; i++) {
+      if (nw[i] == null || nw[i - 1] == null) continue;
+      // the slope of the Nadaraya-Watson regression: the vote follows it
+      out[i] = sgn(nw[i]! - nw[i - 1]!);
+    }
+    return out;
+  }},
+  { name: "vw_median_osc_50", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    for (let i = 49; i < cs.length; i++) {
+      if (Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      const med = vwMedianAt(cs, i, 50);
+      if (med == null) continue;
+      // the distance from the level where most of the trading happened, in ATR
+      // units: stretched away from it is faded back
+      const d = (cs[i].c - med) / atr[i];
+      if (d > 1) out[i] = -1;
+      else if (d < -1) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "hma_trend_50", family: "trend", votes: (cs) => {
+    const closes = cs.map((c) => c.c);
+    const half = wmaOfSparse(closes, 25), full = wmaOfSparse(closes, 50);
+    const raw: (number | null)[] = closes.map((_, i) =>
+      half[i] != null && full[i] != null ? 2 * half[i]! - full[i]! : null
+    );
+    // the Hull average: the 50-bar WMA, its 25-bar half twice over, smoothed
+    // by the square root of the window (7)
+    const hma = wmaOfSparse(raw, 7);
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) {
+      if (hma[i] == null) continue;
+      out[i] = sgn(closes[i] - hma[i]!);
+    }
+    return out;
+  }},
+  { name: "wedge_break", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const hi: number[] = [], lo: number[] = [];
+    let upBreak = NaN, dnBreak = NaN;
+    for (let i = 0; i < cs.length; i++) {
+      const p = i - 2;
+      if (p >= 2) {
+        const piv = pivotAt(cs, p, 2);
+        if (piv.high) { hi.push(cs[p].h); if (hi.length > 3) hi.shift(); }
+        if (piv.low) { lo.push(cs[p].l); if (lo.length > 3) lo.shift(); }
+        if (hi.length === 3 && lo.length === 3) {
+          const narrowed = (hi[2] - lo[2]) < (hi[0] - lo[0]);
+          const up = hi[0] < hi[1] && hi[1] < hi[2] && lo[0] < lo[1] && lo[1] < lo[2];
+          const dn = hi[0] > hi[1] && hi[1] > hi[2] && lo[0] > lo[1] && lo[1] > lo[2];
+          // a rising wedge breaks down through its floor; a falling one breaks
+          // up through its ceiling
+          if (narrowed && up) upBreak = lo[2];
+          else if (narrowed && dn) dnBreak = hi[2];
+        }
+      }
+      if (!Number.isNaN(upBreak) && cs[i].c < upBreak) { out[i] = -1; upBreak = NaN; }
+      else if (!Number.isNaN(dnBreak) && cs[i].c > dnBreak) { out[i] = 1; dnBreak = NaN; }
     }
     return out;
   }},
