@@ -20,7 +20,6 @@ import { INDICATORS } from "../base44/shared/ranking_indicators.ts";
 import { WEIGHTS_BY_TF } from "../base44/shared/direction.ts";
 
 const COST = 0.0068; // 68 bps round trip, as everywhere in this folder
-const SYMBOLS = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "XRPUSDT", "SOLUSDT"];
 const FIT_END = 0.75; // train + validation, then the untouched quarter
 
 function argValue(flag: string, fallback: string): string {
@@ -28,6 +27,11 @@ function argValue(flag: string, fallback: string): string {
   return i >= 0 && Deno.args[i + 1] ? Deno.args[i + 1] : fallback;
 }
 const hasFlag = (f: string) => Deno.args.includes(f);
+// the tape the boards were measured on: the five majors by default, or the
+// widened list a study named (the same flag the significance pass takes)
+const symbols = hasFlag("--symbols")
+  ? argValue("--symbols", "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean)
+  : ["BTCUSDT", "ETHUSDT", "BNBUSDT", "XRPUSDT", "SOLUSDT"];
 const timeframes = hasFlag("--timeframes")
   ? argValue("--timeframes", "").split(",").map((s) => s.trim()).filter(Boolean)
   : ["1d"];
@@ -74,7 +78,7 @@ const pct = (x: number) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(3)}%`;
 const lines: string[] = [
   "# Do the fitted winners hold up on the untouched tape?",
   "",
-  `Generated: ${new Date().toISOString()} · ${SYMBOLS.join(", ")} · Binance public klines from the`,
+  `Generated: ${new Date().toISOString()} · ${symbols.join(", ")} · Binance public klines from the`,
   `shared cache, no keys, no orders · cost ${(COST * 10000).toFixed(0)} bps a round trip · ` +
     `fitted part 0–${(FIT_END * 100).toFixed(0)}% of bars, holdout the rest`,
   "",
@@ -109,7 +113,7 @@ for (const tf of timeframes) {
   }
 
   const tapesOf = new Map<string, { closes: number[]; votes: Int8Array }[]>();
-  for (const symbol of SYMBOLS) {
+  for (const symbol of symbols) {
     const candles = await load(symbol, tf);
     if (!candles || candles.length < 400) continue;
     const closes = candles.map((c) => c.c);
