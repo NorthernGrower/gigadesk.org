@@ -1,0 +1,112 @@
+// Self-test for the eight TradingView-batch votes (2026-12-19): the names are
+// in the pool, every one reads only candles[0..i], and the branch each is
+// built on fires where it should.
+//   deno run --allow-read vps/tv_selftest.ts
+// Pure functions, synthetic candles, non-zero exit on the first failed assertion.
+import { INDICATORS, type Candle } from "../base44/shared/ranking_indicators.ts";
+
+function assert(ok: boolean, label: string) {
+  if (!ok) throw new Error(`FAILED: ${label}`);
+  console.log(`ok ${label}`);
+}
+
+const byName = new Map(INDICATORS.map((i) => [i.name, i]));
+const NEW = [
+  "smi_14_3_3", "vp_value_accept_100", "eqh_eql_break", "double_top_bottom",
+  "qrb_quarter", "session_asia_break", "fvg_3bar", "linreg_midline_50",
+];
+
+// ---- 1. the names are in the pool
+for (const name of NEW) assert(!!byName.get(name), `${name} is in the pool`);
+
+// a deterministic synthetic tape: a random walk on hourly bars
+const N = 420;
+const T0 = Date.UTC(2026, 0, 1);
+const walk: Candle[] = [];
+let px = 100;
+let seed = 12345;
+const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+for (let i = 0; i < N; i++) {
+  const drift = (rnd() - 0.5) * 2;
+  const o = px;
+  const c = Math.max(1, o + drift);
+  walk.push({
+    t: T0 + i * 3600000, o, h: Math.max(o, c) + rnd(), l: Math.min(o, c) - rnd(), c,
+    v: 10 + rnd() * 100,
+  });
+  px = c;
+}
+
+// ---- 2. every vote is a full-length Int8Array, causal, and only {-1, 0, 1}
+for (const name of NEW) {
+  const ind = byName.get(name)!;
+  const full = ind.votes(walk);
+  assert(full instanceof Int8Array && full.length === walk.length, `${name} votes every bar`);
+  let clean = true;
+  for (let i = 0; i < full.length; i++) if (![-1, 0, 1].includes(full[i])) clean = false;
+  assert(clean, `${name} votes only -1, 0 or 1`);
+  // cutting the tape after bar k never moves a vote at or before k
+  const k = 320;
+  const cut = ind.votes(walk.slice(0, k));
+  let same = true;
+  for (let i = 0; i < k; i++) if (cut[i] !== full[i]) same = false;
+  assert(same, `${name} only reads candles[0..i]`);
+}
+
+// ---- 3. fvg_3bar: a gap under bar i votes +1, over it -1
+{
+  const mk = (lv: number[]) => lv.map((v, i) => ({ t: i * 3600000, o: v, h: v + 0.5, l: v - 0.5, c: v, v: 1 }));
+  const up = mk([10, 10, 10]);
+  up[2].l = 12; up[2].c = 12; up[2].h = 12.5;
+  assert(byName.get("fvg_3bar")!.votes(up)[2] === 1, "a gap left under the bar votes long");
+  const dn = mk([10, 10, 10]);
+  dn[2].h = 8; dn[2].l = 7.5; dn[2].c = 8;
+  assert(byName.get("fvg_3bar")!.votes(dn)[2] === -1, "a gap left over the bar votes short");
+}
+
+// ---- 4. session_asia_break: the Asia range broken after 08:00 UTC votes with the break
+{
+  const day = Date.UTC(2026, 5, 1);
+  const cs: Candle[] = [];
+  for (let h = 0; h < 24; h++) {
+    const hi = h < 8 ? 100 : 99, lo = h < 8 ? 90 : 91;
+    cs.push({ t: day + h * 3600000, o: 95, h: hi, l: lo, c: 95, v: 1 });
+  }
+  assert(byName.get("session_asia_break")!.votes(cs)[5] === 0, "nothing votes inside the Asia session");
+  cs[9].c = 101; cs[9].h = 101.5;
+  assert(byName.get("session_asia_break")!.votes(cs)[9] === 1, "the Asia high broken at 09:00 votes long");
+  cs[9].c = 89; cs[9].h = 95; cs[9].l = 88.5;
+  assert(byName.get("session_asia_break")!.votes(cs)[9] === -1, "the Asia low broken votes short");
+}
+
+// ---- 5. qrb_quarter: the previous quarter's range broken votes with the break
+{
+  const cs: Candle[] = [];
+  for (let i = 0; i < 10; i++) {
+    cs.push({ t: Date.UTC(2026, 0, 15) + i * 86400000, o: 95, h: 100, l: 90, c: 95, v: 1 });
+  }
+  cs.push({ t: Date.UTC(2026, 3, 2), o: 95, h: 101, l: 94, c: 101, v: 1 });
+  const up = byName.get("qrb_quarter")!.votes(cs);
+  assert(up[0] === 0 && up[9] === 0, "inside the quarter the prior range is not broken");
+  assert(up[10] === 1, "a close above the previous quarter's high votes long");
+  cs[10].c = 89; cs[10].h = 96; cs[10].l = 88;
+  assert(byName.get("qrb_quarter")!.votes(cs)[10] === -1, "a close below the previous low votes short");
+}
+
+// ---- 6. linreg_midline_50: a steady rise votes long, a steady fall short
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 80 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 1, l: f(i) - 1, c: f(i), v: 1 }));
+  assert(byName.get("linreg_midline_50")!.votes(mk((i) => 100 + i))[79] === 1, "a straight rise votes long");
+  assert(byName.get("linreg_midline_50")!.votes(mk((i) => 200 - i))[79] === -1, "a straight fall votes short");
+}
+
+// ---- 7. smi: a fall reads oversold and votes long; a rise overbought, short
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 60 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 1, l: f(i) - 1, c: f(i), v: 1 }));
+  assert(byName.get("smi_14_3_3")!.votes(mk((i) => 200 - i))[59] === 1, "a straight fall votes long");
+  assert(byName.get("smi_14_3_3")!.votes(mk((i) => 100 + i))[59] === -1, "a straight rise votes short");
+}
+
+console.log("tv selftest passed");

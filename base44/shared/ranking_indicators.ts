@@ -575,6 +575,80 @@ function pivotState(candles: Candle[], k = 2) {
   return { ph1, ph2, pl1, pl2 };
 }
 
+// ---- TradingView batch: helpers for the eight votes borrowed off the scripts ----
+// Read from tradingview.com/scripts/technicalanalysis (2026-12-19): SMI Sniper
+// Pro, Price Acceptance vs Rejection / Dynamic Profile Key Levels, EQH/EQL
+// Liquidity Zones, QRB, Session Breakout Context, Edo Chart Patterns, Trend
+// Continuations and the Smart Money fair-value gap. Computed causally from the
+// same OHLCV tape; none is wired into the desk.
+
+// SMI (Stochastic Momentum Index): the smoothed distance of the close from the
+// range's midpoint over half the smoothed range — the stochastic with a memory,
+// so a quiet coin's turn still registers where %K goes silent.
+function smiSeries(candles: Candle[], p = 14, smooth = 3): (number | null)[] {
+  const n = candles.length;
+  const d: (number | null)[] = new Array(n).fill(null);
+  const r: (number | null)[] = new Array(n).fill(null);
+  for (let i = p - 1; i < n; i++) {
+    const hi = highestHigh(candles, i, p), lo = lowestLow(candles, i, p);
+    d[i] = candles[i].c - (hi + lo) / 2;
+    r[i] = hi - lo;
+  }
+  const ed = emaOfSparse(d, smooth), er = emaOfSparse(r, smooth);
+  return d.map((_, i) =>
+    ed[i] != null && er[i] != null && er[i]! > 0 ? (100 * ed[i]!) / (0.5 * er[i]!) : null
+  );
+}
+
+// Rolling volume profile: the point of control and the 70% value area of the
+// last `window` bars, each bar's volume placed at its typical price.
+function valueAreaAt(candles: Candle[], i: number, window = 100, buckets = 24) {
+  if (i < window - 1) return null;
+  const lo = lowestLow(candles, i, window), hi = highestHigh(candles, i, window);
+  if (!(hi > lo)) return null;
+  const vol = new Float64Array(buckets);
+  let total = 0;
+  for (let w = i - window + 1; w <= i; w++) {
+    const tp = (candles[w].h + candles[w].l + candles[w].c) / 3;
+    const b = Math.min(buckets - 1, Math.max(0, Math.floor(((tp - lo) / (hi - lo)) * buckets)));
+    vol[b] += candles[w].v || 0;
+    total += candles[w].v || 0;
+  }
+  if (!(total > 0)) return null;
+  let poc = 0;
+  for (let b = 1; b < buckets; b++) if (vol[b] > vol[poc]) poc = b;
+  // the value area grows from the point of control, taking the heavier
+  // neighbouring bucket first, until it covers 70% of the window's volume
+  let acc = vol[poc], top = poc, bot = poc;
+  while (acc < 0.7 * total && (top < buckets - 1 || bot > 0)) {
+    const up = top < buckets - 1 ? vol[top + 1] : -1;
+    const dn = bot > 0 ? vol[bot - 1] : -1;
+    if (up >= 0 && up >= dn) { top++; acc += up; }
+    else if (dn >= 0) { bot--; acc += dn; }
+    else break;
+  }
+  const step = (hi - lo) / buckets;
+  return { vah: lo + (top + 1) * step, val: lo + bot * step, poc: lo + (poc + 0.5) * step };
+}
+
+/** Whether bare p is a swing high or low, a fractal confirmed k bars later. */
+function pivotAt(candles: Candle[], p: number, k = 2) {
+  if (p < k || p + k >= candles.length) return { high: false, low: false };
+  let high = true, low = true;
+  for (let w = p - k; w <= p + k; w++) {
+    if (w === p) continue;
+    if (candles[w].h > candles[p].h) high = false;
+    if (candles[w].l < candles[p].l) low = false;
+  }
+  return { high, low };
+}
+
+/** The calendar quarter of a timestamp, one integer per quarter (UTC). */
+function quarterOf(t: number) {
+  const d = new Date(t);
+  return d.getUTCFullYear() * 4 + Math.floor(d.getUTCMonth() / 3);
+}
+
 // ---- candlestick shapes -------------------------------------------------------
 
 interface Shape { range: number; body: number; bodyFrac: number; upperFrac: number; lowerFrac: number; bullish: boolean; }
@@ -1357,6 +1431,160 @@ export const INDICATORS: Indicator[] = [
         const drift = sgn((ph1[i] - ph2[i]) + (pl1[i] - pl2[i]));
         out[i] = drift !== 0 ? (drift * -1 as 1 | -1) : 0; // corrective: against the shallow drift
       }
+    }
+    return out;
+  }},
+  // ---- TradingView batch (2026-12-19): eight votes from the scripts board ----
+  { name: "smi_14_3_3", family: "momentum", votes: (cs) => {
+    const smi = smiSeries(cs, 14, 3);
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) {
+      if (smi[i] == null) continue;
+      out[i] = smi[i]! > 40 ? -1 : smi[i]! < -40 ? 1 : 0;
+    }
+    return out;
+  }},
+  { name: "vp_value_accept_100", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 99; i < cs.length; i++) {
+      const va = valueAreaAt(cs, i, 100);
+      if (!va) continue;
+      // a close above the value area is acceptance higher, below it lower
+      if (cs[i].c > va.vah) out[i] = 1;
+      else if (cs[i].c < va.val) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "eqh_eql_break", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    const highs: number[] = [], lows: number[] = [];
+    let eqh = NaN, eql = NaN;
+    for (let i = 0; i < cs.length; i++) {
+      const p = i - 2;
+      if (p >= 2 && !Number.isNaN(atr[i])) {
+        const piv = pivotAt(cs, p, 2);
+        if (piv.high) {
+          const last = highs.length ? highs[highs.length - 1] : NaN;
+          if (Number.isNaN(eqh) && !Number.isNaN(last) && Math.abs(cs[p].h - last) <= 0.5 * atr[i]) {
+            eqh = Math.max(last, cs[p].h);
+          }
+          highs.push(cs[p].h);
+          if (highs.length > 2) highs.shift();
+        }
+        if (piv.low) {
+          const last = lows.length ? lows[lows.length - 1] : NaN;
+          if (Number.isNaN(eql) && !Number.isNaN(last) && Math.abs(cs[p].l - last) <= 0.5 * atr[i]) {
+            eql = Math.min(last, cs[p].l);
+          }
+          lows.push(cs[p].l);
+          if (lows.length > 2) lows.shift();
+        }
+      }
+      // a break of the equal-highs level is the liquidity taken: the vote goes
+      // with the break, and the level is spent once it has been traded through
+      if (!Number.isNaN(eqh) && cs[i].c > eqh) { out[i] = 1; eqh = NaN; }
+      else if (!Number.isNaN(eql) && cs[i].c < eql) { out[i] = -1; eql = NaN; }
+    }
+    return out;
+  }},
+  { name: "double_top_bottom", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    const highs: { p: number; v: number }[] = [], lows: { p: number; v: number }[] = [];
+    let topNeck = NaN, botNeck = NaN;
+    for (let i = 0; i < cs.length; i++) {
+      const p = i - 2;
+      if (p >= 2 && !Number.isNaN(atr[i])) {
+        const piv = pivotAt(cs, p, 2);
+        if (piv.high) {
+          const last = highs.length ? highs[highs.length - 1] : null;
+          if (last && Math.abs(cs[p].h - last.v) <= 0.5 * atr[i]) {
+            let neck = Infinity;
+            for (let w = last.p; w <= p; w++) neck = Math.min(neck, cs[w].l);
+            topNeck = neck;
+          } else topNeck = NaN;
+          highs.push({ p, v: cs[p].h });
+          if (highs.length > 2) highs.shift();
+        }
+        if (piv.low) {
+          const last = lows.length ? lows[lows.length - 1] : null;
+          if (last && Math.abs(cs[p].l - last.v) <= 0.5 * atr[i]) {
+            let neck = -Infinity;
+            for (let w = last.p; w <= p; w++) neck = Math.max(neck, cs[w].h);
+            botNeck = neck;
+          } else botNeck = NaN;
+          lows.push({ p, v: cs[p].l });
+          if (lows.length > 2) lows.shift();
+        }
+      }
+      // the neckline broken is the pattern complete — the vote goes with the
+      // break and the setup is spent
+      if (!Number.isNaN(topNeck) && cs[i].c < topNeck) { out[i] = -1; topNeck = NaN; }
+      else if (!Number.isNaN(botNeck) && cs[i].c > botNeck) { out[i] = 1; botNeck = NaN; }
+    }
+    return out;
+  }},
+  { name: "qrb_quarter", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const hi = new Map<number, number>(), lo = new Map<number, number>();
+    for (let i = 0; i < cs.length; i++) {
+      const q = quarterOf(cs[i].t);
+      hi.set(q, Math.max(hi.get(q) ?? -Infinity, cs[i].h));
+      lo.set(q, Math.min(lo.get(q) ?? Infinity, cs[i].l));
+      const ph = hi.get(q - 1), pl = lo.get(q - 1);
+      if (ph == null || pl == null) continue;
+      // the previous quarter's range projected over the new one: a close
+      // outside it has broken the quarter's range, and the vote goes with it
+      if (cs[i].c > ph) out[i] = 1;
+      else if (cs[i].c < pl) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "session_asia_break", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const hi = new Map<number, number>(), lo = new Map<number, number>();
+    for (let i = 0; i < cs.length; i++) {
+      const d = Math.floor(cs[i].t / 86400000), h = new Date(cs[i].t).getUTCHours();
+      if (h < 8) {
+        hi.set(d, Math.max(hi.get(d) ?? -Infinity, cs[i].h));
+        lo.set(d, Math.min(lo.get(d) ?? Infinity, cs[i].l));
+        continue;
+      }
+      const ah = hi.get(d), al = lo.get(d);
+      if (ah == null || al == null) continue;
+      // the Asia session's range broken in the hours after it: the vote goes
+      // with the break. A daily bar never sits after its own session.
+      if (cs[i].c > ah) out[i] = 1;
+      else if (cs[i].c < al) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "fvg_3bar", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 2; i < cs.length; i++) {
+      // a three-bar fair-value gap: an unfilled range between bar i-2's high
+      // and bar i's low (or the mirror). The vote goes with the gap.
+      if (cs[i].l > cs[i - 2].h) out[i] = 1;
+      else if (cs[i].h < cs[i - 2].l) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "linreg_midline_50", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const closes = cs.map((c) => c.c);
+    const P = 50;
+    for (let i = P - 1; i < closes.length; i++) {
+      let sx = 0, sy = 0, sxx = 0, sxy = 0;
+      for (let k = 0; k < P; k++) {
+        const y = closes[i - P + 1 + k];
+        sx += k; sy += y; sxx += k * k; sxy += k * y;
+      }
+      const b = (P * sxy - sx * sy) / (P * sxx - sx * sx);
+      const mid = (sy - b * sx) / P + b * (P - 1);
+      // price with the regression's own slope: a continuation vote
+      if (closes[i] > mid && b > 0) out[i] = 1;
+      else if (closes[i] < mid && b < 0) out[i] = -1;
     }
     return out;
   }},
