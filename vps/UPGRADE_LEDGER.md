@@ -10,7 +10,10 @@ chance hands back at this search width. The significance pass does that, on the 
 2018–2026 tape: the daily board holds up, the 4h and 1h boards are measurable on
 direction and cannot pay their own cost, and `SIGNIFICANCE_HOLDOUT.md` shows almost
 every candidate losing most of its margin on the untouched quarter. A row marked
-"measured" here means measured against the old rule, not proved.
+"measured" here means measured against the old rule, not proved. Re-run on a widened
+tape of 50 coins (`SIGNIFICANCE_WIDE_RESULTS.md`), the verdict is the same: the
+daily engine pays +0.93% a trade and the 4h and 1h boards lose after cost at every
+hold.
 
 ## Live today
 
