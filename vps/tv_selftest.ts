@@ -174,7 +174,9 @@ for (const name of NEW) {
 // ---- 13. wedge_break: a rising wedge's floor broken votes short, a falling wedge's ceiling long
 {
   const flat = (n: number) =>
-    Array.from({ length: n }, (_, i) => ({ t: i * 3600000, o: 100, h: 100.2, l: 99.8, c: 100, v: 1 }));
+    Array.from({ length: n }, (_, i) => ({
+      t: i * 3600000, o: 100, h: 100.2 + i * 0.02, l: 99.8 + i * 0.02, c: 100, v: 1,
+    }));
   // rising wedge: higher highs 101,103,104 and higher lows 90,95,98, narrowing
   const up = flat(32);
   up[6].h = 101; up[14].h = 103; up[22].h = 104;
