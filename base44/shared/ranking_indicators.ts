@@ -2702,10 +2702,10 @@ export const INDICATORS: Indicator[] = [
       haOpen = i === 0 ? haOpen : (haOpen + haClose) / 2;
       if (Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
       // the distance the real close has travelled from its Heikin-Ashi
-      // smoothed path, in ATR units: a stretched print is faded
+      // smoothed path, in ATR units: a stretched print (top 1% of bars) is faded
       const dev = (cs[i].c - haClose) / atr[i];
-      if (dev >= 1.5) out[i] = -1;
-      else if (dev <= -1.5) out[i] = 1;
+      if (dev >= 1.0) out[i] = -1;
+      else if (dev <= -1.0) out[i] = 1;
     }
     return out;
   }},
