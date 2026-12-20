@@ -666,9 +666,12 @@ for (const name of NEW) {
 
 // ---- 38. half_life_bands and mad_bands_20: a stretched close is faded
 {
-  const flat = (n: number, c = 100) => Array.from({ length: n }, (_, i) => ({
-    t: i * 3600000, o: c, h: c + 0.2, l: c - 0.2, c, v: 10,
-  }));
+  // a real tape varies: with more than half the window at one price the median
+  // absolute deviation is exactly zero, and the band has no width at all
+  const flat = (n: number) => Array.from({ length: n }, (_, i) => {
+    const c = i % 2 ? 100.3 : 99.7;
+    return { t: i * 3600000, o: c, h: c + 0.2, l: c - 0.2, c, v: 10 };
+  });
   const up = flat(120);
   up[110] = { t: 110 * 3600000, o: 100, h: 112, l: 100, c: 111, v: 10 };
   assert(byName.get("half_life_bands")!.votes(up)[110] === -1, "a close far above the half-life mean fades");
