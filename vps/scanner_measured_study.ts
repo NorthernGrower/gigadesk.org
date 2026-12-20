@@ -160,7 +160,7 @@ for (const tf of timeframes) {
 
   // the ranking question: the top tenth by score, which the read re-orders
   lines.push(`### The top tenth by score`, "");
-  lines.push("| Scored | n | Hit rate | Net / trade |", "| --- | ---: | ---: | ---: |");
+  lines.push("| Scored | Split | n | Hit rate | Net / trade |", "| --- | --- | ---: | ---: | ---: |");
   const topTenth: Record<string, unknown> = {};
   for (const by of ["base", "read"] as const) {
     const get = (p: Pick) => (by === "base" ? p.scoreBase : p.scoreRead);
