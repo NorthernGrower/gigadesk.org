@@ -1,4 +1,4 @@
-// Self-test for the TradingView-batch votes (pages 1-5, 2026-12-20): the names
+// Self-test for the TradingView-batch votes (pages 1-6, 2026-12-20): the names
 // are in the pool, every one reads only candles[0..i], and the branch each is
 // built on fires where it should.
 //   deno run --allow-read vps/tv_selftest.ts
@@ -22,6 +22,8 @@ const NEW = [
   "vsa_climax", "smvi_20", "inside_bar_break", "entropy_trend_50",
   // page 5 of the scripts board
   "ifvg_flip", "liq_z_reversal", "simple_line_flip", "ob_zscore_retest",
+  // page 6 of the scripts board
+  "stoch_zscore_50", "key_level_cluster", "prev_day_break", "avq_quality_band_20",
 ];
 
 // ---- 1. the names are in the pool
@@ -354,6 +356,73 @@ for (const name of NEW) {
   dn[61] = { t: 61 * 3600000, o: 98.5, h: 98.5, l: 96.8, c: 97, v: 1 };
   dn[65] = { t: 65 * 3600000, o: 99, h: 99.8, l: 99.5, c: 99.2, v: 1 };
   assert(byName.get("ob_zscore_retest")!.votes(dn)[65] === -1, "a retest of the bearish block closed back below it votes short");
+}
+
+// ---- 22. stoch_zscore_50: the z-score of a close at its own extreme fades
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 140 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 0.3, l: f(i) - 0.3, c: f(i), v: 1 }));
+  // a long quiet band, then one close far above it: the oscillator is at its top
+  const up = mk((i) => (i < 135 ? 100 + (i % 2 ? 0.4 : -0.4) : 112));
+  assert(byName.get("stoch_zscore_50")!.votes(up)[135] === -1, "a close at the oscillator's top fades");
+  const dn = mk((i) => (i < 135 ? 100 + (i % 2 ? 0.4 : -0.4) : 88));
+  assert(byName.get("stoch_zscore_50")!.votes(dn)[135] === 1, "a close at its bottom votes long");
+  const flat = mk(() => 100);
+  assert(byName.get("stoch_zscore_50")!.votes(flat)[138] === 0, "a dead-flat tape has no vote");
+}
+
+// ---- 23. key_level_cluster: three swing highs agreeing, then a close above them
+{
+  const cs: Candle[] = [];
+  for (let i = 0; i < 60; i++) cs.push({ t: i * 3600000, o: 100, h: 100.5, l: 99.5, c: 100, v: 1 });
+  // three equal swing highs at 105, confirmed two bars later each time
+  for (const j of [8, 18, 28]) { cs[j].h = 105; cs[j].o = 104; cs[j].c = 104; cs[j].l = 103.5; }
+  // three equal swing lows at 95
+  for (const j of [13, 23, 33]) { cs[j].l = 95; cs[j].o = 96; cs[j].c = 96; cs[j].h = 96.5; }
+  const up = cs.map((c) => ({ ...c }));
+  up[45] = { t: 45 * 3600000, o: 104, h: 108, l: 104, c: 107, v: 1 };
+  assert(byName.get("key_level_cluster")!.votes(up)[45] === 1, "a close through the shared high votes long");
+  const dn = cs.map((c) => ({ ...c }));
+  dn[45] = { t: 45 * 3600000, o: 96, h: 96, l: 92, c: 93, v: 1 };
+  assert(byName.get("key_level_cluster")!.votes(dn)[45] === -1, "a close through the shared low votes short");
+  // a single pivot is not a level: no vote without three agreeing
+  const thin: Candle[] = [];
+  for (let i = 0; i < 60; i++) thin.push({ t: i * 3600000, o: 100, h: 100.5, l: 99.5, c: 100, v: 1 });
+  thin[8].h = 105; thin[8].o = 104; thin[8].c = 104; thin[8].l = 103.5;
+  thin[45] = { t: 45 * 3600000, o: 104, h: 108, l: 104, c: 107, v: 1 };
+  assert(byName.get("key_level_cluster")!.votes(thin)[45] === 0, "one pivot is not a level");
+}
+
+// ---- 24. prev_day_break: yesterday's range taken today votes with the break
+{
+  const day = Date.UTC(2026, 5, 1);
+  const cs: Candle[] = [];
+  for (let i = 0; i < 8; i++) cs.push({ t: day + i * 3600000, o: 95, h: 100, l: 90, c: 95, v: 1 });
+  const v0 = byName.get("prev_day_break")!.votes(cs);
+  assert(v0[3] === 0, "nothing votes inside the first day");
+  cs.push({ t: day + 86400000, o: 95, h: 101, l: 94, c: 101, v: 1 });
+  const v1 = byName.get("prev_day_break")!.votes(cs);
+  assert(v1[8] === 1, "a close above yesterday's high votes long");
+  cs[8] = { t: day + 86400000, o: 95, h: 96, l: 88, c: 89, v: 1 };
+  const v2 = byName.get("prev_day_break")!.votes(cs);
+  assert(v2[8] === -1, "a close below yesterday's low votes short");
+}
+
+// ---- 25. avq_quality_band_20: a heavy breakout bar votes, a wick-heavy one does not
+{
+  const tight = (n: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const c = 100 + (i % 2 ? 0.5 : -0.5);
+      return { t: i * 3600000, o: c - 0.05, h: c + 0.6, l: c - 0.6, c, v: 1 };
+    });
+  // a full-bodied close: body fills the range, so the band stays tight
+  const solid = tight(30);
+  solid[25] = { t: 25 * 3600000, o: 100, h: 106, l: 100, c: 105.8, v: 1 };
+  assert(byName.get("avq_quality_band_20")!.votes(solid)[25] === 1, "a full-bodied breakout votes long");
+  // the same range, but almost all wick: the band widens and the break does not count
+  const wicky = tight(30);
+  wicky[25] = { t: 25 * 3600000, o: 100.2, h: 106, l: 100, c: 100.4, v: 1 };
+  assert(byName.get("avq_quality_band_20")!.votes(wicky)[25] === 0, "a wick-heavy bar has no vote");
 }
 
 console.log("tv selftest passed");

@@ -1994,4 +1994,110 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // ---- TradingView batch 6 (2026-12-20, page 6 of the scripts board) ----
+  { name: "stoch_zscore_50", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const closes = cs.map((c) => c.c);
+    // the z-score of price against its own 50-bar mean and deviation, then
+    // stochastically normalised over its own recent range — an oscillator that
+    // reads turns the same way on a quiet coin and a violent one
+    const { mid, upper } = bollingerSeries(closes, 50, 1);
+    const z: (number | null)[] = closes.map((_, i) =>
+      i >= 49 && Number.isFinite(upper[i]) && upper[i] > mid[i]
+        ? (closes[i] - mid[i]) / (upper[i] - mid[i])
+        : null
+    );
+    for (let i = 99; i < cs.length; i++) {
+      let lo = Infinity, hi = -Infinity, ok = true;
+      for (let w = i - 49; w <= i; w++) {
+        const v = z[w];
+        if (v == null) { ok = false; break; }
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      if (!ok || !(hi > lo)) continue;
+      const k = (z[i]! - lo) / (hi - lo);
+      // an extreme of the oscillator is faded back
+      if (k > 0.8) out[i] = -1;
+      else if (k < 0.2) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "key_level_cluster", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    const highs: number[] = [], lows: number[] = [];
+    let resLevel = NaN, supLevel = NaN, sinceLevel = 0;
+    // the price where the most confirmed swings agree, within one ATR: a level
+    // several pivots share is the one the tape has actually reacted at
+    const densest = (vals: number[], tol: number) => {
+      let best = NaN, bestN = 0;
+      for (const center of vals) {
+        let n = 0;
+        for (const v of vals) if (Math.abs(v - center) <= tol) n++;
+        if (n > bestN) { bestN = n; best = center; }
+      }
+      return bestN >= 3 ? best : NaN;
+    };
+    for (let i = 0; i < cs.length; i++) {
+      const p = i - 2;
+      if (p >= 2) {
+        const piv = pivotAt(cs, p, 2);
+        if (piv.high) { highs.push(cs[p].h); if (highs.length > 8) highs.shift(); }
+        if (piv.low) { lows.push(cs[p].l); if (lows.length > 8) lows.shift(); }
+      }
+      sinceLevel++;
+      if (sinceLevel >= 10 && Number.isFinite(atr[i]) && atr[i] > 0 &&
+        highs.length >= 3 && lows.length >= 3) {
+        resLevel = densest(highs, atr[i]);
+        supLevel = densest(lows, atr[i]);
+        sinceLevel = 0;
+      }
+      // a close through a level several swings agree on breaks real supply or
+      // demand, and the vote goes with the break
+      if (i > 0 && Number.isFinite(resLevel) && cs[i - 1].c <= resLevel && cs[i].c > resLevel) out[i] = 1;
+      else if (i > 0 && Number.isFinite(supLevel) && cs[i - 1].c >= supLevel && cs[i].c < supLevel) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "prev_day_break", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const hi = new Map<number, number>(), lo = new Map<number, number>();
+    for (let i = 0; i < cs.length; i++) {
+      const d = Math.floor(cs[i].t / 86400000);
+      const ph = hi.get(d - 1), pl = lo.get(d - 1);
+      // yesterday's range, projected over today: a close outside it has taken
+      // the level the whole market watched, and the vote goes with the break
+      if (ph != null && pl != null) {
+        if (cs[i].c > ph) out[i] = 1;
+        else if (cs[i].c < pl) out[i] = -1;
+      }
+      hi.set(d, Math.max(hi.get(d) ?? -Infinity, cs[i].h));
+      lo.set(d, Math.min(lo.get(d) ?? Infinity, cs[i].l));
+    }
+    return out;
+  }},
+  { name: "avq_quality_band_20", family: "volatility", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const closes = cs.map((c) => c.c);
+    // the share of each bar's range the body fills: a close on a full-bodied bar
+    // is conviction, a close on a wick-heavy one is not
+    const quality = cs.map((c) => {
+      const range = c.h - c.l;
+      return range > 0 ? Math.abs(c.c - c.o) / range : 0;
+    });
+    const q = smaSeries(quality, 14);
+    const { mid, upper } = bollingerSeries(closes, 20, 1);
+    for (let i = 20; i < cs.length; i++) {
+      if (!Number.isFinite(upper[i]) || q[i] == null) continue;
+      const sd = upper[i] - mid[i];
+      if (!(sd > 0)) continue;
+      // the bands widen with the tape's own bar quality: a breakout on wick-heavy
+      // bars has to travel further before it counts
+      const mult = 1 + 2 * q[i]!;
+      if (cs[i].c > mid[i] + mult * sd) out[i] = 1;
+      else if (cs[i].c < mid[i] - mult * sd) out[i] = -1;
+    }
+    return out;
+  }},
 ];
