@@ -801,16 +801,22 @@ for (const name of NEW) {
   let up = 0, down = 0;
   for (let i = 0; i < vr.length; i++) { if (vr[i] === 1) up++; if (vr[i] === -1) down++; }
   assert(up > 0 && down === 0, "a tape whose moves continue votes with them");
-  // a tape that round-trips every two bars has nothing to continue
+  // a tape that round-trips every two bars: every five-bar move of this size has
+  // reversed, so the read is confidently against it, and the vote alternates
+  // with the move rather than following it
   const chop: Candle[] = [];
   for (let i = 0; i < 400; i++) {
     const c = i % 2 ? 102 : 100;
     chop.push({ t: i * 3600000, o: c, h: c + 0.1, l: c - 0.1, c, v: 10 });
   }
   const vc = byName.get("conditional_persistence_200")!.votes(chop);
-  let n = 0;
-  for (let i = 0; i < vc.length; i++) if (vc[i] !== 0) n++;
-  assert(n === 0, "a two-bar round trip has no persistence to condition on");
+  let against = 0, withIt = 0;
+  for (let i = 206; i < vc.length; i++) {
+    if (vc[i] === 0) continue;
+    const move = Math.sign(chop[i].c - chop[i - 5].c);
+    if (vc[i] === move) withIt++; else against++;
+  }
+  assert(withIt === 0 && against > 0, "a two-bar round trip is read as reversing, never as continuing");
 }
 
 console.log("tv selftest passed");
