@@ -44,7 +44,10 @@ and rejected `kaufman_er_20`. Both tables were rebuilt from that run too. Batch
 11 (`TV_RESULTS_11.md`) read mean reversion page 3 and kept three:
 `stopping_volume_retrace` on both (the strongest read in the pool: 4.23 / 4.26 /
 6.06 on 4h at 53.3% hit), `streak_extension` on both (thin) and `ha_deviation`
-on 1h only; both tables were rebuilt from that run too. The
+on 1h only; both tables were rebuilt from that run too. Batch 12
+(`TV_RESULTS_12.md`) read mean reversion page 4 and kept three: `p_reversion`
+and `rsi_bb_revert` on both and `reversal_band_reject` on 1h only; both tables
+were rebuilt from that run too. The
 1h and 4h tables of
 the direction engine were rebuilt from that wide-tape board (`shared/direction.ts`),
 and the scanner now reads them on those two timeframes (Live today).
@@ -63,7 +66,7 @@ and the scanner now reads them on those two timeframes (Live today).
 | Failed-breakout exit, off by default, per book | `shared/v3algo.ts` (`failedBreakoutDue`), rules panel | a V3 trade that has not reached 0.25R in 2 daily bars and lost its breakout level is closed; +$62,233 against $46,340 on the historical tape, forward read inconclusive (vps/FORWARD_RESULTS.md); on top of the live leg queue it lost $2,127 and its out-of-sample figure fell $5,770 to $3,843 (vps/RANKING_RESULTS.md), so leave it off while the queue runs |
 | Leg-percentile queue priority, always on | `shared/legs.ts`, `runBot` | when two V3 setups compete for a slot, the one earlier in its own leg distribution goes first; $58,868 against $46,340 on the same 269 trades, better in train, validation and out of sample (vps/LEG_RESULTS.md) |
 | Live drawdown brake on both live books | `shared/risk.ts` (`seedBaseline`), `runBot` | the same thresholds every book uses (5% halve, 10% stop, 3% daily loss, 3/6 losing streak); each live book seeds its own baseline once and measures from that moment, so a loss from before the brake existed cannot halt entries the day it is switched on |
-| Measured direction read on the scanner, 1h and 4h only | `shared/direction.ts` tables, `shared/strategy.ts` (`MEASURED_POINTS`), `vps/direction_scan.ts` | the wide tape's kept votes, weighted by their measured edge, move the scanner's score by at most ±8 points — an additive nudge, never a gate and never a side change; rebuilt on the wide tape the composed read is +3.57 / +2.27 / +2.25 (1h, 31 votes) and +3.00 / +1.86 / +4.27 (4h, 26 votes) on hit rate, p 0.001, horizons +++ on both, still sub-cost on the return |
+| Measured direction read on the scanner, 1h and 4h only | `shared/direction.ts` tables, `shared/strategy.ts` (`MEASURED_POINTS`), `vps/direction_scan.ts` | the wide tape's kept votes, weighted by their measured edge, move the scanner's score by at most ±8 points — an additive nudge, never a gate and never a side change; rebuilt on the wide tape the composed read is +3.59 / +2.28 / +2.29 (1h, 34 votes) and +3.07 / +2.12 / +4.48 (4h, 28 votes) on hit rate, p 0.001, horizons +++ on both, still sub-cost on the return |
 
 ## On the bench (measured, kept as primitives, wired into nothing)
 
