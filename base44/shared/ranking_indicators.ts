@@ -2249,4 +2249,191 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // ---- TradingView batch 8 (2026-12-20, pages 8-13 of the scripts board) ----
+  { name: "emv_14", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    // Ease of Movement: how far the midpoint travelled per unit of volume, in
+    // range units. Positive means the tape moves on little volume — the same
+    // distance for less effort — which is what a trend looks like from the
+    // volume side.
+    const emv: number[] = cs.map((c, i) => {
+      if (i === 0) return 0;
+      const mid = (c.h + c.l) / 2, prevMid = (cs[i - 1].h + cs[i - 1].l) / 2;
+      const range = c.h - c.l, v = c.v || 0;
+      if (!(range > 0) || !(v > 0)) return 0;
+      return ((mid - prevMid) * range) / v;
+    });
+    const avg = smaSeries(emv, 14);
+    for (let i = 14; i < cs.length; i++) {
+      if (avg[i] == null) continue;
+      out[i] = sgn(avg[i]!);
+    }
+    return out;
+  }},
+  { name: "variance_ratio_20", family: "volatility", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const K = 5, W = 100;
+    const variance = (xs: number[]) => {
+      if (xs.length < 2) return NaN;
+      let m = 0;
+      for (const x of xs) m += x;
+      m /= xs.length;
+      let s = 0;
+      for (const x of xs) s += (x - m) * (x - m);
+      return s / (xs.length - 1);
+    };
+    for (let i = W + K; i < cs.length; i++) {
+      const r1: number[] = [], rk: number[] = [];
+      for (let w = i - W + 1; w <= i; w++) {
+        r1.push(Math.log(cs[w].c / cs[w - 1].c));
+        rk.push(Math.log(cs[w].c / cs[w - K].c));
+      }
+      const v1 = variance(r1), vk = variance(rk);
+      if (!(v1 > 0) || !Number.isFinite(vk)) continue;
+      // Lo-MacKinlay: a five-bar move that varies more than five one-bar moves
+      // would is a tape that carries its own direction; less, and it gives back
+      const vr = vk / (K * v1);
+      const move = cs[i].c - cs[i - K].c;
+      if (!move) continue;
+      if (vr > 1.2) out[i] = sgn(move);
+      else if (vr < 0.8) out[i] = -sgn(move);
+    }
+    return out;
+  }},
+  { name: "vw_rsi_14", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const P = 14;
+    let au = 0, ad = 0, count = 0;
+    for (let i = 1; i < cs.length; i++) {
+      const dc = cs[i].c - cs[i - 1].c;
+      const v = cs[i].v || 0;
+      const u = dc > 0 ? dc * v : 0;
+      const d = dc < 0 ? -dc * v : 0;
+      if (count < P) { au += u; ad += d; count++; if (count < P) continue; }
+      else { au = au - au / P + u; ad = ad - ad / P + d; }
+      const tot = au + ad;
+      if (!(tot > 0)) continue;
+      // the RSI with each bar's move weighted by the volume behind it: a fall
+      // the crowd traded reads more oversold than a drift on no volume
+      const r = (100 * au) / tot;
+      if (r < 30) out[i] = 1;
+      else if (r > 70) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "fisher_rsi_14", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const rsi = rsiSeries(cs.map((c) => c.c), 14);
+    const P = 14;
+    let val = 0, fish = 0;
+    for (let i = 0; i < cs.length; i++) {
+      if (rsi[i] == null) continue;
+      let lo = Infinity, hi = -Infinity, ok = true;
+      for (let w = i - P + 1; w <= i; w++) {
+        const v = rsi[w];
+        if (v == null) { ok = false; break; }
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      if (!ok || !(hi > lo)) continue;
+      // the Fisher transform Ehlers applies to price, applied to the RSI: the
+      // index's own position in its recent range, sharpened at the tails so the
+      // turns stand out of the middle
+      val = clamp(0.66 * ((rsi[i]! - lo) / (hi - lo) - 0.5) + 0.67 * val, -0.99, 0.99);
+      fish = 0.5 * Math.log((1 + val) / (1 - val)) + 0.5 * fish;
+      if (fish > 1.5) out[i] = -1;
+      else if (fish < -1.5) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "spectral_entropy_64", family: "volatility", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const W = 64, NF = 16;
+    const s20 = smaSeries(cs.map((c) => c.c), 20);
+    const x = new Float64Array(W);
+    const pow = new Float64Array(NF);
+    for (let i = W; i < cs.length; i++) {
+      // spectral entropy of the last 64 one-bar returns: how many frequencies
+      // the tape spends its variance on, as a share of the maximum
+      let mean = 0;
+      for (let k = 0; k < W; k++) { x[k] = Math.log(cs[i - k].c / cs[i - k - 1].c); mean += x[k]; }
+      mean /= W;
+      let tot = 0;
+      for (let f = 0; f < NF; f++) {
+        const th = (2 * Math.PI * (f + 1)) / W;
+        let re = 0, im = 0;
+        for (let k = 0; k < W; k++) {
+          const v = x[k] - mean, a = th * k;
+          re += v * Math.cos(a);
+          im += v * Math.sin(a);
+        }
+        pow[f] = re * re + im * im;
+        tot += pow[f];
+      }
+      if (!(tot > 0)) continue;
+      let h = 0;
+      for (let f = 0; f < NF; f++) {
+        const p = pow[f] / tot;
+        if (p > 0) h -= p * Math.log(p);
+      }
+      // a concentrated spectrum is a tape with a beat; a flat one is noise, and
+      // noise has no direction to follow
+      if (h / Math.log(NF) < 0.75 && s20[i] != null) out[i] = sgn(cs[i].c - s20[i]!);
+    }
+    return out;
+  }},
+  { name: "zlema_trend_50", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const P = 50, lag = Math.floor((P - 1) / 2);
+    // the zero-lag EMA removes the average's own lag first: each close is
+    // pushed by how far it has already travelled over `lag` bars, and only then
+    // smoothed
+    const src: number[] = cs.map((c, i) => (i >= lag ? c.c + (c.c - cs[i - lag].c) : c.c));
+    const z = emaSeries(src, P);
+    for (let i = 1; i < cs.length; i++) {
+      if (z[i] == null || z[i - 1] == null) continue;
+      out[i] = sgn(z[i]! - z[i - 1]!);
+    }
+    return out;
+  }},
+  { name: "ha_roc_percentile", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    // Heikin-Ashi closes: each bar's own average blended with the last, so a
+    // single spike cannot set the read
+    const ha = new Float64Array(cs.length);
+    for (let i = 0; i < cs.length; i++) {
+      const hc = (cs[i].o + cs[i].h + cs[i].l + cs[i].c) / 4;
+      ha[i] = i === 0 ? hc : (ha[i - 1] + hc) / 2;
+    }
+    const ROC = 10, LOOK = 100;
+    const roc = (w: number) => ha[w] / ha[w - ROC] - 1;
+    for (let i = ROC + LOOK; i < cs.length; i++) {
+      const r = roc(i);
+      let below = 0;
+      for (let w = i - LOOK + 1; w <= i; w++) if (roc(w) < r) below++;
+      // where this bar's smoothed rate of change sits among its own last 100:
+      // the top decile is a tape moving faster than it usually manages
+      const pct = below / LOOK;
+      if (pct > 0.9) out[i] = 1;
+      else if (pct < 0.1) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "vpsa_absorption", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const av = smaSeries(cs.map((c) => c.v || 0), 20);
+    const atr = atrWilder(cs, 14);
+    for (let i = 25; i < cs.length; i++) {
+      if (av[i] == null || !(av[i]! > 0) || Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      // effort without result: heavy volume, next to no range. Someone is
+      // taking the other side of the move that got here.
+      const heavy = (cs[i].v || 0) >= 1.5 * av[i]!;
+      const narrow = cs[i].h - cs[i].l <= 0.6 * atr[i];
+      if (!heavy || !narrow) continue;
+      const prior = cs[i].c - cs[i - 5].c;
+      if (!prior) continue;
+      out[i] = prior > 0 ? -1 : 1;
+    }
+    return out;
+  }},
 ];

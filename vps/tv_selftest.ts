@@ -1,4 +1,4 @@
-// Self-test for the TradingView-batch votes (pages 1-7, 2026-12-20): the names
+// Self-test for the TradingView-batch votes (pages 1-13, 2026-12-20): the names
 // are in the pool, every one reads only candles[0..i], and the branch each is
 // built on fires where it should.
 //   deno run --allow-read vps/tv_selftest.ts
@@ -26,6 +26,9 @@ const NEW = [
   "stoch_zscore_50", "key_level_cluster", "prev_day_break", "avq_quality_band_20",
   // page 7 of the scripts board
   "rmi_14_4", "kalman_trend", "hilbert_resonance", "diamond_pattern",
+  // pages 8-13 of the scripts board
+  "emv_14", "variance_ratio_20", "vw_rsi_14", "fisher_rsi_14",
+  "spectral_entropy_64", "zlema_trend_50", "ha_roc_percentile", "vpsa_absorption",
 ];
 
 // ---- 1. the names are in the pool
@@ -505,6 +508,127 @@ for (const name of NEW) {
   m2(14, 100.2, 98); m2(22, 100.4, 96); m2(30, 100.5, 94);
   wide[38] = { t: 38 * 3600000, o: 102, h: 108, l: 102, c: 107, v: 1 };
   assert(byName.get("diamond_pattern")!.votes(wide)[38] === 0, "a range that only widens is not a diamond");
+}
+
+// ---- 30. emv_14: the midpoint's travel per unit of volume
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 40 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 1, l: f(i) - 1, c: f(i), v: 100 }));
+  assert(byName.get("emv_14")!.votes(mk((i) => 100 + i))[39] === 1, "a rise votes long");
+  assert(byName.get("emv_14")!.votes(mk((i) => 200 - i))[39] === -1, "a fall votes short");
+}
+
+// ---- 31. variance_ratio_20: a tape that gives back what it moved, and one that does not
+{
+  // alternating closes: every two-bar round trip undoes the last, so the
+  // five-bar move varies far less than five one-bar moves would
+  const chop: Candle[] = [];
+  for (let i = 0; i < 200; i++) {
+    const c = i % 2 ? 102 : 100;
+    chop.push({ t: i * 3600000, o: c, h: c + 0.2, l: c - 0.2, c, v: 10 });
+  }
+  const vchop = byName.get("variance_ratio_20")!.votes(chop);
+  // bar 198 is 102 (the move over five bars is up), and the tape mean-reverts,
+  // so the vote leans against it
+  assert(vchop[198] === -1, "a tape that gives back its moves is faded");
+  // a stepped rise: five bars up, five flat, repeated — the five-bar window
+  // carries more variance than one-bar steps
+  const step: Candle[] = [];
+  let px = 100;
+  for (let i = 0; i < 220; i++) {
+    if (i % 10 < 5) px *= 1.01;
+    step.push({ t: i * 3600000, o: px, h: px * 1.002, l: px * 0.998, c: px, v: 10 });
+  }
+  const vstep = byName.get("variance_ratio_20")!.votes(step);
+  let followed = 0;
+  for (let i = 0; i < vstep.length; i++) if (vstep[i] !== 0) followed++;
+  assert(followed > 0, "a stepped rise has a variance-ratio read");
+}
+
+// ---- 32. vw_rsi_14: the RSI with the volume behind each move
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 60 }, (_, i) => ({ t: i * 3600000, o: f(i) + 0.1, h: f(i) + 0.5, l: f(i) - 0.5, c: f(i), v: 100 }));
+  assert(byName.get("vw_rsi_14")!.votes(mk((i) => 200 - i))[59] === 1, "a fall the volume traded reads oversold");
+  assert(byName.get("vw_rsi_14")!.votes(mk((i) => 100 + i))[59] === -1, "a rise reads overbought");
+}
+
+// ---- 33. fisher_rsi_14: the RSI's own range, sharpened at the tails
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 80 }, (_, i) => ({ t: i * 3600000, o: f(i) + 0.1, h: f(i) + 0.5, l: f(i) - 0.5, c: f(i), v: 10 }));
+  assert(byName.get("fisher_rsi_14")!.votes(mk((i) => 300 - i))[79] === 1, "a sustained fall votes long at the Fisher tail");
+  assert(byName.get("fisher_rsi_14")!.votes(mk((i) => 100 + i))[79] === -1, "a sustained rise votes short");
+}
+
+// ---- 34. spectral_entropy_64: a tape with a beat votes with its mean, noise does not
+{
+  const rise = Array.from({ length: 200 }, (_, i) => {
+    const c = 100 + i;
+    return { t: i * 3600000, o: c, h: c + 0.6, l: c - 0.6, c, v: 10 };
+  });
+  const vr = byName.get("spectral_entropy_64")!.votes(rise);
+  let fired = 0, allUp = true;
+  for (let i = 0; i < vr.length; i++) { if (vr[i] !== 0) fired++; if (vr[i] === -1) allUp = false; }
+  assert(fired > 0, "a one-sided rise has a low-entropy read");
+  assert(allUp, "and every vote it makes follows the mean");
+  const fall = Array.from({ length: 200 }, (_, i) => {
+    const c = 300 - i;
+    return { t: i * 3600000, o: c, h: c + 0.6, l: c - 0.6, c, v: 10 };
+  });
+  const vf = byName.get("spectral_entropy_64")!.votes(fall);
+  let allDown = true;
+  for (let i = 0; i < vf.length; i++) if (vf[i] === 1) allDown = false;
+  assert(allDown, "a one-sided fall only ever votes short");
+}
+
+// ---- 35. zlema_trend_50: the zero-lag average's slope
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 120 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 1, l: f(i) - 1, c: f(i), v: 10 }));
+  assert(byName.get("zlema_trend_50")!.votes(mk((i) => 100 + i))[119] === 1, "a rise votes long");
+  assert(byName.get("zlema_trend_50")!.votes(mk((i) => 300 - i))[119] === -1, "a fall votes short");
+}
+
+// ---- 36. ha_roc_percentile: a smoothed rate of change at its own extreme
+{
+  const flat = (n: number) => Array.from({ length: n }, (_, i) => {
+    const c = 100;
+    return { t: i * 3600000, o: c, h: c + 0.3, l: c - 0.3, c, v: 10 };
+  });
+  // 120 flat bars, then ten that climb: the last bar's rate of change is the
+  // highest of the last hundred
+  const up = flat(140);
+  for (let k = 0; k < 10; k++) {
+    const i = 130 + k, c = 100 + k * 2;
+    up[i] = { t: i * 3600000, o: c, h: c + 0.3, l: c - 0.3, c, v: 10 };
+  }
+  assert(byName.get("ha_roc_percentile")!.votes(up)[139] === 1, "the fastest smoothed rise in its own history votes long");
+  const dn = flat(140);
+  for (let k = 0; k < 10; k++) {
+    const i = 130 + k, c = 100 - k * 2;
+    dn[i] = { t: i * 3600000, o: c, h: c + 0.3, l: c - 0.3, c, v: 10 };
+  }
+  assert(byName.get("ha_roc_percentile")!.votes(dn)[139] === -1, "the fastest smoothed fall votes short");
+}
+
+// ---- 37. vpsa_absorption: heavy volume, no range, after a move
+{
+  const mk = (f: (i: number) => number) => Array.from({ length: 40 }, (_, i) => {
+    const c = f(i);
+    return { t: i * 3600000, o: c, h: c + 1, l: c - 1, c, v: 10 };
+  });
+  // a drifting-up tape, then a bar that is heavy on volume and flat on range
+  const up = mk((i) => 100 + i * 0.2);
+  up[39] = { t: 39 * 3600000, o: 107.9, h: 108, l: 107.9, c: 107.95, v: 100 };
+  assert(byName.get("vpsa_absorption")!.votes(up)[39] === -1, "an absorbed rise votes short");
+  const dn = mk((i) => 100 - i * 0.2);
+  dn[39] = { t: 39 * 3600000, o: 92.1, h: 92.1, l: 92.0, c: 92.05, v: 100 };
+  assert(byName.get("vpsa_absorption")!.votes(dn)[39] === 1, "an absorbed fall votes long");
+  // heavy volume with a real range is not absorption: it is a climax or a move
+  const wide = mk((i) => 100 + i * 0.2);
+  wide[39] = { t: 39 * 3600000, o: 107.8, h: 112, l: 107.8, c: 111.5, v: 100 };
+  assert(byName.get("vpsa_absorption")!.votes(wide)[39] === 0, "a heavy bar with a real range is not absorption");
 }
 
 console.log("tv selftest passed");
