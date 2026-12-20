@@ -2760,4 +2760,57 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // ---- TradingView batch 12 (2026-12-20, mean reversion page 4 of the scripts board) ----
+  { name: "reversal_band_reject", family: "volatility", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const basis = emaSeries(cs.map((c) => c.c), 20);
+    for (let i = 21; i < cs.length; i++) {
+      if (basis[i] == null) continue;
+      // the band is the size of the moves the tape has actually been making:
+      // two average close-to-close moves around the 20 average
+      let move = 0;
+      for (let w = i - 19; w <= i; w++) move += Math.abs(cs[w].c - cs[w - 1].c);
+      const band = (move / 20) * 2;
+      if (!(band > 0)) continue;
+      // a wick through the band that closes back inside: the stretch was
+      // rejected, and the vote goes back toward the basis
+      if (cs[i].h > basis[i]! + band && cs[i].c < basis[i]! + band) out[i] = -1;
+      else if (cs[i].l < basis[i]! - band && cs[i].c > basis[i]! - band) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "rsi_bb_revert", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const closes = cs.map((c) => c.c);
+    const r = rsiSeries(closes, 14);
+    const bb = bollingerSeries(closes, 20, 2);
+    for (let i = 21; i < cs.length; i++) {
+      if (r[i] == null || r[i - 1] == null) continue;
+      if (!Number.isFinite(bb.lower[i]) || !Number.isFinite(bb.upper[i])) continue;
+      const taggedLow = cs[i].l <= bb.lower[i] || cs[i - 1].l <= bb.lower[i - 1];
+      const taggedHigh = cs[i].h >= bb.upper[i] || cs[i - 1].h >= bb.upper[i - 1];
+      // a tag of the band with the RSI turning back out of its extreme
+      if (taggedLow && r[i]! > r[i - 1]! && r[i - 1]! < 30) out[i] = 1;
+      else if (taggedHigh && r[i]! < r[i - 1]! && r[i - 1]! > 70) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "p_reversion", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const e20 = emaSeries(cs.map((c) => c.c), 20);
+    const atr = atrWilder(cs, 14);
+    let prevExt = NaN;
+    for (let i = 1; i < cs.length; i++) {
+      if (e20[i] == null || Number.isNaN(atr[i]) || !(atr[i] > 0)) { prevExt = NaN; continue; }
+      const ext = (cs[i].c - e20[i]!) / atr[i];
+      if (Number.isFinite(prevExt)) {
+        // stretched away from the average and now beginning to unwind: the
+        // extension has stopped growing and the vote goes back to the mean
+        if (ext >= 1.5 && ext < prevExt) out[i] = -1;
+        else if (ext <= -1.5 && ext > prevExt) out[i] = 1;
+      }
+      prevExt = ext;
+    }
+    return out;
+  }},
 ];

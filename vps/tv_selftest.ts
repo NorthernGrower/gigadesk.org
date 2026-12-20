@@ -37,6 +37,8 @@ const NEW = [
   "turtle_soup_20", "kaufman_er_20", "rsi_hook_14",
   // mean reversion page 3 of the categories
   "ha_deviation", "stopping_volume_retrace", "streak_extension",
+  // mean reversion page 4 of the categories
+  "reversal_band_reject", "rsi_bb_revert", "p_reversion",
 ];
 
 // ---- 1. the names are in the pool
@@ -907,6 +909,48 @@ for (const name of NEW) {
   for (let i = 0; i < 400; i++) { p += i % 4 < 3 ? 1 : -3; fadeCloses.push(p); }
   const fade = mk(fadeCloses);
   assert(byName.get("streak_extension")!.votes(fade)[298] === -1, "a run that historically reverses is faded short");
+}
+
+// ---- 51. reversal_band_reject: a wick through the adaptive band closed back inside
+{
+  const alt: Candle[] = Array.from({ length: 30 }, (_, i) => {
+    const c = i % 2 ? 100.5 : 99.5;
+    return { t: i * 3600000, o: c, h: c + 0.2, l: c - 0.2, c, v: 10 };
+  });
+  const up = alt.concat([{ t: 30 * 3600000, o: 100.5, h: 103.5, l: 100, c: 100.5, v: 10 }]);
+  assert(byName.get("reversal_band_reject")!.votes(up)[30] === -1, "a wick through the upper band closed back inside votes short");
+  const dn = alt.concat([{ t: 30 * 3600000, o: 99.5, h: 100, l: 96.5, c: 99.5, v: 10 }]);
+  assert(byName.get("reversal_band_reject")!.votes(dn)[30] === 1, "a wick through the lower band closed back inside votes long");
+}
+
+// ---- 52. rsi_bb_revert: a band tag with the RSI turning back out of its extreme
+{
+  const flat = Array.from({ length: 25 }, (_, i) => ({ t: i * 3600000, o: 100, h: 100.1, l: 99.9, c: 100, v: 10 }));
+  const dn = flat.concat([
+    { t: 25 * 3600000, o: 100, h: 100, l: 96.8, c: 97, v: 10 },
+    { t: 26 * 3600000, o: 97, h: 97.8, l: 96.5, c: 97.5, v: 10 },
+  ]);
+  assert(byName.get("rsi_bb_revert")!.votes(dn)[26] === 1, "a lower band tag with the RSI turning up buys");
+  const up = flat.concat([
+    { t: 25 * 3600000, o: 100, h: 103.2, l: 100, c: 103, v: 10 },
+    { t: 26 * 3600000, o: 103, h: 103.5, l: 102.2, c: 102.5, v: 10 },
+  ]);
+  assert(byName.get("rsi_bb_revert")!.votes(up)[26] === -1, "an upper band tag with the RSI turning down sells");
+}
+
+// ---- 53. p_reversion: a stretched move that stops growing is voted back to the mean
+{
+  const flat = Array.from({ length: 25 }, (_, i) => ({ t: i * 3600000, o: 100, h: 100.1, l: 99.9, c: 100, v: 10 }));
+  const up = flat.concat([
+    { t: 25 * 3600000, o: 100, h: 110, l: 100, c: 110, v: 10 },
+    { t: 26 * 3600000, o: 110, h: 110.5, l: 109.8, c: 110.3, v: 10 },
+  ]);
+  assert(byName.get("p_reversion")!.votes(up)[26] === -1, "a stretched move that stops growing votes short");
+  const dn = flat.concat([
+    { t: 25 * 3600000, o: 100, h: 100, l: 90, c: 90, v: 10 },
+    { t: 26 * 3600000, o: 90, h: 90.2, l: 89.5, c: 89.7, v: 10 },
+  ]);
+  assert(byName.get("p_reversion")!.votes(dn)[26] === 1, "a stretched fall that stops falling votes long");
 }
 
 console.log("tv selftest passed");
