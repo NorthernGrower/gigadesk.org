@@ -21,7 +21,9 @@ added 19 more votes on the same harness; two payers cleared the return ruler on
 4h for a while and `eqh_eql_break` is the one still positive after the tape was
 topped up to 2026-12-20, and the hit-rate keepers — SMI, `vwap_band_revert_20`
 (1h), `vw_median_osc_50`, `liq_sweep_reject`, `vsa_climax` — are direction edges
-only, all sub-cost on the bare hold. None of them is wired into anything.
+only, all sub-cost on the bare hold. Page 6 (`TV_RESULTS_6.md`) kept one more,
+`stoch_zscore_50` on 1h, and rejected the other three. None of them is wired into
+anything.
 
 ## Live today
 
