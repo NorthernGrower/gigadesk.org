@@ -18,9 +18,12 @@
 // Wide tape (2026-12-20): the 1h and 4h tables are rebuilt from the fifty-coin
 // significance pass (50 coins, 100 candidates a board, FDR 0.1 on hit rate):
 // every vote it kept is in the table, weighted by its mean(train, validation)
-// edge and rescaled to 100; the ones it did not keep left. The scanner reads
-// these two tables: strategy.ts folds directionRead into analyzeCoin's score on
-// 1h and 4h only, as an additive nudge, never a gate.
+// edge and rescaled to 100; the ones it did not keep left. Re-run on the same
+// tape, the rebuilt composed read is +3.23 / +1.85 / +1.91 (1h) and +2.54 /
+// +1.34 / +3.37 (4h) on hit rate, p 0.001, q 0.005–0.006; it still does not
+// pay after cost. The scanner reads these two tables: strategy.ts folds
+// directionRead into analyzeCoin's score on 1h and 4h only, as an additive
+// nudge, never a gate.
 //
 // Owner-required feature: a larger timeframe's read confirms direction for a
 // shorter-timeframe setup. Pass opts.timeframe + opts.htfScore (the daily read's

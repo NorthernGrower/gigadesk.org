@@ -22,8 +22,9 @@ added 19 more votes on the same harness; two payers cleared the return ruler on
 topped up to 2026-12-20, and the hit-rate keepers — SMI, `vwap_band_revert_20`
 (1h), `vw_median_osc_50`, `liq_sweep_reject`, `vsa_climax` — are direction edges
 only, all sub-cost on the bare hold. Page 6 (`TV_RESULTS_6.md`) kept one more,
-`stoch_zscore_50` on 1h, and rejected the other three. None of them is wired into
-anything.
+`stoch_zscore_50` on 1h, and rejected the other three. The 1h and 4h tables of
+the direction engine were rebuilt from that wide-tape board (`shared/direction.ts`),
+and the scanner now reads them on those two timeframes (Live today).
 
 ## Live today
 
@@ -39,6 +40,7 @@ anything.
 | Failed-breakout exit, off by default, per book | `shared/v3algo.ts` (`failedBreakoutDue`), rules panel | a V3 trade that has not reached 0.25R in 2 daily bars and lost its breakout level is closed; +$62,233 against $46,340 on the historical tape, forward read inconclusive (vps/FORWARD_RESULTS.md); on top of the live leg queue it lost $2,127 and its out-of-sample figure fell $5,770 to $3,843 (vps/RANKING_RESULTS.md), so leave it off while the queue runs |
 | Leg-percentile queue priority, always on | `shared/legs.ts`, `runBot` | when two V3 setups compete for a slot, the one earlier in its own leg distribution goes first; $58,868 against $46,340 on the same 269 trades, better in train, validation and out of sample (vps/LEG_RESULTS.md) |
 | Live drawdown brake on both live books | `shared/risk.ts` (`seedBaseline`), `runBot` | the same thresholds every book uses (5% halve, 10% stop, 3% daily loss, 3/6 losing streak); each live book seeds its own baseline once and measures from that moment, so a loss from before the brake existed cannot halt entries the day it is switched on |
+| Measured direction read on the scanner, 1h and 4h only | `shared/direction.ts` tables, `shared/strategy.ts` (`MEASURED_POINTS`), `vps/direction_scan.ts` | the wide tape's kept votes, weighted by their measured edge, move the scanner's score by at most ±8 points — an additive nudge, never a gate and never a side change; rebuilt on the wide tape the composed read is +3.23 / +1.85 / +1.91 (1h) and +2.54 / +1.34 / +3.37 (4h) on hit rate, p 0.001, q 0.005–0.006, both still sub-cost on the return |
 
 ## On the bench (measured, kept as primitives, wired into nothing)
 
