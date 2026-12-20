@@ -2535,30 +2535,43 @@ export const INDICATORS: Indicator[] = [
       if (Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
       // a cup: two rims at about the same height with a rounded dip between them
       // at least two ATR deep, and the handle — the low since the right rim —
-      // holding above the middle of the cup
-      if (highs.length >= 2) {
-        const [a, b] = highs.slice(-2);
-        if (b.p > a.p && Math.abs(a.h - b.h) <= atr[i]) {
+      // holding above the middle of the cup. Every pair of recent rims is tried,
+      // not just the last two: a later pivot of its own must not blind the read.
+      for (let q = highs.length - 1; q > 0; q--) {
+        const b = highs[q];
+        if (b.p >= i) continue;
+        for (let r = q - 1; r >= 0; r--) {
+          const a = highs[r];
+          if (Math.abs(a.h - b.h) > atr[i]) continue;
           let dip = Infinity, dipAt = -1;
           for (let w = a.p; w <= b.p; w++) if (cs[w].l < dip) { dip = cs[w].l; dipAt = w; }
           const depth = Math.min(a.h, b.h) - dip;
+          if (!(depth >= 2 * atr[i]) || dipAt <= a.p) continue;
           let handle = Infinity;
           for (let w = b.p; w <= i; w++) if (cs[w].l < handle) handle = cs[w].l;
           const mid = dip + depth / 2;
-          if (dipAt > 0 && depth >= 2 * atr[i] && handle > mid) upBreak = Math.max(a.h, b.h);
+          // the newest qualifying pair wins, so the break level is the one the
+          // handle was built under
+          if (handle > mid) { upBreak = Math.max(a.h, b.h); break; }
         }
+        if (!Number.isNaN(upBreak)) break;
       }
-      if (lows.length >= 2) {
-        const [a, b] = lows.slice(-2);
-        if (b.p > a.p && Math.abs(a.l - b.l) <= atr[i]) {
+      for (let q = lows.length - 1; q > 0; q--) {
+        const b = lows[q];
+        if (b.p >= i) continue;
+        for (let r = q - 1; r >= 0; r--) {
+          const a = lows[r];
+          if (Math.abs(a.l - b.l) > atr[i]) continue;
           let peak = -Infinity, peakAt = -1;
           for (let w = a.p; w <= b.p; w++) if (cs[w].h > peak) { peak = cs[w].h; peakAt = w; }
           const depth = peak - Math.max(a.l, b.l);
+          if (!(depth >= 2 * atr[i]) || peakAt <= a.p) continue;
           let handle = -Infinity;
           for (let w = b.p; w <= i; w++) if (cs[w].h > handle) handle = cs[w].h;
           const mid = peak - depth / 2;
-          if (peakAt > 0 && depth >= 2 * atr[i] && handle < mid) dnBreak = Math.min(a.l, b.l);
+          if (handle < mid) { dnBreak = Math.min(a.l, b.l); break; }
         }
+        if (!Number.isNaN(dnBreak)) break;
       }
       if (!Number.isNaN(upBreak) && cs[i].c > upBreak) { out[i] = 1; upBreak = NaN; }
       else if (!Number.isNaN(dnBreak) && cs[i].c < dnBreak) { out[i] = -1; dnBreak = NaN; }
