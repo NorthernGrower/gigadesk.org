@@ -30,7 +30,13 @@ which were rebuilt from that run. Pages 8–13 (`TV_RESULTS_8.md`) finished the
 board: of eight more mechanisms, `vw_rsi_14` is the best and most balanced read it
 has produced (3/3 horizons on both boards, 52.8% hit on 1h), `fisher_rsi_14` and
 `variance_ratio_20` joined thinly, and both tables were rebuilt from that run. All
-thirteen pages are now priced. The
+thirteen pages are now priced. The technical-analysis board then ran out, so
+batch 9 (`TV_RESULTS_9.md`) read the categories beside it — mean reversion, trend
+analysis, support/resistance, oscillators, moving averages, volume, volatility,
+cycles — and kept three more: `half_life_bands` and `mad_bands_20` (the strongest
+pair since `rmi_14_4`, 3/3 horizons on both boards and positive out of sample) and
+`seven_bar_low` (kept, though negative on the untouched quarter). Both tables
+were rebuilt from that run too. The
 1h and 4h tables of
 the direction engine were rebuilt from that wide-tape board (`shared/direction.ts`),
 and the scanner now reads them on those two timeframes (Live today).
