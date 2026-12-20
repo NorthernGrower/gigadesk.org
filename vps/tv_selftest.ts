@@ -721,7 +721,13 @@ for (const name of NEW) {
   put(20, 95.9, 95);         // the bottom of the cup
   put(25, 102, 100);
   put(30, 105, 102.5);       // right rim, level with the left within the ATR
-  put(34, 102, 101.5);       // the handle, above the cup's midpoint
+  // the handle: every low between the rim and the break holds above the cup's
+  // midpoint (100), which is what makes it a handle and not a second leg down
+  put(31, 103, 102);
+  put(32, 102.8, 102.2);
+  put(33, 102.5, 101.8);
+  put(34, 102, 101.5);
+  put(35, 101.9, 101.6);
   put(36, 101.8, 101.4);
   for (let i = 37; i < 44; i++) put(i, 103 + (i - 37), 102 + (i - 37));
   put(44, 107, 105);
