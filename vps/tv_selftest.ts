@@ -528,9 +528,11 @@ for (const name of NEW) {
     chop.push({ t: i * 3600000, o: c, h: c + 0.2, l: c - 0.2, c, v: 10 });
   }
   const vchop = byName.get("variance_ratio_20")!.votes(chop);
-  // bar 198 is 102 (the move over five bars is up), and the tape mean-reverts,
-  // so the vote leans against it
-  assert(vchop[198] === -1, "a tape that gives back its moves is faded");
+  // closes alternate, so bar 198 sits five down-bars from a higher close and
+  // bar 199 five up-bars from a lower one; the tape mean-reverts, so each vote
+  // leans against its own move
+  assert(vchop[198] === 1, "a tape that gives back its moves is faded (down move, long vote)");
+  assert(vchop[199] === -1, "and the same the other way round");
   // a stepped rise: five bars up, five flat, repeated — the five-bar window
   // carries more variance than one-bar steps
   const step: Candle[] = [];
