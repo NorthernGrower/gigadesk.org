@@ -21,19 +21,19 @@ const KEEP: Record<string, string[]> = {
     "vwap_band_revert_20", "rmi_14_4", "vsa_climax", "connors_rsi",
     "hilbert_resonance", "vw_rsi_14", "stoch_overbought_meanrev",
     "mad_bands_20", "half_life_bands", "mfi_14_extreme", "vw_median_osc_50",
-    "hanging_man", "sr_pressure_2atr", "smi_14_3_3", "stoch_zscore_50",
-    "piercing_line", "seven_bar_low", "stoch_rsi_14_extreme",
-    "liq_sweep_reject", "matching_high", "obv_price_divergence",
-    "fisher_rsi_14", "variance_ratio_20", "fisher_9", "harami_reversal",
-    "ob_zscore_retest",
+    "turtle_soup_20", "hanging_man", "sr_pressure_2atr", "smi_14_3_3",
+    "stoch_zscore_50", "piercing_line", "rsi_hook_14", "seven_bar_low",
+    "stoch_rsi_14_extreme", "liq_sweep_reject", "matching_high",
+    "obv_price_divergence", "fisher_rsi_14", "variance_ratio_20", "fisher_9",
+    "harami_reversal", "ob_zscore_retest",
   ],
   "4h": [
     "three_white_soldiers", "rmi_14_4", "half_life_bands", "mfi_14_extreme",
-    "mad_bands_20", "hanging_man", "vw_rsi_14", "vsa_climax", "seven_bar_low",
-    "hilbert_resonance", "matching_high", "fisher_9",
-    "stoch_overbought_meanrev", "fisher_rsi_14", "connors_rsi",
-    "wavetrend_10_21", "smi_14_3_3", "vw_median_osc_50",
-    "stoch_rsi_14_extreme", "liq_sweep_reject", "shooting_star",
+    "mad_bands_20", "hanging_man", "turtle_soup_20", "rsi_hook_14",
+    "vw_rsi_14", "vsa_climax", "seven_bar_low", "hilbert_resonance",
+    "matching_high", "fisher_9", "stoch_overbought_meanrev", "fisher_rsi_14",
+    "connors_rsi", "wavetrend_10_21", "smi_14_3_3", "vw_median_osc_50",
+    "liq_sweep_reject", "stoch_rsi_14_extreme", "shooting_star",
     "sr_pressure_2atr",
   ],
 };
@@ -48,8 +48,8 @@ for (const tf of ["1h", "4h"]) {
     assert(w > 0, `${tf} ${name} carries the weight its edge earned`);
   }
 }
-assert(Math.abs(sumOf("1h") - 99.9) < 1e-9, "the 1h weights sum 99.9 (one decimal each)");
-assert(Math.abs(sumOf("4h") - 100.0) < 1e-9, "the 4h weights sum 100.0 (one decimal each)");
+assert(Math.abs(sumOf("1h") - 100.0) < 1e-9, "the 1h weights sum 100.0 (one decimal each)");
+assert(Math.abs(sumOf("4h") - 99.9) < 1e-9, "the 4h weights sum 99.9 (one decimal each)");
 assert(WEIGHTS_BY_TF["1d"].length === 10 && Math.abs(sumOf("1d") - 98.6) < 1e-9, "the 1d table is the first replay's, unchanged");
 
 // ---- 2. the scanner reads them on 1h and 4h only, as an additive nudge
