@@ -784,7 +784,7 @@ for (const name of NEW) {
     px -= 0.5;
     down.push({ t: i * 3600000, o: px, h: px + 0.4, l: px - 0.4, c: px, v: 10 });
   }
-  down[85] = { t: 85 * 3600000, o: 158, h: 159.5, l: 157, c: 158, v: 10 };
+  down[85] = { t: 85 * 3600000, o: 158, h: 162, l: 157.9, c: 158, v: 10 };
   assert(byName.get("seven_bar_low")!.votes(down)[85] === -1, "a seven-bar low under the average votes short");
 }
 
