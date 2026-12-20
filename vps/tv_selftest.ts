@@ -734,7 +734,9 @@ for (const name of NEW) {
   const v = byName.get("cup_handle")!.votes(cs);
   let fired = -1;
   for (let i = 38; i < 45; i++) if (v[i] !== 0) { fired = i; break; }
-  assert(fired === 44, "a cup whose right rim is taken votes long at the break");
+  // the first close above the right rim is bar 40 (105.5 against a rim at 105)
+  assert(fired === 40, "a cup whose right rim is taken votes long at the first close through it");
+  assert(v[40] === 1 && v[41] === 1, "and it keeps voting while the break holds");
   // without the handle holding above the middle, there is no cup
   const noHandle: Candle[] = cs.map((c) => ({ ...c }));
   noHandle[36] = { t: 36 * 3600000, o: 97, h: 98, l: 96.5, c: 97.5, v: 10 };
