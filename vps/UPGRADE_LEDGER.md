@@ -26,7 +26,11 @@ only, all sub-cost on the bare hold. Page 6 (`TV_RESULTS_6.md`) kept one more,
 kept two that hold on both boards — `rmi_14_4` (the best read in the pool: 55.2%
 hit against 50.1% on 1h, and the closest anything has come to clearing the round
 trip at −0.49% a trade) and `hilbert_resonance` — and both went into the tables,
-which were rebuilt from that run. Seven of the board's thirteen pages remain. The
+which were rebuilt from that run. Pages 8–13 (`TV_RESULTS_8.md`) finished the
+board: of eight more mechanisms, `vw_rsi_14` is the best and most balanced read it
+has produced (3/3 horizons on both boards, 52.8% hit on 1h), `fisher_rsi_14` and
+`variance_ratio_20` joined thinly, and both tables were rebuilt from that run. All
+thirteen pages are now priced. The
 1h and 4h tables of
 the direction engine were rebuilt from that wide-tape board (`shared/direction.ts`),
 and the scanner now reads them on those two timeframes (Live today).
