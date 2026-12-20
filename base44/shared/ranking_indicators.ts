@@ -2692,4 +2692,72 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // ---- TradingView batch 11 (2026-12-20, mean reversion page 3 of the scripts board) ----
+  { name: "ha_deviation", family: "volatility", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    let haOpen = (cs[0].o + cs[0].c) / 2;
+    for (let i = 0; i < cs.length; i++) {
+      const haClose = (cs[i].o + cs[i].h + cs[i].l + cs[i].c) / 4;
+      haOpen = i === 0 ? haOpen : (haOpen + haClose) / 2;
+      if (Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      // the distance the real close has travelled from its Heikin-Ashi
+      // smoothed path, in ATR units: a stretched print is faded
+      const dev = (cs[i].c - haClose) / atr[i];
+      if (dev >= 1.5) out[i] = -1;
+      else if (dev <= -1.5) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "stopping_volume_retrace", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const e20 = emaSeries(cs.map((c) => c.c), 20);
+    const atr = atrWilder(cs, 14);
+    const vs = smaSeries(cs.map((c) => c.v || 0), 20);
+    for (let i = 20; i < cs.length; i++) {
+      if (e20[i] == null || vs[i] == null || Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      const range = cs[i].h - cs[i].l;
+      if (!(range > 0)) continue;
+      const ext = (cs[i].c - e20[i]!) / atr[i];
+      const highVol = (cs[i].v || 0) >= 1.5 * vs[i]!;
+      const upperWick = (cs[i].h - Math.max(cs[i].o, cs[i].c)) / range;
+      const lowerWick = (Math.min(cs[i].o, cs[i].c) - cs[i].l) / range;
+      // stretched far from the 20 average on heavy volume, with a rejection
+      // wick at the extreme: the move met supply and is expected to retrace
+      if (ext >= 2 && highVol && upperWick >= 0.4) out[i] = -1;
+      else if (ext <= -2 && highVol && lowerWick >= 0.4) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "streak_extension", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const run = new Int16Array(cs.length);
+    for (let i = 1; i < cs.length; i++) {
+      const d = sgn(cs[i].c - cs[i - 1].c);
+      if (d === 0) continue;
+      run[i] = d > 0 ? (run[i - 1] > 0 ? run[i - 1] + 1 : 1) : (run[i - 1] < 0 ? run[i - 1] - 1 : -1);
+    }
+    const LOOK = 250;
+    for (let i = LOOK; i < cs.length; i++) {
+      const k = run[i];
+      if (Math.abs(k) < 3) continue;
+      const d = sgn(k);
+      let hits = 0, total = 0, same = 0, bars = 0;
+      for (let w = i - LOOK; w < i - 1; w++) {
+        const step = sgn(cs[w + 1].c - cs[w].c);
+        if (step === d) same++;
+        bars++;
+        if (run[w] !== k) continue;
+        total++;
+        if (step === d) hits++;
+      }
+      if (total < 15 || bars === 0) continue;
+      const base = same / bars;
+      const rate = hits / total;
+      // this coin's own tape: whether a run of this exact length continues
+      if (rate >= base + 0.05) out[i] = d;
+      else if (rate <= base - 0.05) out[i] = -d;
+    }
+    return out;
+  }},
 ];

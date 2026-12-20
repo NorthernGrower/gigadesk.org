@@ -35,6 +35,8 @@ const NEW = [
   "conditional_persistence_200",
   // mean reversion page 2 of the categories
   "turtle_soup_20", "kaufman_er_20", "rsi_hook_14",
+  // mean reversion page 3 of the categories
+  "ha_deviation", "stopping_volume_retrace", "streak_extension",
 ];
 
 // ---- 1. the names are in the pool
@@ -863,6 +865,48 @@ for (const name of NEW) {
   }
   up.push({ t: 40 * 3600000, o: px, h: px + 0.05, l: px - 1.05, c: px - 1.0, v: 10 });
   assert(byName.get("rsi_hook_14")!.votes(up)[40] === -1, "RSI turning down from over 70 votes short");
+}
+
+// ---- 48. ha_deviation: a close far from its Heikin-Ashi path is faded
+{
+  const flat = Array.from({ length: 30 }, (_, i) => ({ t: i * 3600000, o: 100, h: 100.5, l: 99.5, c: 100, v: 10 }));
+  const up = flat.concat([{ t: 30 * 3600000, o: 100, h: 110, l: 100, c: 110, v: 10 }]);
+  assert(byName.get("ha_deviation")!.votes(up)[30] === -1, "a close far above its smoothed path fades");
+  const dn = flat.concat([{ t: 30 * 3600000, o: 100, h: 100, l: 90, c: 90, v: 10 }]);
+  assert(byName.get("ha_deviation")!.votes(dn)[30] === 1, "a close far below it buys");
+}
+
+// ---- 49. stopping_volume_retrace: stretched, heavy volume and a rejection wick fades
+{
+  const up: Candle[] = [];
+  for (let i = 0; i < 25; i++) up.push({ t: i * 3600000, o: 100 + i, h: 101.2 + i, l: 99.8 + i, c: 101 + i, v: 10 });
+  up.push({ t: 25 * 3600000, o: 125, h: 131, l: 124.5, c: 125.5, v: 100 });
+  assert(byName.get("stopping_volume_retrace")!.votes(up)[25] === -1, "a stretched high-volume upper wick votes short");
+  const dn: Candle[] = [];
+  for (let i = 0; i < 25; i++) dn.push({ t: i * 3600000, o: 200 - i, h: 200.2 - i, l: 198.8 - i, c: 199 - i, v: 10 });
+  dn.push({ t: 25 * 3600000, o: 175, h: 175.5, l: 169, c: 174.5, v: 100 });
+  assert(byName.get("stopping_volume_retrace")!.votes(dn)[25] === 1, "a stretched high-volume lower wick votes long");
+}
+
+// ---- 50. streak_extension: the coin's own tape says whether a run continues
+{
+  const mk = (closes: number[]) =>
+    closes.map((c, i) => ({
+      t: i * 3600000, o: i ? closes[i - 1] : c, h: Math.max(i ? closes[i - 1] : c, c) + 0.1,
+      l: Math.min(i ? closes[i - 1] : c, c) - 0.1, c, v: 10,
+    }));
+  // every run of four up closes extends its third; a fifth bar gives it back
+  const extCloses: number[] = [];
+  let p = 100;
+  for (let i = 0; i < 400; i++) { p += i % 5 < 4 ? 1 : -4; extCloses.push(p); }
+  const ext = mk(extCloses);
+  assert(byName.get("streak_extension")!.votes(ext)[302] === 1, "a run that historically extends is followed long");
+  // a run of three up closes that historically gives its fourth back is faded
+  const fadeCloses: number[] = [];
+  p = 100;
+  for (let i = 0; i < 400; i++) { p += i % 4 < 3 ? 1 : -3; fadeCloses.push(p); }
+  const fade = mk(fadeCloses);
+  assert(byName.get("streak_extension")!.votes(fade)[298] === -1, "a run that historically reverses is faded short");
 }
 
 console.log("tv selftest passed");
