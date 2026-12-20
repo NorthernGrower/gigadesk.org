@@ -402,10 +402,12 @@ for (const name of NEW) {
   const dn = cs.map((c) => ({ ...c }));
   dn[45] = { t: 45 * 3600000, o: 96, h: 96, l: 92, c: 93, v: 1 };
   assert(byName.get("key_level_cluster")!.votes(dn)[45] === -1, "a close through the shared low votes short");
-  // a single pivot is not a level: no vote without three agreeing
-  const thin: Candle[] = [];
-  for (let i = 0; i < 60; i++) thin.push({ t: i * 3600000, o: 100, h: 100.5, l: 99.5, c: 100, v: 1 });
-  thin[8].h = 105; thin[8].o = 104; thin[8].c = 104; thin[8].l = 103.5;
+  // a single pivot is not a level: no vote without three agreeing. A drifting
+  // tape, because flat bars share their extremes and every one of them is a pivot.
+  const thin: Candle[] = Array.from({ length: 60 }, (_, i) => ({
+    t: i * 3600000, o: 100 + i * 0.1, h: 100.5 + i * 0.1, l: 99.5 + i * 0.1, c: 100 + i * 0.1, v: 1,
+  }));
+  thin[8].h = 105;
   thin[45] = { t: 45 * 3600000, o: 104, h: 108, l: 104, c: 107, v: 1 };
   assert(byName.get("key_level_cluster")!.votes(thin)[45] === 0, "one pivot is not a level");
 }
