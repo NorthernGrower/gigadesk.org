@@ -2100,4 +2100,125 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // ---- TradingView batch 7 (2026-12-20, page 7 of the scripts board) ----
+  { name: "rmi_14_4", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const MOM = 4, LEN = 14;
+    // the RMI runs the RSI over MOMENTUM instead of price: the change over 4
+    // bars, then the up/down share of how that change itself moves over 14. It
+    // reads acceleration where the RSI reads level, so it turns earlier on a
+    // quiet coin and stays honest on a violent one.
+    const mom: number[] = cs.map((c, i) => (i >= MOM ? c.c - cs[i - MOM].c : NaN));
+    const up: number[] = [], dn: number[] = [];
+    for (let i = 0; i < cs.length; i++) {
+      if (i < MOM + 1 || Number.isNaN(mom[i]) || Number.isNaN(mom[i - 1])) { up.push(NaN); dn.push(NaN); continue; }
+      const d = mom[i] - mom[i - 1];
+      up.push(d > 0 ? d : 0);
+      dn.push(d < 0 ? -d : 0);
+    }
+    let au = 0, ad = 0, count = 0;
+    for (let i = MOM + 1; i < cs.length; i++) {
+      if (Number.isNaN(up[i])) continue;
+      if (count < LEN) { au += up[i]; ad += dn[i]; count++; if (count < LEN) continue; }
+      else { au = au - au / LEN + up[i]; ad = ad - ad / LEN + dn[i]; }
+      const total = au + ad;
+      if (!(total > 0)) continue;
+      const rmi = 100 * au / total;
+      // the script's own reading: an extreme of the momentum index is faded
+      if (rmi < 30) out[i] = 1;
+      else if (rmi > 70) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "kalman_trend", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 10);
+    // a one-dimensional Kalman filter: a random-walk state tracked against the
+    // close, so each bar's estimate is the last one corrected by a share of the
+    // surprise. The share (the gain) is the filter's own read of how much of a
+    // move is signal: it opens up in a clean move and closes on noise.
+    const Q = 0.01, R = 0.5;
+    let est = cs[0].c, err = 1;
+    const k: number[] = new Array(cs.length).fill(NaN);
+    for (let i = 0; i < cs.length; i++) {
+      err += Q;
+      const gain = err / (err + R);
+      est += gain * (cs[i].c - est);
+      err *= 1 - gain;
+      k[i] = est;
+    }
+    // the SuperTrend, run on the filtered price rather than the raw one: the
+    // band is drawn around the estimate, so a wick that never moves the filter
+    // cannot flip the trend
+    let dir = 0, finalUpper = NaN, finalLower = NaN;
+    for (let i = 0; i < cs.length; i++) {
+      if (Number.isNaN(atr[i]) || !(atr[i] > 0) || Number.isNaN(k[i])) continue;
+      let bu = k[i] + 3 * atr[i], bl = k[i] - 3 * atr[i];
+      if (!Number.isNaN(finalUpper)) {
+        bu = k[i - 1] > finalUpper ? bu : Math.min(bu, finalUpper);
+        bl = k[i - 1] < finalLower ? bl : Math.max(bl, finalLower);
+      }
+      if (dir === 0) { dir = k[i] > k[i - 1] ? 1 : -1; }
+      else if (dir === 1 && k[i] < finalLower) dir = -1;
+      else if (dir === -1 && k[i] > finalUpper) dir = 1;
+      finalUpper = bu; finalLower = bl;
+      if (i >= 10) out[i] = dir as 1 | -1;
+    }
+    return out;
+  }},
+  { name: "hilbert_resonance", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const MIN_P = 6, MAX_P = 32, WIN = 48;
+    // the dominant cycle, the way Ehlers reads it: sweep candidate periods and
+    // keep the one whose sine and cosine projections of the window carry the
+    // most power. That period is the tape's own beat, not a fixed 14.
+    for (let i = WIN - 1; i < cs.length; i++) {
+      let bestP = 0, bestPow = 0;
+      for (let p = MIN_P; p <= MAX_P; p++) {
+        let re = 0, im = 0;
+        for (let w = 0; w < WIN; w++) {
+          const ang = (2 * Math.PI * w) / p;
+          re += cs[i - w].c * Math.cos(ang);
+          im += cs[i - w].c * Math.sin(ang);
+        }
+        const pow = re * re + im * im;
+        if (pow > bestPow) { bestPow = pow; bestP = p; }
+      }
+      if (!bestP) continue;
+      // the stochastic of price over that period: an extreme of the tape's own
+      // cycle is faded back
+      const hi = highestHigh(cs, i, bestP), lo = lowestLow(cs, i, bestP);
+      if (!(hi > lo)) continue;
+      const k = (cs[i].c - lo) / (hi - lo);
+      if (k > 0.8) out[i] = -1;
+      else if (k < 0.2) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "diamond_pattern", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const hi: number[] = [], lo: number[] = [];
+    let upBreak = NaN, dnBreak = NaN;
+    for (let i = 0; i < cs.length; i++) {
+      const p = i - 2;
+      if (p >= 2) {
+        const piv = pivotAt(cs, p, 2);
+        if (piv.high) { hi.push(cs[p].h); if (hi.length > 3) hi.shift(); }
+        if (piv.low) { lo.push(cs[p].l); if (lo.length > 3) lo.shift(); }
+        if (hi.length === 3 && lo.length === 3) {
+          const r1 = hi[0] - lo[0], r2 = hi[1] - lo[1], r3 = hi[2] - lo[2];
+          // a diamond: the range opens out to a widest point and then closes in
+          // again, the highs and lows both spreading and then contracting
+          const widest = r2 > r1 && r2 > r3;
+          const spread = hi[1] > hi[0] && hi[1] > hi[2] && lo[1] < lo[0] && lo[1] < lo[2];
+          const closing = hi[2] < hi[1] && lo[2] > lo[1];
+          // the formation resolves with a close through the contracting edge
+          if (widest && spread && closing) { upBreak = hi[2]; dnBreak = lo[2]; }
+        }
+      }
+      if (!Number.isNaN(upBreak) && cs[i].c > upBreak) { out[i] = 1; upBreak = NaN; dnBreak = NaN; }
+      else if (!Number.isNaN(dnBreak) && cs[i].c < dnBreak) { out[i] = -1; upBreak = NaN; dnBreak = NaN; }
+    }
+    return out;
+  }},
 ];

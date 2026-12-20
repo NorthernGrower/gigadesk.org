@@ -1,4 +1,4 @@
-// Self-test for the TradingView-batch votes (pages 1-6, 2026-12-20): the names
+// Self-test for the TradingView-batch votes (pages 1-7, 2026-12-20): the names
 // are in the pool, every one reads only candles[0..i], and the branch each is
 // built on fires where it should.
 //   deno run --allow-read vps/tv_selftest.ts
@@ -24,6 +24,8 @@ const NEW = [
   "ifvg_flip", "liq_z_reversal", "simple_line_flip", "ob_zscore_retest",
   // page 6 of the scripts board
   "stoch_zscore_50", "key_level_cluster", "prev_day_break", "avq_quality_band_20",
+  // page 7 of the scripts board
+  "rmi_14_4", "kalman_trend", "hilbert_resonance", "diamond_pattern",
 ];
 
 // ---- 1. the names are in the pool
@@ -442,6 +444,67 @@ for (const name of NEW) {
   const wicky = tight(30);
   wicky[25] = { t: 25 * 3600000, o: 100.2, h: 106, l: 100, c: 100.4, v: 1 };
   assert(byName.get("avq_quality_band_20")!.votes(wicky)[25] === 0, "a wick-heavy bar has no vote");
+}
+
+// ---- 26. rmi_14_4: an accelerating move reads as the index's extreme
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 70 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 0.2, l: f(i) - 0.2, c: f(i), v: 1 }));
+  // momentum still growing: the index is pinned at its top, so the vote fades
+  assert(byName.get("rmi_14_4")!.votes(mk((i) => 100 + (i * i) / 20))[69] === -1, "an accelerating rise fades");
+  assert(byName.get("rmi_14_4")!.votes(mk((i) => 400 - (i * i) / 20))[69] === 1, "an accelerating fall votes long");
+  // a constant slope has zero momentum change: the index has nothing to read
+  assert(byName.get("rmi_14_4")!.votes(mk((i) => 100 + i))[69] === 0, "a constant slope has no vote");
+}
+
+// ---- 27. kalman_trend: the filtered trend follows a clean move
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 70 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 1, l: f(i) - 1, c: f(i), v: 1 }));
+  assert(byName.get("kalman_trend")!.votes(mk((i) => 100 + i))[69] === 1, "a clean rise votes long");
+  assert(byName.get("kalman_trend")!.votes(mk((i) => 300 - i))[69] === -1, "a clean fall votes short");
+}
+
+// ---- 28. hilbert_resonance: the tape's own cycle, read at its turns
+{
+  // a 20-bar cycle: the dominant period the sweep must find
+  const cs = Array.from({ length: 90 }, (_, i) => {
+    const c = 100 + 10 * Math.sin((2 * Math.PI * i) / 20);
+    return { t: i * 3600000, o: c, h: c + 0.5, l: c - 0.5, c, v: 1 };
+  });
+  // bar 75 is a crest of the cycle, bar 85 a trough
+  assert(byName.get("hilbert_resonance")!.votes(cs)[75] === -1, "a crest of the dominant cycle fades");
+  assert(byName.get("hilbert_resonance")!.votes(cs)[85] === 1, "a trough of the dominant cycle votes long");
+}
+
+// ---- 29. diamond_pattern: a range that opens out then closes in, resolved
+{
+  const base = Array.from({ length: 46 }, (_, i) => ({
+    t: i * 3600000, o: 100, h: 100.2 + i * 0.02, l: 99.8 + i * 0.02, c: 100, v: 1,
+  }));
+  // highs 102, 106, 103 spreading then contracting; lows 98, 94, 97 the same.
+  // Each injected bar keeps its other extreme inside the filler's, so it is a
+  // pivot of one kind only.
+  const mark = (i: number, h: number, l: number) => {
+    base[i] = { ...base[i], h, l, o: (h + l) / 2, c: (h + l) / 2 };
+  };
+  mark(10, 102, 100.3); mark(18, 106, 100.4); mark(26, 103, 100.6);
+  mark(14, 100.2, 98); mark(22, 100.4, 94); mark(30, 100.5, 97);
+  const up = base.map((c) => ({ ...c }));
+  up[38] = { t: 38 * 3600000, o: 101, h: 104.5, l: 101, c: 104, v: 1 };
+  assert(byName.get("diamond_pattern")!.votes(up)[38] === 1, "a diamond resolved upward votes long");
+  const dn = base.map((c) => ({ ...c }));
+  dn[38] = { t: 38 * 3600000, o: 100, h: 100, l: 95.5, c: 96, v: 1 };
+  assert(byName.get("diamond_pattern")!.votes(dn)[38] === -1, "a diamond resolved downward votes short");
+  // a range that only widens is not a diamond: no vote
+  const wide = Array.from({ length: 46 }, (_, i) => ({
+    t: i * 3600000, o: 100, h: 100.2 + i * 0.02, l: 99.8 + i * 0.02, c: 100, v: 1,
+  }));
+  const m2 = (i: number, h: number, l: number) => { wide[i] = { ...wide[i], h, l, o: (h + l) / 2, c: (h + l) / 2 }; };
+  m2(10, 102, 100.3); m2(18, 104, 100.4); m2(26, 106, 100.6);
+  m2(14, 100.2, 98); m2(22, 100.4, 96); m2(30, 100.5, 94);
+  wide[38] = { t: 38 * 3600000, o: 102, h: 108, l: 102, c: 107, v: 1 };
+  assert(byName.get("diamond_pattern")!.votes(wide)[38] === 0, "a range that only widens is not a diamond");
 }
 
 console.log("tv selftest passed");
