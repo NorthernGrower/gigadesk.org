@@ -10,13 +10,17 @@
 // S/R pressure and the mean-reversion cluster carry intraday, and
 // three_white_soldiers carries daily.
 //
-// Review batch (2026-12-17): connors_rsi joined the 1h table at weight 8 with the
-// other ten weights unchanged (the 1h table now sums 107.9). Measured on the same
-// tape (vps/REVIEW_RESULTS.md): alone on 1h +4.00/+4.52, OOS +2.50; composed
-// with the live table at weight 8 the 1h read went +2.80/+2.94/+1.65 →
-// +3.18/+3.33/+1.84. Not added to 4h (flat there: +1.73/+1.56/+3.88) or to 1d
-// (train-negative, −0.23). The measured path is the read with no htf score —
+// Review batch (2026-12-17): connors_rsi joined the 1h table at weight 8 (the
+// 1h read went +2.80/+2.94/+1.65 → +3.18/+3.33/+1.84; vps/REVIEW_RESULTS.md),
+// not 4h or 1d. The measured path is the read with no htf score —
 // directionRead's norm is 100, so a 1h caller passes no htfScore.
+//
+// Wide tape (2026-12-20): the 1h and 4h tables are rebuilt from the fifty-coin
+// significance pass (50 coins, 100 candidates a board, FDR 0.1 on hit rate):
+// every vote it kept is in the table, weighted by its mean(train, validation)
+// edge and rescaled to 100; the ones it did not keep left. The scanner reads
+// these two tables: strategy.ts folds directionRead into analyzeCoin's score on
+// 1h and 4h only, as an additive nudge, never a gate.
 //
 // Owner-required feature: a larger timeframe's read confirms direction for a
 // shorter-timeframe setup. Pass opts.timeframe + opts.htfScore (the daily read's
@@ -52,13 +56,16 @@ export function atrMean(candles: any[], period = 14): number | null {
   return atr > 0 ? atr : null;
 }
 
-// Per-timeframe vote tables from the leaderboard: [indicator name, weight].
-// Weights are mean(train, validation) hit-rate edge, rescaled to sum 100 per
-// timeframe. On 4h/1h, chassis_location merged into sr_pressure_2atr (identical
-// vote series); on 1d, chassis_flow merged into obv_slope_10 for the same reason.
-// connors_rsi is the one addition since: weight 8 added to the 1h table with the
-// ten weights unchanged (the 1h table sums 107.9; the read's norm stays 100, so
-// the measured path is a 1h read with no htf score) — vps/REVIEW_RESULTS.md.
+// Per-timeframe vote tables: [indicator name, weight]. Weights are
+// mean(train, validation) hit-rate edge, rescaled to sum 100 per timeframe.
+// The 4h and 1h tables are the wide tape's (2026-12-20): every vote the
+// fifty-coin significance pass (vps/SIGNIFICANCE_WIDE_RESULTS.md) kept — it is
+// positive on train and validation and survives its FDR 0.1 on hit rate — is
+// in the table, weighted by that mean edge and rescaled to 100. A vote the
+// wide tape did not keep left the table: gravestone_doji and shooting_star off
+// 1h, obv_price_divergence off 4h. On 4h/1h, chassis_location is merged into
+// sr_pressure_2atr (identical vote series); on 1d, chassis_flow is merged into
+// obv_slope_10. The 1d table is the first replay's, unchanged.
 export const WEIGHTS_BY_TF: Record<string, [string, number][]> = {
   "1d": [
     ["three_white_soldiers", 39.7],
@@ -73,23 +80,41 @@ export const WEIGHTS_BY_TF: Record<string, [string, number][]> = {
     ["obv_slope_10", 1.4],
   ],
   "4h": [
-    ["stoch_overbought_meanrev", 27.6],
-    ["hanging_man", 21.5],
-    ["sr_pressure_2atr", 35.4],
-    ["obv_price_divergence", 15.5],
+    ["three_white_soldiers", 20.0],
+    ["mfi_14_extreme", 11.0],
+    ["hanging_man", 10.0],
+    ["vsa_climax", 7.7],
+    ["matching_high", 5.9],
+    ["fisher_9", 5.8],
+    ["stoch_overbought_meanrev", 5.4],
+    ["connors_rsi", 5.2],
+    ["wavetrend_10_21", 4.8],
+    ["smi_14_3_3", 4.7],
+    ["vw_median_osc_50", 4.5],
+    ["stoch_rsi_14_extreme", 4.0],
+    ["liq_sweep_reject", 3.9],
+    ["shooting_star", 3.7],
+    ["sr_pressure_2atr", 3.5],
   ],
   "1h": [
-    ["stoch_overbought_meanrev", 17.0],
-    ["mfi_14_extreme", 13.9],
-    ["sr_pressure_2atr", 22.4],
-    ["hanging_man", 10.0],
-    ["obv_price_divergence", 7.8],
-    ["piercing_line", 7.5],
-    ["gravestone_doji", 7.4],
-    ["matching_high", 6.7],
-    ["harami_reversal", 3.9],
-    ["shooting_star", 3.3],
-    ["connors_rsi", 8.0],
+    ["vwap_band_revert_20", 12.0],
+    ["vsa_climax", 10.2],
+    ["connors_rsi", 10.0],
+    ["stoch_overbought_meanrev", 8.6],
+    ["mfi_14_extreme", 7.5],
+    ["vw_median_osc_50", 7.2],
+    ["hanging_man", 5.8],
+    ["sr_pressure_2atr", 5.7],
+    ["smi_14_3_3", 5.7],
+    ["stoch_zscore_50", 5.3],
+    ["piercing_line", 4.3],
+    ["liq_sweep_reject", 3.6],
+    ["stoch_rsi_14_extreme", 3.5],
+    ["matching_high", 3.5],
+    ["obv_price_divergence", 3.5],
+    ["fisher_9", 1.4],
+    ["harami_reversal", 1.3],
+    ["ob_zscore_retest", 0.9],
   ],
 };
 

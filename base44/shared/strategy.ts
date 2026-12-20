@@ -20,6 +20,7 @@ import {
 import { fibRead, elliottRead, zoneRead, breakoutAge } from "./confluence.ts";
 import { chartPattern } from "./patterns.ts";
 import { roundPrice } from "./quotes.ts";
+import { directionRead } from "./direction.ts";
 
 const last = (arr) => (arr && arr.length ? arr[arr.length - 1] : null);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -37,6 +38,12 @@ const r2 = (n, d = 2) => {
   return Math.round((Number(n) || 0) * f) / f;
 };
 const opt = (v, d = 2) => (v == null || !Number.isFinite(v) ? null : r2(v, d));
+
+// The measured direction read's weight in the scanner's score: the read is
+// the wide tape's 1h and 4h tables (direction.ts), and a full ±100 read moves
+// the chosen side's score by at most this many points. It is an additive vote
+// like a confirmed chart pattern's ±4, never a gate.
+export const MEASURED_POINTS = 8;
 
 export function gradeFor(score) {
   if (score >= 85) return "A+";
@@ -468,7 +475,9 @@ function scoreSide(dir, m) {
 
 /**
  * Scores one coin on one timeframe for both directions and returns the setup
- * with the entry, target, stop and the reasons behind the ranking.
+ * with the entry, target, stop and the reasons behind the ranking. On 1h and
+ * 4h the measured direction read (direction.ts) nudges the chosen side's
+ * score by at most ±MEASURED_POINTS; on every other timeframe it is not read.
  */
 export function analyzeCoin(coin, candles, ctx = {}) {
   const closes = candles.map((c) => c.c);
@@ -478,6 +487,16 @@ export function analyzeCoin(coin, candles, ctx = {}) {
   if (n < (Number(ctx.minBars) || 80)) return null;
   const price = closes[n - 1];
   if (!price) return null;
+
+  // the measured direction read: the wide tape's 1h and 4h tables — the votes
+  // that survived its FDR on hit rate, weighted by their measured edge. Only
+  // those two timeframes are read, and no htf score is passed: the tables were
+  // measured without one.
+  const timeframe = String(ctx.timeframe || "");
+  const measured =
+    timeframe === "1h" || timeframe === "4h"
+      ? directionRead(candles, { timeframe })
+      : null;
 
   const ema20s = ema(closes, 20);
   const ema50s = ema(closes, 50);
@@ -683,12 +702,21 @@ export function analyzeCoin(coin, candles, ctx = {}) {
   // panel shows it — never a signal.
   const patternSide = chart.confirmed && chart.bias !== "neutral" ? (chart.bias === "bullish" ? 1 : -1) : 0;
   const patternAdj = patternSide === 0 ? 0 : patternSide === (side === "long" ? 1 : -1) ? 4 : -4;
-  const score = clamp(Math.round(chosen.score + patternAdj), 0, 100);
+  // the measured direction read moves the score the scanner ranks and gates
+  // on: with the side it adds, against it takes away
+  const measuredPts = measured ? Math.round((measured.score / 100) * MEASURED_POINTS) : 0;
+  const measuredAdj = side === "long" ? measuredPts : -measuredPts;
+  const score = clamp(Math.round(chosen.score + patternAdj + measuredAdj), 0, 100);
   if (patternAdj) {
     chosen.reasons.unshift(
       `${chart.name} breakout ${patternAdj > 0 ? "supports" : "argues against"} the ${side}${
         chart.target ? `, measured-move target ${r2(chart.target, 6)}` : ""
       }`,
+    );
+  }
+  if (measuredAdj) {
+    chosen.reasons.unshift(
+      `The measured ${timeframe} direction read ${measuredAdj > 0 ? "supports" : "argues against"} the ${side} (${measured.score > 0 ? "+" : ""}${r2(measured.score, 1)})`,
     );
   }
   const roomPct = side === "long" ? roomUpPct : roomDownPct;
@@ -754,6 +782,15 @@ export function analyzeCoin(coin, candles, ctx = {}) {
     chart_pattern_target: chart.target == null ? null : r2(chart.target, 6),
     chart_pattern_confirmed: chart.confirmed === true,
     rsi_divergence: div.kind,
+    measured_read: measured
+      ? {
+        timeframe,
+        direction: measured.direction,
+        score: measured.score,
+        conviction: measured.conviction,
+        points: measuredAdj,
+      }
+      : null,
     fib_phase: chosen.fib && chosen.fib.phase !== "none" ? chosen.fib.phase : null,
     elliott: chosen.elliott && chosen.elliott.scenario ? chosen.elliott.scenario : null,
     categories: chosen.categories,

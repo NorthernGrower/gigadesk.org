@@ -1390,6 +1390,9 @@ export default async function (req) {
             barsPerDay:
               { "15m": 96, "1h": 24, "4h": 6, "12h": 2, "1d": 1, "1w": 1 / 7, "1M": 1 / 30 }[tf] || 24,
             confluenceV2: view.confluence_v2 !== false,
+            // the sentiment read is the scanner's, so it reads the measured
+            // direction on the same two timeframes the scan does
+            timeframe: tf,
           });
           if (row) sentimentReads.set(`${desk}:${group[i]}`, row);
         });

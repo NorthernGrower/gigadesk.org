@@ -303,6 +303,8 @@ export async function scanBoard({
         dailyTargetPct,
         barsPerDay: BARS_PER_DAY[timeframe] || 24,
         confluenceV2,
+        // the measured direction read is priced on 1h and 4h only
+        timeframe,
       });
       if (row) rows.push(row);
     });

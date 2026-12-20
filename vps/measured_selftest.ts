@@ -1,0 +1,86 @@
+// Pins the wide-tape tables to the scanner (2026-12-20): the 1h and 4h
+// direction tables hold the votes the fifty-coin significance pass kept, and
+// analyzeCoin reads them on those two timeframes only — an additive score
+// nudge, never a gate, and no other timeframe is touched.
+//   deno run --allow-read vps/measured_selftest.ts
+// Pure functions, synthetic candles, non-zero exit on the first failed assertion.
+import { analyzeCoin, MEASURED_POINTS } from "../base44/shared/strategy.ts";
+import { directionRead, WEIGHTS_BY_TF } from "../base44/shared/direction.ts";
+import { INDICATORS, type Candle } from "../base44/shared/ranking_indicators.ts";
+
+function assert(ok: boolean, label: string) {
+  if (!ok) throw new Error(`FAILED: ${label}`);
+  console.log(`ok ${label}`);
+}
+
+const byName = new Map(INDICATORS.map((i) => [i.name, i]));
+
+// ---- 1. the tables: the wide-tape keepers, all in the pool, all positive
+const KEEP: Record<string, string[]> = {
+  "1h": [
+    "vwap_band_revert_20", "vsa_climax", "connors_rsi", "stoch_overbought_meanrev",
+    "mfi_14_extreme", "vw_median_osc_50", "hanging_man", "sr_pressure_2atr",
+    "smi_14_3_3", "stoch_zscore_50", "piercing_line", "liq_sweep_reject",
+    "stoch_rsi_14_extreme", "matching_high", "obv_price_divergence", "fisher_9",
+    "harami_reversal", "ob_zscore_retest",
+  ],
+  "4h": [
+    "three_white_soldiers", "mfi_14_extreme", "hanging_man", "vsa_climax",
+    "matching_high", "fisher_9", "stoch_overbought_meanrev", "connors_rsi",
+    "wavetrend_10_21", "smi_14_3_3", "vw_median_osc_50", "stoch_rsi_14_extreme",
+    "liq_sweep_reject", "shooting_star", "sr_pressure_2atr",
+  ],
+};
+const namesOf = (tf: string) => WEIGHTS_BY_TF[tf].map(([n]) => n).sort().join(",");
+const sumOf = (tf: string) => WEIGHTS_BY_TF[tf].reduce((s, [, w]) => s + w, 0);
+for (const tf of ["1h", "4h"]) {
+  const table = WEIGHTS_BY_TF[tf];
+  assert(table.length === KEEP[tf].length, `${tf} table holds the ${KEEP[tf].length} votes the wide tape kept`);
+  assert(namesOf(tf) === KEEP[tf].slice().sort().join(","), `${tf} table is exactly the votes the wide tape kept`);
+  for (const [name, w] of table) {
+    assert(!!byName.get(name), `${tf} ${name} is a vote in the pool`);
+    assert(w > 0, `${tf} ${name} carries the weight its edge earned`);
+  }
+}
+assert(Math.abs(sumOf("1h") - 100) < 1e-9, "the 1h weights sum 100");
+assert(Math.abs(sumOf("4h") - 100.1) < 1e-9, "the 4h weights sum 100.1 (one decimal each)");
+assert(WEIGHTS_BY_TF["1d"].length === 10 && Math.abs(sumOf("1d") - 98.6) < 1e-9, "the 1d table is the first replay's, unchanged");
+
+// ---- 2. the scanner reads them on 1h and 4h only, as an additive nudge
+const coin = { symbol: "ETH", name: "Ethereum", market_cap: 1e11, change24h: 1, change7d: 2, volume24h: 5e8 };
+// a steady 300-bar climb: the desks pick a side and the tables have a read
+const bars: Candle[] = [];
+let px = 100;
+for (let i = 0; i < 300; i++) {
+  const o = px;
+  const c = px * 1.004;
+  bars.push({ t: 1_700_000_000_000 + i * 3600000, o, h: c * 1.001, l: o * 0.999, c, v: 1000 });
+  px = c;
+}
+const plain = analyzeCoin(coin, bars, { barsPerDay: 24 })!;
+assert(plain != null && plain.measured_read === null, "a scan without a timeframe reads no measured direction");
+
+for (const [tf, bpd] of [["1h", 24], ["4h", 6]] as [string, number][]) {
+  const base = analyzeCoin(coin, bars, { barsPerDay: bpd })!;
+  const row = analyzeCoin(coin, bars, { barsPerDay: bpd, timeframe: tf })!;
+  const read = directionRead(bars, { timeframe: tf });
+  assert(Math.abs(read.score) >= 1, `the climb gives the ${tf} read something to say (${read.score})`);
+  const points = (row.side === "long" ? 1 : -1) * Math.round((read.score / 100) * MEASURED_POINTS);
+  const expect = Math.max(0, Math.min(100, base.score + points));
+  assert(row.side === base.side, `${tf} the measured read never changes the side`);
+  assert(row.measured_read != null && row.measured_read.timeframe === tf, `${tf} scan carries its measured read`);
+  assert(row.measured_read!.points === points, `${tf} reports the points it applied`);
+  assert(row.score === expect, `${tf} score is the base score moved by the measured read and no more`);
+  assert(row.score !== base.score, `${tf} the measured read moves the scanner score`);
+  const why = `The measured ${tf} direction read`;
+  assert(row.reasons.some((r: string) => r.startsWith(why)), `${tf} the move is named in the reasons`);
+}
+
+// ---- 3. every other timeframe is untouched
+for (const tf of ["15m", "12h", "1d", "1w"]) {
+  const base = analyzeCoin(coin, bars, { barsPerDay: 24 })!;
+  const row = analyzeCoin(coin, bars, { barsPerDay: 24, timeframe: tf })!;
+  assert(row.measured_read === null && row.score === base.score && row.side === base.side, `${tf} is untouched: the measured read is 1h and 4h only`);
+}
+
+console.log("measured-read selftest passed");
