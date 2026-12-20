@@ -1,4 +1,4 @@
-// Self-test for the TradingView-batch votes (pages 1-4, 2026-12-19): the names
+// Self-test for the TradingView-batch votes (pages 1-5, 2026-12-20): the names
 // are in the pool, every one reads only candles[0..i], and the branch each is
 // built on fires where it should.
 //   deno run --allow-read vps/tv_selftest.ts
@@ -20,6 +20,8 @@ const NEW = [
   "nw_regression_slope_50", "vw_median_osc_50", "hma_trend_50", "wedge_break",
   // page 4 of the scripts board
   "vsa_climax", "smvi_20", "inside_bar_break", "entropy_trend_50",
+  // page 5 of the scripts board
+  "ifvg_flip", "liq_z_reversal", "simple_line_flip", "ob_zscore_retest",
 ];
 
 // ---- 1. the names are in the pool
@@ -257,6 +259,101 @@ for (const name of NEW) {
     t: i * 3600000, o: i % 2 ? 101 : 100, h: i % 2 ? 102 : 101, l: i % 2 ? 100 : 99, c: i % 2 ? 101 : 100, v: 1,
   }));
   assert(byName.get("entropy_trend_50")!.votes(chop)[79] === 0, "a tape that goes both ways has no vote");
+}
+
+// ---- 18. ifvg_flip: a gap filled flips polarity; the first close out of the
+//          inverted zone votes with the side it broke toward
+{
+  const mk = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ t: i * 3600000, o: 10, h: 10.5, l: 9.5, c: 10, v: 1 }));
+  // bullish gap at bar 20: bar 18's high 10.5, bar 20's low 12 (≥ 0.5 ATR)
+  const up = mk(30);
+  up[20] = { t: 20 * 3600000, o: 12, h: 12.6, l: 12, c: 12.3, v: 1 };
+  up[21] = { t: 21 * 3600000, o: 12, h: 12.2, l: 10.9, c: 11, v: 1 };
+  up[22] = { t: 22 * 3600000, o: 11, h: 12.6, l: 10.9, c: 12.5, v: 1 };
+  const vu = byName.get("ifvg_flip")!.votes(up);
+  assert(vu[20] === 0, "a fresh gap does not vote");
+  assert(vu[21] === 0, "a close inside the gap flips it without a vote");
+  assert(vu[22] === 1, "a close above the inverted gap votes long");
+  // bearish gap at bar 20: bar 20's high 9 against bar 18's low 9.5
+  const dn = mk(30);
+  dn[20] = { t: 20 * 3600000, o: 9.5, h: 9.5, l: 8.9, c: 9.2, v: 1 };
+  dn[21] = { t: 21 * 3600000, o: 9.2, h: 9.6, l: 9.1, c: 9.3, v: 1 };
+  dn[22] = { t: 22 * 3600000, o: 9.3, h: 9.3, l: 8.0, c: 8.2, v: 1 };
+  const vd = byName.get("ifvg_flip")!.votes(dn);
+  assert(vd[21] === 0, "a close inside a bearish gap flips it without a vote");
+  assert(vd[22] === -1, "a close below the inverted bearish gap votes short");
+}
+
+// ---- 19. liq_z_reversal: a directional-volume 3σ outlier, then a SuperTrend
+//          flip within the timeout, votes with the flip
+{
+  const flat = (n: number, c: number) =>
+    Array.from({ length: n }, (_, i) => ({ t: i * 3600000, o: 100, h: c + 0.5, l: c - 0.5, c, v: 10 }));
+  // flat with c just under the midpoint: SuperTrend starts short
+  const dn = flat(70, 100);
+  dn[55] = { t: 55 * 3600000, o: 100, h: 95.5, l: 94.5, c: 95, v: 1000 };
+  dn[56] = { t: 56 * 3600000, o: 95, h: 101.5, l: 95, c: 101, v: 10 };
+  const vdn = byName.get("liq_z_reversal")!.votes(dn);
+  assert(vdn[56] === 1, "an up flip after a down-volume spike votes long");
+  // flat with c just over the midpoint: SuperTrend starts long
+  const up = flat(70, 100.4);
+  up[55] = { t: 55 * 3600000, o: 100.4, h: 105.5, l: 100.4, c: 105, v: 1000 };
+  up[56] = { t: 56 * 3600000, o: 105, h: 105, l: 98.5, c: 99, v: 10 };
+  const vup = byName.get("liq_z_reversal")!.votes(up);
+  assert(vup[56] === -1, "a down flip after an up-volume spike votes short");
+  // the same up flip without the spike has no vote
+  const calm = flat(70, 100);
+  calm[55] = { t: 55 * 3600000, o: 100, h: 95.5, l: 94.5, c: 95, v: 10 };
+  calm[56] = { t: 56 * 3600000, o: 95, h: 101.5, l: 95, c: 101, v: 10 };
+  assert(byName.get("liq_z_reversal")!.votes(calm)[56] === 0, "a flip with no liquidation spike has no vote");
+}
+
+// ---- 20. simple_line_flip: a steady rise votes long, a steady fall short, and
+//          a drop of more than twice the ATR flips it
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 40 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 1, l: f(i) - 1, c: f(i), v: 1 }));
+  assert(byName.get("simple_line_flip")!.votes(mk((i) => 100 + i))[39] === 1, "a straight rise votes long");
+  assert(byName.get("simple_line_flip")!.votes(mk((i) => 300 - i))[39] === -1, "a straight fall votes short");
+  const rev = mk((i) => 100 + i);
+  rev[31] = { t: 31 * 3600000, o: 129, h: 129.5, l: 124.5, c: 125, v: 1 };
+  assert(byName.get("simple_line_flip")!.votes(rev)[31] === -1, "a four-point drop off the peak flips it short");
+}
+
+// ---- 21. ob_zscore_retest: a two-bar impulse's order block, retested and
+//          rejected, votes with the block
+{
+  const base = (n: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const body = i % 2 ? 0.3 : 0.1;
+      const dir = i % 3 === 2 ? -1 : 1;
+      return { t: i * 3600000, o: 100, h: 100.6, l: 99.4, c: 100 + dir * body, v: 1 };
+    });
+  // bars 59 (down), 60 and 61 (two big up bodies) — a z-score outlier impulse
+  const up = base(70);
+  up[59] = { t: 59 * 3600000, o: 100, h: 100.5, l: 99.5, c: 99.9, v: 1 };
+  up[60] = { t: 60 * 3600000, o: 100, h: 101.7, l: 99.9, c: 101.5, v: 1 };
+  up[61] = { t: 61 * 3600000, o: 101.5, h: 103.2, l: 101.5, c: 103, v: 1 };
+  // the first bar back into the block's high closed back above it is the entry;
+  // bar 67 retests it and closes above 100.5
+  const v = byName.get("ob_zscore_retest")!.votes(up);
+  let fired = -1;
+  for (let i = 62; i < 70; i++) if (v[i] !== 0) { fired = i; break; }
+  const back = base(70);
+  back[59] = up[59]; back[60] = up[60]; back[61] = up[61];
+  back[65] = { t: 65 * 3600000, o: 101, h: 101, l: 100.2, c: 100.8, v: 1 };
+  const v2 = byName.get("ob_zscore_retest")!.votes(back);
+  assert(v2[65] === 1, "a retest of the bullish block closed back above it votes long");
+  // a block never retested never votes
+  assert(fired === -1, "the impulse alone does not vote");
+  // mirror: a two-bar down impulse off bar 59's high, retested from below
+  const dn = base(70);
+  dn[59] = { t: 59 * 3600000, o: 100, h: 100.5, l: 99.5, c: 100.1, v: 1 };
+  dn[60] = { t: 60 * 3600000, o: 100, h: 100.1, l: 98.3, c: 98.5, v: 1 };
+  dn[61] = { t: 61 * 3600000, o: 98.5, h: 98.5, l: 96.8, c: 97, v: 1 };
+  dn[65] = { t: 65 * 3600000, o: 99, h: 99.8, l: 99.5, c: 99.2, v: 1 };
+  assert(byName.get("ob_zscore_retest")!.votes(dn)[65] === -1, "a retest of the bearish block closed back below it votes short");
 }
 
 console.log("tv selftest passed");

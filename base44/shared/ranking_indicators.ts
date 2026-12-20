@@ -1850,4 +1850,148 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // ---- TradingView batch 5 (2026-12-20, page 5 of the scripts board) ----
+  { name: "ifvg_flip", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    const zones: { top: number; bot: number; dir: number; inv: boolean; age: number }[] = [];
+    for (let i = 2; i < cs.length; i++) {
+      if (Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      // 1. existing gaps: mitigation flips the zone's polarity, and the first
+      // close out of an inverted zone votes with the side it broke toward
+      for (let z = zones.length - 1; z >= 0; z--) {
+        const zn = zones[z];
+        zn.age++;
+        if (zn.age > 100) { zones.splice(z, 1); continue; }
+        if (!zn.inv) {
+          if (zn.dir === 1) {
+            if (cs[i].c < zn.bot) { zones.splice(z, 1); continue; }
+            if (cs[i].c < zn.top) { zn.inv = true; continue; }
+          } else {
+            if (cs[i].c > zn.top) { zones.splice(z, 1); continue; }
+            if (cs[i].c > zn.bot) { zn.inv = true; continue; }
+          }
+        } else {
+          if (cs[i].c > zn.top) { if (!out[i]) out[i] = 1; zones.splice(z, 1); }
+          else if (cs[i].c < zn.bot) { if (!out[i]) out[i] = -1; zones.splice(z, 1); }
+        }
+      }
+      // 2. a three-bar fair-value gap of at least half an ATR opens a zone
+      if (cs[i].l > cs[i - 2].h && cs[i].l - cs[i - 2].h >= 0.5 * atr[i]) {
+        zones.push({ top: cs[i].l, bot: cs[i - 2].h, dir: 1, inv: false, age: 0 });
+      } else if (cs[i].h < cs[i - 2].l && cs[i - 2].l - cs[i].h >= 0.5 * atr[i]) {
+        zones.push({ top: cs[i - 2].l, bot: cs[i].h, dir: -1, inv: false, age: 0 });
+      }
+      if (zones.length > 8) zones.shift();
+    }
+    return out;
+  }},
+  { name: "liq_z_reversal", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 10);
+    const upVol = cs.map((c) => (c.c > c.o ? c.v || 0 : 0));
+    const dnVol = cs.map((c) => (c.c < c.o ? c.v || 0 : 0));
+    // a directional-volume bar that is a 3σ outlier against the prior 50 bars
+    // is a forced-liquidation print
+    const upSpike = new Int8Array(cs.length), dnSpike = new Int8Array(cs.length);
+    for (let i = 51; i < cs.length; i++) {
+      let mu = 0, md = 0;
+      for (let w = i - 50; w < i; w++) { mu += upVol[w]; md += dnVol[w]; }
+      mu /= 50; md /= 50;
+      let vu = 0, vd = 0;
+      for (let w = i - 50; w < i; w++) { vu += (upVol[w] - mu) ** 2; vd += (dnVol[w] - md) ** 2; }
+      const su = Math.sqrt(vu / 50), sd = Math.sqrt(vd / 50);
+      if (su > 0 && (upVol[i] - mu) / su >= 3) upSpike[i] = 1;
+      if (sd > 0 && (dnVol[i] - md) / sd >= 3) dnSpike[i] = 1;
+    }
+    let dir = 0, finalUpper = NaN, finalLower = NaN;
+    let lastUp = -1e9, lastDn = -1e9;
+    const TIMEOUT = 20;
+    for (let i = 0; i < cs.length; i++) {
+      if (upSpike[i]) lastUp = i;
+      if (dnSpike[i]) lastDn = i;
+      if (Number.isNaN(atr[i])) continue;
+      const hl2 = (cs[i].h + cs[i].l) / 2;
+      let bu = hl2 + 3 * atr[i], bl = hl2 - 3 * atr[i];
+      if (!Number.isNaN(finalUpper)) {
+        bu = cs[i - 1].c > finalUpper ? bu : Math.min(bu, finalUpper);
+        bl = cs[i - 1].c < finalLower ? bl : Math.max(bl, finalLower);
+      }
+      const prev = dir;
+      if (dir === 0) { dir = cs[i].c > hl2 ? 1 : -1; }
+      else if (dir === 1 && cs[i].c < finalLower) dir = -1;
+      else if (dir === -1 && cs[i].c > finalUpper) dir = 1;
+      finalUpper = bu; finalLower = bl;
+      // a SuperTrend flip within the timeout of a liquidation print confirms
+      // the forced move is over: the vote goes with the flip
+      if (prev !== 0 && dir !== prev) {
+        if (dir === 1 && i - lastUp <= TIMEOUT) out[i] = 1;
+        else if (dir === -1 && i - lastDn <= TIMEOUT) out[i] = -1;
+      }
+    }
+    return out;
+  }},
+  { name: "simple_line_flip", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    let dir = 0, peak = NaN, trough = NaN;
+    for (let i = 1; i < cs.length; i++) {
+      if (Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      const f = 2 * atr[i];
+      if (dir === 0) {
+        dir = cs[i].c >= cs[i - 1].c ? 1 : -1;
+        peak = Math.max(cs[i].h, cs[i - 1].h);
+        trough = Math.min(cs[i].l, cs[i - 1].l);
+      } else if (dir === 1) {
+        peak = Math.max(peak, cs[i].h);
+        if (cs[i].c < peak - f) { dir = -1; trough = cs[i].l; }
+      } else {
+        trough = Math.min(trough, cs[i].l);
+        if (cs[i].c > trough + f) { dir = 1; peak = cs[i].h; }
+      }
+      out[i] = dir;
+    }
+    return out;
+  }},
+  { name: "ob_zscore_retest", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const bodies = cs.map((c) => c.c - c.o);
+    const abs = bodies.map(Math.abs);
+    const zones: { top: number; bot: number; dir: number }[] = [];
+    for (let i = 52; i < cs.length; i++) {
+      // 1. a return into an order block that closes back out of it is a rejection
+      for (let z = zones.length - 1; z >= 0; z--) {
+        const zn = zones[z];
+        if (zn.dir === 1) {
+          if (cs[i].c < zn.bot) { zones.splice(z, 1); continue; }
+          if (cs[i].l <= zn.top && cs[i].c > zn.top) { if (!out[i]) out[i] = 1; zones.splice(z, 1); }
+        } else {
+          if (cs[i].c > zn.top) { zones.splice(z, 1); continue; }
+          if (cs[i].h >= zn.bot && cs[i].c < zn.bot) { if (!out[i]) out[i] = -1; zones.splice(z, 1); }
+        }
+      }
+      // 2. an abnormal directional impulse: two same-side bodies whose sum is a
+      // z-score outlier against the prior 50 bars' |body|
+      let mean = 0;
+      for (let w = i - 51; w <= i - 2; w++) mean += abs[w];
+      mean /= 50;
+      let va = 0;
+      for (let w = i - 51; w <= i - 2; w++) va += (abs[w] - mean) ** 2;
+      const sd = Math.sqrt(va / 50);
+      if (!(sd > 0)) continue;
+      const b1 = bodies[i - 1], b2 = bodies[i];
+      if (!((b1 > 0 && b2 > 0) || (b1 < 0 && b2 < 0))) continue;
+      const z = (b1 + b2) / (sd * Math.SQRT2);
+      if (Math.abs(z) < 2.5) continue;
+      // the block is the last opposite candle before the impulse (up to 3 back)
+      for (let k = 2; k <= 4; k++) {
+        const j = i - k;
+        if (j < 0) break;
+        if (b2 > 0 && bodies[j] < 0) { zones.push({ top: cs[j].h, bot: cs[j].l, dir: 1 }); break; }
+        if (b2 < 0 && bodies[j] > 0) { zones.push({ top: cs[j].h, bot: cs[j].l, dir: -1 }); break; }
+      }
+      if (zones.length > 8) zones.shift();
+    }
+    return out;
+  }},
 ];
