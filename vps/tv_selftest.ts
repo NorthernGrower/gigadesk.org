@@ -557,10 +557,37 @@ for (const name of NEW) {
 
 // ---- 33. fisher_rsi_14: the RSI's own range, sharpened at the tails
 {
-  const mk = (f: (i: number) => number) =>
-    Array.from({ length: 80 }, (_, i) => ({ t: i * 3600000, o: f(i) + 0.1, h: f(i) + 0.5, l: f(i) - 0.5, c: f(i), v: 10 }));
-  assert(byName.get("fisher_rsi_14")!.votes(mk((i) => 300 - i))[79] === 1, "a sustained fall votes long at the Fisher tail");
-  assert(byName.get("fisher_rsi_14")!.votes(mk((i) => 100 + i))[79] === -1, "a sustained rise votes short");
+  // chop first: a monotone tape drives the RSI to 0 or 100 and its range to
+  // nothing, so the Fisher has no distribution to sharpen (that is asserted
+  // below, it is a property of the read, not a gap in it)
+  const chop = (px0: number) => {
+    const a: Candle[] = [];
+    for (let i = 0; i < 120; i++) {
+      const c = px0 + (i % 2 ? 0.6 : -0.6);
+      a.push({ t: i * 3600000, o: c, h: c + 0.3, l: c - 0.3, c, v: 10 });
+    }
+    return a;
+  };
+  const dn = chop(100);
+  let px = 100;
+  for (let k = 0; k < 4; k++) {
+    px *= 0.97;
+    dn.push({ t: (120 + k) * 3600000, o: px, h: px + 0.1, l: px - 0.2, c: px, v: 10 });
+  }
+  assert(byName.get("fisher_rsi_14")!.votes(dn)[123] === 1, "a sharp fall to the RSI's low votes long at the Fisher tail");
+  const up = chop(100);
+  px = 100;
+  for (let k = 0; k < 4; k++) {
+    px *= 1.03;
+    up.push({ t: (120 + k) * 3600000, o: px, h: px + 0.2, l: px - 0.1, c: px, v: 10 });
+  }
+  assert(byName.get("fisher_rsi_14")!.votes(up)[123] === -1, "a sharp rise to its high votes short");
+  // a monotone tape has no RSI range at all, so no vote is available
+  const mono = Array.from({ length: 80 }, (_, i) => ({ t: i * 3600000, o: 300 - i, h: 300.5 - i, l: 299.5 - i, c: 300 - i, v: 10 }));
+  let fired = 0;
+  const vm = byName.get("fisher_rsi_14")!.votes(mono);
+  for (let i = 0; i < vm.length; i++) if (vm[i] !== 0) fired++;
+  assert(fired === 0, "a monotone tape leaves the RSI no range and the vote silent");
 }
 
 // ---- 34. spectral_entropy_64: a tape with a beat votes with its mean, noise does not
