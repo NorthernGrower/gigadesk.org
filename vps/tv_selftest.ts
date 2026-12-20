@@ -774,7 +774,7 @@ for (const name of NEW) {
   }
   // a dip bar: its low is the lowest of the last seven, the close still above
   // the 50-bar average
-  cs[85] = { t: 85 * 3600000, o: 143, h: 143.2, l: 140.5, c: 142.5, v: 10 };
+  cs[85] = { t: 85 * 3600000, o: 143, h: 143.2, l: 137.8, c: 142.5, v: 10 };
   assert(byName.get("seven_bar_low")!.votes(cs)[85] === 1, "a seven-bar low inside a rise votes long");
   // the same bar on a falling tape, where the close is under the average, is
   // a rally to sell rather than a dip to buy
