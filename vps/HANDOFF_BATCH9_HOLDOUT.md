@@ -1,4 +1,45 @@
-# Handoff — batch 9 holdout (running now)
+# Handoff — batch 9 holdout (**finished**, result below)
+
+## Result
+
+The run completed and wrote `vps/SIGNIFICANCE_HOLDOUT.md` (it overwrites the
+five-major version rather than the `_WIDE` file) and
+`vps/output/significance_holdout.json`; the full log is `/tmp/hold9.log` on the VPS.
+Fitted part = first 75% of bars, holdout = the rest, all figures net of the 68 bps
+round trip.
+
+**The batch-9 keepers hold.** Their fit-to-holdout decay is small, and at the
+10-bar hold they improve:
+
+| Vote (1h) | Fit 3 | Hold 3 | Δ 3 | Fit 10 | Hold 10 | Δ 10 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `mad_bands_20` | −0.660% | −0.676% | −0.016% | −0.686% | −0.640% | **+0.046%** |
+| `half_life_bands` | −0.641% | −0.744% | −0.103% | −0.900% | −0.707% | **+0.192%** |
+| `rmi_14_4` | −0.490% | −0.561% | −0.071% | −0.846% | −0.376% | **+0.470%** |
+
+Compare the two rows that decay: `eqh_eql_break` (4h) goes +0.276% → −0.289% at
+hold 3 and +0.824% → −0.203% at hold 10 (Δ −0.565% and −1.027%), the same verdict it
+got on 2026-12-19; `seven_bar_low` (4h) goes −0.500% → −0.707% at hold 3 and
+−0.253% → −0.819% at hold 10, which is consistent with its already-negative
+out-of-sample edge and makes it the weakest vote in the 4h table.
+
+**Nothing changed in the code as a result.** `eqh_eql_break` was never wired into
+`WEIGHTS_BY_TF` (it fails FDR on hit rate), so its decay costs nothing; the three
+batch-9 keepers that were wired all held. `seven_bar_low` stays in at 2.6 and 4.2 —
+it clears the rule the tables use, and its weight cannot carry a read on its own —
+but it is the first name to drop if the rule is ever tightened to require a
+positive holdout.
+
+The real finding is unchanged and is not about any one vote: every one of these
+columns is **negative**, fit and holdout alike, at every hold. The reads carry
+direction — the hit rates are 52–55% against a 50% base — and none of them clears
+a 68 bps round trip. The next question is not another page of scripts; it is what
+the round trip actually costs when the desk is not crossing the spread.
+
+---
+
+# Original handoff (command and state, for re-running)
+
 
 **What is running.** A holdout of the whole wide-tape pool on the untouched last
 quarter, started 2026-12-20 ~16:5x UTC on the VPS. It prices every vote two ways:
