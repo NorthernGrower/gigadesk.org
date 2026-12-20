@@ -16,7 +16,12 @@ daily engine pays +0.93% a trade and the 4h and 1h boards lose after cost at eve
 hold. Eight votes lifted off TradingView's technical-analysis scripts
 (`TV_RESULTS.md`) are in the pool and priced: SMI passes the hit-rate ruler on
 both boards and loses on the return, and only `eqh_eql_break` pays (+0.30% a trade
-on 4h; 1h still 0).
+on 4h; 1h still 0). Pages 2–5 of that board (`TV_RESULTS_2.md`–`TV_RESULTS_5.md`)
+added 19 more votes on the same harness; two payers cleared the return ruler on
+4h for a while and `eqh_eql_break` is the one still positive after the tape was
+topped up to 2026-12-20, and the hit-rate keepers — SMI, `vwap_band_revert_20`
+(1h), `vw_median_osc_50`, `liq_sweep_reject`, `vsa_climax` — are direction edges
+only, all sub-cost on the bare hold. None of them is wired into anything.
 
 ## Live today
 
