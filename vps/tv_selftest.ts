@@ -277,12 +277,13 @@ for (const name of NEW) {
   assert(vu[20] === 0, "a fresh gap does not vote");
   assert(vu[21] === 0, "a close inside the gap flips it without a vote");
   assert(vu[22] === 1, "a close above the inverted gap votes long");
-  // bearish gap at bar 20: bar 20's high 9 against bar 18's low 9.5
+  // bearish gap at bar 20: bar 20's high 8.6 against bar 18's low 9.5
   const dn = mk(30);
-  dn[20] = { t: 20 * 3600000, o: 9.5, h: 9.5, l: 8.9, c: 9.2, v: 1 };
-  dn[21] = { t: 21 * 3600000, o: 9.2, h: 9.6, l: 9.1, c: 9.3, v: 1 };
-  dn[22] = { t: 22 * 3600000, o: 9.3, h: 9.3, l: 8.0, c: 8.2, v: 1 };
+  dn[20] = { t: 20 * 3600000, o: 8.9, h: 8.6, l: 8.0, c: 8.3, v: 1 };
+  dn[21] = { t: 21 * 3600000, o: 8.3, h: 9.3, l: 8.2, c: 9.2, v: 1 };
+  dn[22] = { t: 22 * 3600000, o: 9.2, h: 9.2, l: 8.0, c: 8.2, v: 1 };
   const vd = byName.get("ifvg_flip")!.votes(dn);
+  assert(vd[20] === 0, "a fresh bearish gap does not vote");
   assert(vd[21] === 0, "a close inside a bearish gap flips it without a vote");
   assert(vd[22] === -1, "a close below the inverted bearish gap votes short");
 }
