@@ -291,25 +291,41 @@ for (const name of NEW) {
 // ---- 19. liq_z_reversal: a directional-volume 3σ outlier, then a SuperTrend
 //          flip within the timeout, votes with the flip
 {
-  const flat = (n: number, c: number) =>
-    Array.from({ length: n }, (_, i) => ({ t: i * 3600000, o: 100, h: c + 0.5, l: c - 0.5, c, v: 10 }));
-  // flat with c just under the midpoint: SuperTrend starts short
-  const dn = flat(70, 100);
-  dn[55] = { t: 55 * 3600000, o: 100, h: 95.5, l: 94.5, c: 95, v: 1000 };
-  dn[56] = { t: 56 * 3600000, o: 95, h: 101.5, l: 95, c: 101, v: 10 };
-  const vdn = byName.get("liq_z_reversal")!.votes(dn);
-  assert(vdn[56] === 1, "an up flip after a down-volume spike votes long");
-  // flat with c just over the midpoint: SuperTrend starts long
-  const up = flat(70, 100.4);
-  up[55] = { t: 55 * 3600000, o: 100.4, h: 105.5, l: 100.4, c: 105, v: 1000 };
-  up[56] = { t: 56 * 3600000, o: 105, h: 105, l: 98.5, c: 99, v: 10 };
-  const vup = byName.get("liq_z_reversal")!.votes(up);
-  assert(vup[56] === -1, "a down flip after an up-volume spike votes short");
-  // the same up flip without the spike has no vote
-  const calm = flat(70, 100);
-  calm[55] = { t: 55 * 3600000, o: 100, h: 95.5, l: 94.5, c: 95, v: 10 };
-  calm[56] = { t: 56 * 3600000, o: 95, h: 101.5, l: 95, c: 101, v: 10 };
-  assert(byName.get("liq_z_reversal")!.votes(calm)[56] === 0, "a flip with no liquidation spike has no vote");
+  // an oscillating taper, so both up- and down-volume have a spread to be an
+  // outlier against (a tape with no volume one way has no z-score at all)
+  const taper = (start: number, step: (i: number) => number) => {
+    const a: Candle[] = [];
+    let px = start;
+    for (let i = 0; i < 60; i++) {
+      const up = i % 2 === 1;
+      const o = px, c = px + step(i);
+      a.push({ t: i * 3600000, o, h: Math.max(o, c) + 0.2, l: Math.min(o, c) - 0.2, c, v: up ? 12 : 8 });
+      px = c;
+    }
+    return a;
+  };
+  const decline = (i: number) => (i % 2 === 1 ? 0.4 : -0.6); // net drift down
+  const rise = (i: number) => (i % 2 === 1 ? 0.6 : -0.4); // net drift up
+
+  // a falling tape, then an up-volume spike on the bar that flips it: shorts
+  // were squeezed, so the vote goes long
+  const dn = taper(120, decline);
+  const dnPx = dn[59].c;
+  dn.push({ t: 60 * 3600000, o: dnPx, h: dnPx + 8.4, l: dnPx, c: dnPx + 8, v: 1000 });
+  assert(byName.get("liq_z_reversal")!.votes(dn)[60] === 1, "an up flip on an up-volume spike votes long");
+
+  // a rising tape, then a down-volume spike on the bar that flips it: longs were
+  // flushed, so the vote goes short
+  const up = taper(100, rise);
+  const upPx = up[59].c;
+  up.push({ t: 60 * 3600000, o: upPx, h: upPx, l: upPx - 8.4, c: upPx - 8, v: 1000 });
+  assert(byName.get("liq_z_reversal")!.votes(up)[60] === -1, "a down flip on a down-volume spike votes short");
+
+  // the same flip on ordinary volume has no liquidation behind it and does not vote
+  const calm = taper(120, decline);
+  const calmPx = calm[59].c;
+  calm.push({ t: 60 * 3600000, o: calmPx, h: calmPx + 8.4, l: calmPx, c: calmPx + 8, v: 12 });
+  assert(byName.get("liq_z_reversal")!.votes(calm)[60] === 0, "a flip with no liquidation spike has no vote");
 }
 
 // ---- 20. simple_line_flip: a steady rise votes long, a steady fall short, and
