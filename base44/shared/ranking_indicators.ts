@@ -2524,7 +2524,6 @@ export const INDICATORS: Indicator[] = [
     const out = new Int8Array(cs.length);
     const atr = atrWilder(cs, 14);
     const highs: { p: number; h: number }[] = [], lows: { p: number; l: number }[] = [];
-    let upBreak = NaN, dnBreak = NaN;
     for (let i = 0; i < cs.length; i++) {
       const p = i - 2;
       if (p >= 2) {
@@ -2537,6 +2536,11 @@ export const INDICATORS: Indicator[] = [
       // at least two ATR deep, and the handle — the low since the right rim —
       // holding above the middle of the cup. Every pair of recent rims is tried,
       // not just the last two: a later pivot of its own must not blind the read.
+      //
+      // The cup is re-read on every bar rather than armed once: a handle that
+      // gives the middle back after the rims were set voids the pattern, and a
+      // latched level would keep voting on a cup that no longer exists.
+      let upBreak = NaN, dnBreak = NaN;
       for (let q = highs.length - 1; q > 0; q--) {
         const b = highs[q];
         if (b.p >= i) continue;
@@ -2550,8 +2554,6 @@ export const INDICATORS: Indicator[] = [
           let handle = Infinity;
           for (let w = b.p; w <= i; w++) if (cs[w].l < handle) handle = cs[w].l;
           const mid = dip + depth / 2;
-          // the newest qualifying pair wins, so the break level is the one the
-          // handle was built under
           if (handle > mid) { upBreak = Math.max(a.h, b.h); break; }
         }
         if (!Number.isNaN(upBreak)) break;
@@ -2573,8 +2575,8 @@ export const INDICATORS: Indicator[] = [
         }
         if (!Number.isNaN(dnBreak)) break;
       }
-      if (!Number.isNaN(upBreak) && cs[i].c > upBreak) { out[i] = 1; upBreak = NaN; }
-      else if (!Number.isNaN(dnBreak) && cs[i].c < dnBreak) { out[i] = -1; dnBreak = NaN; }
+      if (!Number.isNaN(upBreak) && cs[i].c > upBreak) out[i] = 1;
+      else if (!Number.isNaN(dnBreak) && cs[i].c < dnBreak) out[i] = -1;
     }
     return out;
   }},
