@@ -848,18 +848,20 @@ for (const name of NEW) {
   const dn: Candle[] = [];
   let px = 200;
   for (let i = 0; i < 40; i++) {
-    px -= 0.5 + i * 0.08;
-    dn.push({ t: i * 3600000, o: px, h: px + 0.05, l: px - 0.05, c: px, v: 10 });
+    const o = px;
+    if (i % 5 === 0) px += 0.3; else px -= 0.5 + i * 0.08;
+    dn.push({ t: i * 3600000, o, h: Math.max(o, px) + 0.05, l: Math.min(o, px) - 0.05, c: px, v: 10 });
   }
-  dn.push({ t: 40 * 3600000, o: px, h: px + 0.6, l: px - 0.05, c: px + 0.5, v: 10 });
+  dn.push({ t: 40 * 3600000, o: px, h: px + 1.05, l: px - 0.05, c: px + 1.0, v: 10 });
   assert(byName.get("rsi_hook_14")!.votes(dn)[40] === 1, "RSI turning up from under 30 votes long");
   const up: Candle[] = [];
   px = 100;
   for (let i = 0; i < 40; i++) {
-    px += 0.5 + i * 0.08;
-    up.push({ t: i * 3600000, o: px, h: px + 0.05, l: px - 0.05, c: px, v: 10 });
+    const o = px;
+    if (i % 5 === 0) px -= 0.3; else px += 0.5 + i * 0.08;
+    up.push({ t: i * 3600000, o, h: Math.max(o, px) + 0.05, l: Math.min(o, px) - 0.05, c: px, v: 10 });
   }
-  up.push({ t: 40 * 3600000, o: px, h: px + 0.05, l: px - 0.6, c: px - 0.5, v: 10 });
+  up.push({ t: 40 * 3600000, o: px, h: px + 0.05, l: px - 1.05, c: px - 1.0, v: 10 });
   assert(byName.get("rsi_hook_14")!.votes(up)[40] === -1, "RSI turning down from over 70 votes short");
 }
 
