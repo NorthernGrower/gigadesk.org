@@ -147,7 +147,9 @@ export default async function (req) {
     // own rows are what the median is read from, and a missing row is skipped
     const moves = coins.filter(Boolean).map((c) => c.change24h).filter(Number.isFinite).sort((a, b) => a - b);
     const medianChange24h = moves.length ? moves[Math.floor(moves.length / 2)] : 0;
-    const snapshot = analyzeCoin(coin, candles, { medianChange24h, dailyTargetPct: 2, minBars });
+    // the detail page reads the same score the scanner shows: the measured
+    // direction read is priced on 1h and 4h, so the timeframe has to follow
+    const snapshot = analyzeCoin(coin, candles, { medianChange24h, dailyTargetPct: 2, minBars, timeframe });
     if (!snapshot) {
       return Response.json({ error: "Not enough data to analyse this coin" }, { status: 422 });
     }
