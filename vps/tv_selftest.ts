@@ -713,14 +713,16 @@ for (const name of NEW) {
     const c = (h + l) / 2;
     cs[i] = { t: i * 3600000, o: c, h, l, c, v: 10 };
   };
-  for (let i = 0; i < 50; i++) put(i, 98.5, 97.5);
+  // filler that rises 0.05 a bar: no bar is an extreme of its neighbours, so the
+  // only pivots in this fixture are the ones it means to have
+  for (let i = 0; i < 50; i++) put(i, 98.5 + i * 0.05, 97.5 + i * 0.05);
   put(10, 105, 99);          // left rim
-  put(15, 99, 96);
-  put(20, 96, 95);           // the bottom of the cup
+  put(15, 99, 95.5);
+  put(20, 95.9, 95);         // the bottom of the cup
   put(25, 102, 100);
   put(30, 105, 101);         // right rim, level with the left within the ATR
-  put(34, 102, 101);         // the handle, above the cup's midpoint
-  put(36, 101.5, 101);
+  put(34, 102, 101.5);       // the handle, above the cup's midpoint
+  put(36, 101.8, 101.4);
   for (let i = 37; i < 44; i++) put(i, 103 + (i - 37), 102 + (i - 37));
   put(44, 107, 105);
   const v = byName.get("cup_handle")!.votes(cs);
@@ -729,7 +731,7 @@ for (const name of NEW) {
   assert(fired === 44, "a cup whose right rim is taken votes long at the break");
   // without the handle holding above the middle, there is no cup
   const noHandle: Candle[] = cs.map((c) => ({ ...c }));
-  noHandle[36] = { t: 36 * 3600000, o: 97, h: 98, l: 97, c: 97.5, v: 10 };
+  noHandle[36] = { t: 36 * 3600000, o: 97, h: 98, l: 96.5, c: 97.5, v: 10 };
   let firedBad = 0;
   const vb = byName.get("cup_handle")!.votes(noHandle);
   for (let i = 0; i < vb.length; i++) if (vb[i] !== 0) firedBad++;
