@@ -22,7 +22,12 @@ added 19 more votes on the same harness; two payers cleared the return ruler on
 topped up to 2026-12-20, and the hit-rate keepers — SMI, `vwap_band_revert_20`
 (1h), `vw_median_osc_50`, `liq_sweep_reject`, `vsa_climax` — are direction edges
 only, all sub-cost on the bare hold. Page 6 (`TV_RESULTS_6.md`) kept one more,
-`stoch_zscore_50` on 1h, and rejected the other three. The 1h and 4h tables of
+`stoch_zscore_50` on 1h, and rejected the other three. Page 7 (`TV_RESULTS_7.md`)
+kept two that hold on both boards — `rmi_14_4` (the best read in the pool: 55.2%
+hit against 50.1% on 1h, and the closest anything has come to clearing the round
+trip at −0.49% a trade) and `hilbert_resonance` — and both went into the tables,
+which were rebuilt from that run. Seven of the board's thirteen pages remain. The
+1h and 4h tables of
 the direction engine were rebuilt from that wide-tape board (`shared/direction.ts`),
 and the scanner now reads them on those two timeframes (Live today).
 
