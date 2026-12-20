@@ -33,6 +33,8 @@ const NEW = [
   "half_life_bands", "mad_bands_20", "ma_gap_mix", "whipsaw_regime",
   "cup_handle", "auto_trendline_break", "seven_bar_low",
   "conditional_persistence_200",
+  // mean reversion page 2 of the categories
+  "turtle_soup_20", "kaufman_er_20", "rsi_hook_14",
 ];
 
 // ---- 1. the names are in the pool
@@ -817,6 +819,48 @@ for (const name of NEW) {
     if (vc[i] === move) withIt++; else against++;
   }
   assert(withIt === 0 && against > 0, "a two-bar round trip is read as reversing, never as continuing");
+}
+
+// ---- 45. turtle_soup_20: a push through a 20-bar extreme that closes back inside fades
+{
+  const mk = () => Array.from({ length: 25 }, (_, i) => ({ t: i * 3600000, o: 100, h: 101, l: 99, c: 100, v: 10 }));
+  const up = mk();
+  up[20] = { t: 20 * 3600000, o: 100, h: 103, l: 99.5, c: 100.5, v: 10 };
+  assert(byName.get("turtle_soup_20")!.votes(up)[20] === -1, "a high taken out and given back votes short");
+  const dn = mk();
+  dn[20] = { t: 20 * 3600000, o: 100, h: 100.5, l: 97, c: 99.5, v: 10 };
+  assert(byName.get("turtle_soup_20")!.votes(dn)[20] === 1, "a low taken out and recovered votes long");
+}
+
+// ---- 46. kaufman_er_20: a straight path is followed, a noisy one left alone
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 60 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 0.5, l: f(i) - 0.5, c: f(i), v: 10 }));
+  assert(byName.get("kaufman_er_20")!.votes(mk((i) => 100 + i))[59] === 1, "a straight rise is followed long");
+  assert(byName.get("kaufman_er_20")!.votes(mk((i) => 200 - i))[59] === -1, "a straight fall is followed short");
+  // a saw-tooth moves a little net over lots of path: no efficiency to follow
+  const saw = mk((i) => 100 + i * 0.005 + (i % 2 ? 1 : 0));
+  assert([...byName.get("kaufman_er_20")!.votes(saw)].every((x) => x === 0), "a saw-tooth has no move to follow");
+}
+
+// ---- 47. rsi_hook_14: RSI turning up out of the low band votes long, and the mirror
+{
+  const dn: Candle[] = [];
+  let px = 200;
+  for (let i = 0; i < 40; i++) {
+    px -= 0.5 + i * 0.08;
+    dn.push({ t: i * 3600000, o: px, h: px + 0.05, l: px - 0.05, c: px, v: 10 });
+  }
+  dn.push({ t: 40 * 3600000, o: px, h: px + 0.6, l: px - 0.05, c: px + 0.5, v: 10 });
+  assert(byName.get("rsi_hook_14")!.votes(dn)[40] === 1, "RSI turning up from under 30 votes long");
+  const up: Candle[] = [];
+  px = 100;
+  for (let i = 0; i < 40; i++) {
+    px += 0.5 + i * 0.08;
+    up.push({ t: i * 3600000, o: px, h: px + 0.05, l: px - 0.05, c: px, v: 10 });
+  }
+  up.push({ t: 40 * 3600000, o: px, h: px + 0.05, l: px - 0.6, c: px - 0.5, v: 10 });
+  assert(byName.get("rsi_hook_14")!.votes(up)[40] === -1, "RSI turning down from over 70 votes short");
 }
 
 console.log("tv selftest passed");

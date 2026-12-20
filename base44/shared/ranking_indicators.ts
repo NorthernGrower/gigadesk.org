@@ -2655,4 +2655,41 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // ---- TradingView batch 10 (2026-12-20, mean reversion page 2 of the scripts board) ----
+  { name: "turtle_soup_20", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 20; i < cs.length; i++) {
+      const hh = highestHigh(cs, i - 1, 20), ll = lowestLow(cs, i - 1, 20);
+      // a push through a 20-bar extreme that closes back inside the range: the
+      // breakout failed, and the vote goes against the attempt
+      if (cs[i].h > hh && cs[i].c < hh) out[i] = -1;
+      else if (cs[i].l < ll && cs[i].c > ll) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "kaufman_er_20", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 20; i < cs.length; i++) {
+      let path = 0;
+      for (let w = i - 19; w <= i; w++) path += Math.abs(cs[w].c - cs[w - 1].c);
+      const move = cs[i].c - cs[i - 20].c;
+      // Kaufman's efficiency ratio: how much of the path the move took. Only a
+      // straight path is followed; a noisy one is left alone.
+      if (path > 0 && Math.abs(move) / path >= 0.3) out[i] = sgn(move);
+    }
+    return out;
+  }},
+  { name: "rsi_hook_14", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const r = rsiSeries(cs.map((c) => c.c), 14);
+    for (let i = 2; i < cs.length; i++) {
+      const a = r[i - 2], b = r[i - 1], c = r[i];
+      if (a == null || b == null || c == null) continue;
+      // the RSI turns back up out of the lower band, or down out of the upper:
+      // the extreme is letting go, and the vote goes with the turn
+      if (b < a && c > b && b < 30) out[i] = 1;
+      else if (b > a && c < b && b > 70) out[i] = -1;
+    }
+    return out;
+  }},
 ];
