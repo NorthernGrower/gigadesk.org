@@ -2173,13 +2173,19 @@ export const INDICATORS: Indicator[] = [
     // keep the one whose sine and cosine projections of the window carry the
     // most power. That period is the tape's own beat, not a fixed 14.
     for (let i = WIN - 1; i < cs.length; i++) {
+      // the window is demeaned first, or the price level itself (the DC term)
+      // leaks into the low periods and the sweep picks a level, not a cycle
+      let mean = 0;
+      for (let w = 0; w < WIN; w++) mean += cs[i - w].c;
+      mean /= WIN;
       let bestP = 0, bestPow = 0;
       for (let p = MIN_P; p <= MAX_P; p++) {
         let re = 0, im = 0;
         for (let w = 0; w < WIN; w++) {
           const ang = (2 * Math.PI * w) / p;
-          re += cs[i - w].c * Math.cos(ang);
-          im += cs[i - w].c * Math.sin(ang);
+          const x = cs[i - w].c - mean;
+          re += x * Math.cos(ang);
+          im += x * Math.sin(ang);
         }
         const pow = re * re + im * im;
         if (pow > bestPow) { bestPow = pow; bestP = p; }

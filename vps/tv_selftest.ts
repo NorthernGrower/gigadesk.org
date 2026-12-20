@@ -472,9 +472,9 @@ for (const name of NEW) {
     const c = 100 + 10 * Math.sin((2 * Math.PI * i) / 20);
     return { t: i * 3600000, o: c, h: c + 0.5, l: c - 0.5, c, v: 1 };
   });
-  // bar 75 is a crest of the cycle, bar 85 a trough
-  assert(byName.get("hilbert_resonance")!.votes(cs)[75] === -1, "a crest of the dominant cycle fades");
-  assert(byName.get("hilbert_resonance")!.votes(cs)[85] === 1, "a trough of the dominant cycle votes long");
+  // the cycle crests at bars 5, 25, 45, 65, 85 and troughs at 15, 35, 55, 75
+  assert(byName.get("hilbert_resonance")!.votes(cs)[85] === -1, "a crest of the dominant cycle fades");
+  assert(byName.get("hilbert_resonance")!.votes(cs)[75] === 1, "a trough of the dominant cycle votes long");
 }
 
 // ---- 29. diamond_pattern: a range that opens out then closes in, resolved
