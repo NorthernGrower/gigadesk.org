@@ -2436,4 +2436,208 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // ---- TradingView batch 9 (2026-12-20, the sibling categories of the board) ----
+  // The technical-analysis board ends at page 13, so this batch reads the
+  // categories beside it: mean reversion, trend analysis, support/resistance,
+  // oscillators and moving averages.
+  { name: "half_life_bands", family: "volatility", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const HALF = 20;
+    const alpha = 1 - Math.pow(0.5, 1 / HALF);
+    // bands whose mean and deviation both forget at a half-life instead of
+    // dropping the 21st bar whole: the tape's own pace sets the memory
+    let mean = cs[0].c, varr = 0;
+    for (let i = 0; i < cs.length; i++) {
+      const p = cs[i].c;
+      mean = alpha * p + (1 - alpha) * mean;
+      const d = p - mean;
+      varr = alpha * d * d + (1 - alpha) * varr;
+      if (i < 3 * HALF) continue;
+      const sd = Math.sqrt(varr);
+      if (!(sd > 0)) continue;
+      if (p > mean + 2 * sd) out[i] = -1;
+      else if (p < mean - 2 * sd) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "mad_bands_20", family: "volatility", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const P = 20;
+    const win: number[] = [];
+    const dev: number[] = [];
+    for (let i = 0; i < cs.length; i++) {
+      win.push(cs[i].c);
+      if (win.length > P) win.shift();
+      if (i < P) continue;
+      const sorted = [...win].sort((a, b) => a - b);
+      const median = sorted[P >> 1];
+      dev.length = 0;
+      for (const v of sorted) dev.push(Math.abs(v - median));
+      dev.sort((a, b) => a - b);
+      // the median absolute deviation: a spread that one wild bar cannot inflate,
+      // scaled by 1.4826 to read like a standard deviation on a normal tape
+      const mad = 1.4826 * dev[P >> 1];
+      if (!(mad > 0)) continue;
+      if (cs[i].c > median + 2.5 * mad) out[i] = -1;
+      else if (cs[i].c < median - 2.5 * mad) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "ma_gap_mix", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const closes = cs.map((c) => c.c);
+    const pairs: [number, number][] = [[9, 21], [21, 50], [50, 100], [100, 200]];
+    const series = pairs.map(([f, s]) => [emaSeries(closes, f), emaSeries(closes, s)] as const);
+    for (let i = 0; i < cs.length; i++) {
+      // the four classic crosses as one number: the average percent gap between
+      // each fast average and its slow partner, so a stack reads as one voice
+      let sum = 0, n = 0;
+      for (const [f, s] of series) {
+        const a = f[i], b = s[i];
+        if (a == null || b == null || !(b > 0)) continue;
+        sum += (a / b - 1) * 100;
+        n++;
+      }
+      if (n < 4) continue;
+      out[i] = sgn(sum / n);
+    }
+    return out;
+  }},
+  { name: "whipsaw_regime", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const s50 = smaSeries(cs.map((c) => c.c), 50);
+    const P = 20;
+    const side = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) if (s50[i] != null) side[i] = sgn(cs[i].c - s50[i]!);
+    let crossings = 0;
+    for (let i = 1; i < cs.length; i++) {
+      if (i > P && side[i - P] !== 0 && side[i - P - 1] !== 0 && side[i - P] !== side[i - P - 1]) crossings--;
+      if (side[i] !== 0 && side[i - 1] !== 0 && side[i] !== side[i - 1]) crossings++;
+      if (i < P + 1 || s50[i] == null) continue;
+      // a tape that keeps crossing its own average has no side to take; only a
+      // clean one is followed
+      if (crossings <= 4) out[i] = side[i];
+    }
+    return out;
+  }},
+  { name: "cup_handle", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    const highs: { p: number; h: number }[] = [], lows: { p: number; l: number }[] = [];
+    let upBreak = NaN, dnBreak = NaN;
+    for (let i = 0; i < cs.length; i++) {
+      const p = i - 2;
+      if (p >= 2) {
+        const piv = pivotAt(cs, p, 2);
+        if (piv.high) { highs.push({ p, h: cs[p].h }); if (highs.length > 6) highs.shift(); }
+        if (piv.low) { lows.push({ p, l: cs[p].l }); if (lows.length > 6) lows.shift(); }
+      }
+      if (Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      // a cup: two rims at about the same height with a rounded dip between them
+      // at least two ATR deep, and the handle — the low since the right rim —
+      // holding above the middle of the cup
+      if (highs.length >= 2) {
+        const [a, b] = highs.slice(-2);
+        if (b.p > a.p && Math.abs(a.h - b.h) <= atr[i]) {
+          let dip = Infinity, dipAt = -1;
+          for (let w = a.p; w <= b.p; w++) if (cs[w].l < dip) { dip = cs[w].l; dipAt = w; }
+          const depth = Math.min(a.h, b.h) - dip;
+          let handle = Infinity;
+          for (let w = b.p; w <= i; w++) if (cs[w].l < handle) handle = cs[w].l;
+          const mid = dip + depth / 2;
+          if (dipAt > 0 && depth >= 2 * atr[i] && handle > mid) upBreak = Math.max(a.h, b.h);
+        }
+      }
+      if (lows.length >= 2) {
+        const [a, b] = lows.slice(-2);
+        if (b.p > a.p && Math.abs(a.l - b.l) <= atr[i]) {
+          let peak = -Infinity, peakAt = -1;
+          for (let w = a.p; w <= b.p; w++) if (cs[w].h > peak) { peak = cs[w].h; peakAt = w; }
+          const depth = peak - Math.max(a.l, b.l);
+          let handle = -Infinity;
+          for (let w = b.p; w <= i; w++) if (cs[w].h > handle) handle = cs[w].h;
+          const mid = peak - depth / 2;
+          if (peakAt > 0 && depth >= 2 * atr[i] && handle < mid) dnBreak = Math.min(a.l, b.l);
+        }
+      }
+      if (!Number.isNaN(upBreak) && cs[i].c > upBreak) { out[i] = 1; upBreak = NaN; }
+      else if (!Number.isNaN(dnBreak) && cs[i].c < dnBreak) { out[i] = -1; dnBreak = NaN; }
+    }
+    return out;
+  }},
+  { name: "auto_trendline_break", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const highs: { p: number; h: number }[] = [], lows: { p: number; l: number }[] = [];
+    let upLine = NaN, dnLine = NaN, upAge = 0, dnAge = 0;
+    for (let i = 0; i < cs.length; i++) {
+      const p = i - 2;
+      if (p >= 2) {
+        const piv = pivotAt(cs, p, 2);
+        if (piv.high) { highs.push({ p, h: cs[p].h }); if (highs.length > 4) highs.shift(); }
+        if (piv.low) { lows.push({ p, l: cs[p].l }); if (lows.length > 4) lows.shift(); }
+      }
+      // the line through the last two swing lows, projected forward: a close
+      // under it has broken the trend the tape was drawing
+      if (lows.length >= 2) {
+        const [a, b] = lows.slice(-2);
+        if (b.p > a.p && b.l > a.l) {
+          const slope = (b.l - a.l) / (b.p - a.p);
+          upLine = a.l + slope * (i - a.p);
+          upAge = 0;
+        }
+      }
+      if (highs.length >= 2) {
+        const [a, b] = highs.slice(-2);
+        if (b.p > a.p && b.h < a.h) {
+          const slope = (b.h - a.h) / (b.p - a.p);
+          dnLine = a.h + slope * (i - a.p);
+          dnAge = 0;
+        }
+      }
+      upAge++; dnAge++;
+      if (upAge > 60) upLine = NaN;
+      if (dnAge > 60) dnLine = NaN;
+      if (!Number.isNaN(upLine) && cs[i].c < upLine) { out[i] = -1; upLine = NaN; }
+      else if (!Number.isNaN(dnLine) && cs[i].c > dnLine) { out[i] = 1; dnLine = NaN; }
+    }
+    return out;
+  }},
+  { name: "seven_bar_low", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const s50 = smaSeries(cs.map((c) => c.c), 50);
+    for (let i = 50; i < cs.length; i++) {
+      if (s50[i] == null) continue;
+      const above = cs[i].c > s50[i]!;
+      // a fresh seven-bar extreme inside the prevailing trend: the dip the
+      // pullback buyer waits for, or the rally the seller fades
+      if (cs[i].l <= lowestLow(cs, i, 7) && above) out[i] = 1;
+      else if (cs[i].h >= highestHigh(cs, i, 7) && !above) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "conditional_persistence_200", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const LOOK = 200, H = 5;
+    for (let i = LOOK + H; i < cs.length; i++) {
+      // how often a move this size has continued, on this coin's own tape: the
+      // conditional distribution, not a fixed rule
+      const now = cs[i].c / cs[i - H].c - 1;
+      if (!now) continue;
+      const target = Math.abs(now);
+      let same = 0, total = 0;
+      for (let w = i - LOOK; w + H <= i; w++) {
+        const back = cs[w].c / cs[w - H].c - 1;
+        if (Math.sign(back) !== Math.sign(now)) continue;
+        if (Math.abs(back) < 0.7 * target || Math.abs(back) > 1.3 * target) continue;
+        const fwd = cs[w + H].c / cs[w].c - 1;
+        total++;
+        if (Math.sign(fwd) === Math.sign(now)) same++;
+      }
+      if (total < 20) continue;
+      const rate = same / total;
+      if (rate > 0.58) out[i] = sgn(now);
+      else if (rate < 0.42) out[i] = -sgn(now);
+    }
+    return out;
+  }},
 ];

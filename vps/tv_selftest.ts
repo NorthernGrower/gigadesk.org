@@ -29,6 +29,10 @@ const NEW = [
   // pages 8-13 of the scripts board
   "emv_14", "variance_ratio_20", "vw_rsi_14", "fisher_rsi_14",
   "spectral_entropy_64", "zlema_trend_50", "ha_roc_percentile", "vpsa_absorption",
+  // the sibling categories of the board (technical analysis ends at page 13)
+  "half_life_bands", "mad_bands_20", "ma_gap_mix", "whipsaw_regime",
+  "cup_handle", "auto_trendline_break", "seven_bar_low",
+  "conditional_persistence_200",
 ];
 
 // ---- 1. the names are in the pool
@@ -658,6 +662,142 @@ for (const name of NEW) {
   const wide = mk((i) => 100 + i * 0.2);
   wide[39] = { t: 39 * 3600000, o: 107.8, h: 112, l: 107.8, c: 111.5, v: 100 };
   assert(byName.get("vpsa_absorption")!.votes(wide)[39] === 0, "a heavy bar with a real range is not absorption");
+}
+
+// ---- 38. half_life_bands and mad_bands_20: a stretched close is faded
+{
+  const flat = (n: number, c = 100) => Array.from({ length: n }, (_, i) => ({
+    t: i * 3600000, o: c, h: c + 0.2, l: c - 0.2, c, v: 10,
+  }));
+  const up = flat(120);
+  up[110] = { t: 110 * 3600000, o: 100, h: 112, l: 100, c: 111, v: 10 };
+  assert(byName.get("half_life_bands")!.votes(up)[110] === -1, "a close far above the half-life mean fades");
+  assert(byName.get("mad_bands_20")!.votes(up)[110] === -1, "and far above the median absolute deviation band");
+  const dn = flat(120);
+  dn[110] = { t: 110 * 3600000, o: 100, h: 100, l: 88, c: 89, v: 10 };
+  assert(byName.get("half_life_bands")!.votes(dn)[110] === 1, "a close far below it votes long");
+  assert(byName.get("mad_bands_20")!.votes(dn)[110] === 1, "and below the deviation band");
+}
+
+// ---- 39. ma_gap_mix: the four crosses read as one number
+{
+  const mk = (f: (i: number) => number) =>
+    Array.from({ length: 260 }, (_, i) => ({ t: i * 3600000, o: f(i), h: f(i) + 1, l: f(i) - 1, c: f(i), v: 10 }));
+  assert(byName.get("ma_gap_mix")!.votes(mk((i) => 100 + i))[259] === 1, "a stacked rise votes long");
+  assert(byName.get("ma_gap_mix")!.votes(mk((i) => 400 - i))[259] === -1, "a stacked fall votes short");
+}
+
+// ---- 40. whipsaw_regime: a clean trend is followed, a tape crossing its average is not
+{
+  const clean = Array.from({ length: 120 }, (_, i) => {
+    const c = 100 + i;
+    return { t: i * 3600000, o: c, h: c + 1, l: c - 1, c, v: 10 };
+  });
+  assert(byName.get("whipsaw_regime")!.votes(clean)[119] === 1, "a clean rise votes long");
+  // price crosses its own 50-bar average nearly every bar
+  const chop: Candle[] = [];
+  for (let i = 0; i < 200; i++) {
+    const c = 100 + (i % 2 ? 3 : -3);
+    chop.push({ t: i * 3600000, o: c, h: c + 0.5, l: c - 0.5, c, v: 10 });
+  }
+  assert(byName.get("whipsaw_regime")!.votes(chop)[199] === 0, "a whipsawing tape has no side to take");
+}
+
+// ---- 41. cup_handle: two rims, a rounded dip, a handle, then the break
+{
+  const cs: Candle[] = [];
+  const put = (i: number, h: number, l: number) => {
+    const c = (h + l) / 2;
+    cs[i] = { t: i * 3600000, o: c, h, l, c, v: 10 };
+  };
+  for (let i = 0; i < 50; i++) put(i, 98.5, 97.5);
+  put(10, 105, 99);          // left rim
+  put(15, 99, 96);
+  put(20, 96, 95);           // the bottom of the cup
+  put(25, 102, 100);
+  put(30, 105, 101);         // right rim, level with the left within the ATR
+  put(34, 102, 101);         // the handle, above the cup's midpoint
+  put(36, 101.5, 101);
+  for (let i = 37; i < 44; i++) put(i, 103 + (i - 37), 102 + (i - 37));
+  put(44, 107, 105);
+  const v = byName.get("cup_handle")!.votes(cs);
+  let fired = -1;
+  for (let i = 38; i < 45; i++) if (v[i] !== 0) { fired = i; break; }
+  assert(fired === 44, "a cup whose right rim is taken votes long at the break");
+  // without the handle holding above the middle, there is no cup
+  const noHandle: Candle[] = cs.map((c) => ({ ...c }));
+  noHandle[36] = { t: 36 * 3600000, o: 97, h: 98, l: 97, c: 97.5, v: 10 };
+  let firedBad = 0;
+  const vb = byName.get("cup_handle")!.votes(noHandle);
+  for (let i = 0; i < vb.length; i++) if (vb[i] !== 0) firedBad++;
+  assert(firedBad === 0, "a cup that gave the handle back is not a cup");
+}
+
+// ---- 42. auto_trendline_break: the line through the last two lows, broken
+{
+  const cs: Candle[] = [];
+  for (let i = 0; i < 40; i++) {
+    const c = 100 + i * 0.4;
+    cs[i] = { t: i * 3600000, o: c, h: c + 0.3, l: c - 0.3, c, v: 10 };
+  }
+  cs[8] = { t: 8 * 3600000, o: 96, h: 96.5, l: 95, c: 96, v: 10 };   // first low
+  cs[18] = { t: 18 * 3600000, o: 99, h: 99.4, l: 98, c: 99, v: 10 }; // a higher low
+  const v = byName.get("auto_trendline_break")!.votes(cs);
+  // the line from 95 at bar 8 through 98 at bar 18 is 96.5 at bar 25; the tape
+  // there is well above it, so nothing votes
+  assert(v[25] === 0, "a tape above its own rising line does not vote");
+  const brk = cs.map((c) => ({ ...c }));
+  brk[25] = { t: 25 * 3600000, o: 100, h: 100, l: 95.5, c: 95.8, v: 10 };
+  assert(byName.get("auto_trendline_break")!.votes(brk)[25] === -1, "a close under the rising line votes short");
+}
+
+// ---- 43. seven_bar_low: a fresh seven-bar extreme inside the trend
+{
+  const cs: Candle[] = [];
+  let px = 100;
+  for (let i = 0; i < 90; i++) {
+    px += 0.5;
+    cs.push({ t: i * 3600000, o: px, h: px + 0.4, l: px - 0.4, c: px, v: 10 });
+  }
+  // a dip bar: its low is the lowest of the last seven, the close still above
+  // the 50-bar average
+  cs[85] = { t: 85 * 3600000, o: 143, h: 143.2, l: 140.5, c: 142.5, v: 10 };
+  assert(byName.get("seven_bar_low")!.votes(cs)[85] === 1, "a seven-bar low inside a rise votes long");
+  // the same bar on a falling tape, where the close is under the average, is
+  // a rally to sell rather than a dip to buy
+  const down: Candle[] = [];
+  px = 200;
+  for (let i = 0; i < 90; i++) {
+    px -= 0.5;
+    down.push({ t: i * 3600000, o: px, h: px + 0.4, l: px - 0.4, c: px, v: 10 });
+  }
+  down[85] = { t: 85 * 3600000, o: 158, h: 159.5, l: 157, c: 158, v: 10 };
+  assert(byName.get("seven_bar_low")!.votes(down)[85] === -1, "a seven-bar low under the average votes short");
+}
+
+// ---- 44. conditional_persistence_200: how this tape's own moves have continued
+{
+  // a compounding rise: every five-bar move of this size has continued
+  const rise: Candle[] = [];
+  let px = 100;
+  for (let i = 0; i < 400; i++) {
+    px *= 1.004;
+    rise.push({ t: i * 3600000, o: px, h: px * 1.002, l: px * 0.998, c: px, v: 10 });
+  }
+  const vr = byName.get("conditional_persistence_200")!.votes(rise);
+  let up = 0, down = 0;
+  for (let i = 0; i < vr.length; i++) { if (vr[i] === 1) up++; if (vr[i] === -1) down++; }
+  assert(up > 0 && down === 0, "a tape whose moves continue votes with them");
+  // a tape that round-trips every two bars has nothing to continue
+  const chop: Candle[] = [];
+  for (let i = 0; i < 400; i++) {
+    const c = i % 2 ? 102 : 100;
+    chop.push({ t: i * 3600000, o: c, h: c + 0.1, l: c - 0.1, c, v: 10 });
+  }
+  const vc = byName.get("conditional_persistence_200")!.votes(chop);
+  let n = 0;
+  for (let i = 0; i < vc.length; i++) if (vc[i] !== 0) n++;
+  assert(n === 0, "a two-bar round trip has no persistence to condition on");
 }
 
 console.log("tv selftest passed");
