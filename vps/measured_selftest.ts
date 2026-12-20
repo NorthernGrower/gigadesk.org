@@ -18,17 +18,19 @@ const byName = new Map(INDICATORS.map((i) => [i.name, i]));
 // ---- 1. the tables: the wide-tape keepers, all in the pool, all positive
 const KEEP: Record<string, string[]> = {
   "1h": [
-    "vwap_band_revert_20", "vsa_climax", "connors_rsi", "stoch_overbought_meanrev",
-    "mfi_14_extreme", "vw_median_osc_50", "hanging_man", "sr_pressure_2atr",
-    "smi_14_3_3", "stoch_zscore_50", "piercing_line", "liq_sweep_reject",
-    "stoch_rsi_14_extreme", "matching_high", "obv_price_divergence", "fisher_9",
+    "vwap_band_revert_20", "rmi_14_4", "vsa_climax", "connors_rsi",
+    "hilbert_resonance", "stoch_overbought_meanrev", "mfi_14_extreme",
+    "vw_median_osc_50", "hanging_man", "smi_14_3_3", "sr_pressure_2atr",
+    "stoch_zscore_50", "piercing_line", "stoch_rsi_14_extreme",
+    "liq_sweep_reject", "matching_high", "obv_price_divergence", "fisher_9",
     "harami_reversal", "ob_zscore_retest",
   ],
   "4h": [
-    "three_white_soldiers", "mfi_14_extreme", "hanging_man", "vsa_climax",
-    "matching_high", "fisher_9", "stoch_overbought_meanrev", "connors_rsi",
-    "wavetrend_10_21", "smi_14_3_3", "vw_median_osc_50", "stoch_rsi_14_extreme",
-    "liq_sweep_reject", "shooting_star", "sr_pressure_2atr",
+    "three_white_soldiers", "rmi_14_4", "mfi_14_extreme", "hanging_man",
+    "vsa_climax", "hilbert_resonance", "matching_high", "fisher_9",
+    "stoch_overbought_meanrev", "connors_rsi", "smi_14_3_3", "wavetrend_10_21",
+    "vw_median_osc_50", "stoch_rsi_14_extreme", "liq_sweep_reject",
+    "shooting_star", "sr_pressure_2atr",
   ],
 };
 const namesOf = (tf: string) => WEIGHTS_BY_TF[tf].map(([n]) => n).sort().join(",");
@@ -42,7 +44,7 @@ for (const tf of ["1h", "4h"]) {
     assert(w > 0, `${tf} ${name} carries the weight its edge earned`);
   }
 }
-assert(Math.abs(sumOf("1h") - 100) < 1e-9, "the 1h weights sum 100");
+assert(Math.abs(sumOf("1h") - 99.8) < 1e-9, "the 1h weights sum 99.8 (one decimal each)");
 assert(Math.abs(sumOf("4h") - 100.1) < 1e-9, "the 4h weights sum 100.1 (one decimal each)");
 assert(WEIGHTS_BY_TF["1d"].length === 10 && Math.abs(sumOf("1d") - 98.6) < 1e-9, "the 1d table is the first replay's, unchanged");
 
