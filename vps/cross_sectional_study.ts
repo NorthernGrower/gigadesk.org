@@ -42,6 +42,7 @@ const timeframes = hasFlag("--timeframes")
 const step = Number(argValue("--step", "6")) || 6;
 const HORIZONS = argValue("--hold", "6").split(",").map((s) => Number(s.trim())).filter((n) => n > 0);
 const MIN_SIDE = 3;
+const MIN_BARS = 3000;
 const FDR_Q = 0.1;
 
 interface Candle { t: number; o: number; h: number; l: number; c: number; v: number; }
@@ -84,7 +85,9 @@ for (const tf of timeframes) {
   for (const s of symbols) {
     try {
       const cs: Candle[] = JSON.parse(await Deno.readTextFile(`vps/output/cache/${s}_${tf}.json`));
-      if (cs.length > 500) tapes.push({ symbol: s, candles: cs, closes: cs.map((c) => c.c) });
+      // a coin listed last month has no fitted part to be priced on: one short
+      // tape would otherwise clip every other coin's window to its own length
+      if (cs.length > MIN_BARS) tapes.push({ symbol: s, candles: cs, closes: cs.map((c) => c.c) });
     } catch { /* not cached */ }
   }
   if (tapes.length < 8) { lines.push(`## ${tf}`, "", `only ${tapes.length} coins cached — skipped`, ""); continue; }
