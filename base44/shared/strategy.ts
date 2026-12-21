@@ -475,8 +475,8 @@ function scoreSide(dir, m) {
 
 /**
  * Scores one coin on one timeframe for both directions and returns the setup
- * with the entry, target, stop and the reasons behind the ranking. On 1h and
- * 4h the measured direction read (direction.ts) nudges the chosen side's
+ * with the entry, target, stop and the reasons behind the ranking. On 1h, 4h
+ * and 1d the measured direction read (direction.ts) nudges the chosen side's
  * score by at most ±MEASURED_POINTS; on every other timeframe it is not read.
  */
 export function analyzeCoin(coin, candles, ctx = {}) {
@@ -488,13 +488,14 @@ export function analyzeCoin(coin, candles, ctx = {}) {
   const price = closes[n - 1];
   if (!price) return null;
 
-  // the measured direction read: the wide tape's 1h and 4h tables — the votes
-  // that survived its FDR on hit rate, weighted by their measured edge. Only
-  // those two timeframes are read, and no htf score is passed: the tables were
-  // measured without one.
+  // the measured direction read: the wide tape's tables — the votes that
+  // survived its FDR on hit rate, weighted by their measured edge. The 1h and
+  // 4h tables are direction reads that do not pay; the daily table is the one
+  // that pays (+0.934% a trade after 68 bps, p 0.001, q 0.002) and is read on
+  // 1d scans. No htf score is passed: the tables were measured without one.
   const timeframe = String(ctx.timeframe || "");
   const measured =
-    timeframe === "1h" || timeframe === "4h"
+    timeframe === "1h" || timeframe === "4h" || timeframe === "1d"
       ? directionRead(candles, { timeframe })
       : null;
 

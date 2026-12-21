@@ -1,13 +1,13 @@
 // vps/scanner_measured_study.ts — does the measured direction read improve the scanner's hit rate?
 //
-// The scanner's score carries the measured direction read on 1h and 4h only
+// The scanner's score carries the measured direction read on 1h, 4h and 1d
 // (strategy.ts: directionRead from the wide tape's tables, an additive nudge of
 // at most ±8 points — never a gate, never a side change). The tables were
-// measured at 54.1% (1h) and 53.3% (4h) hit rates, but the scanner's own score
-// has never been measured with the nudge in and out on the same bars. This pass
-// replays analyzeCoin both ways: the same picks, the same sides, scored with
-// and without the read, and asks the only question the desk cares about — does
-// the picked side actually happen?
+// measured at 54.1% (1h) and 53.3% (4h) hit rates and pay +0.934% a trade on
+// the daily, but the scanner's own score has never been measured with the
+// nudge in and out on the same bars. This pass replays analyzeCoin both ways:
+// the same picks, the same sides, scored with and without the read, and asks
+// the only question the desk cares about — does the picked side actually happen?
 //
 // For each pick the hit is the close H bars later on the picked side of the
 // signal close; the return is side-adjusted and net of the 68 bps round trip.
@@ -22,8 +22,8 @@ import { analyzeCoin } from "../base44/shared/strategy.ts";
 
 const COST = 0.0068; // 68 bps round trip, as everywhere in this folder
 const WINDOW = 300; // bars analyzeCoin reads: scanBoard fetches 300
-const TAPE_BARS: Record<string, number> = { "1h": 17520, "4h": 4380 }; // the last two years
-const STEP: Record<string, number> = { "1h": 30, "4h": 12 }; // bars between samples
+const TAPE_BARS: Record<string, number> = { "1h": 17520, "4h": 4380, "1d": 730 }; // the last two years
+const STEP: Record<string, number> = { "1h": 30, "4h": 12, "1d": 2 }; // bars between samples
 const HOLD = 12; // bars after the signal the pick is judged on
 const SIGNAL_BAR = 62; // the score persistSignals flags at
 const TIER = 70; // the hot tier
@@ -81,7 +81,7 @@ const json: Record<string, unknown> = {
 
 for (const tf of timeframes) {
   if (!TAPE_BARS[tf]) continue;
-  const bpd = tf === "1h" ? 24 : 6;
+  const bpd = tf === "1h" ? 24 : tf === "4h" ? 6 : 1;
   const picks: Pick[] = [];
   let coinCount = 0;
   for (const symbol of symbols) {

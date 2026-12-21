@@ -1,7 +1,8 @@
 // Pins the wide-tape tables to the scanner (2026-12-20): the 1h and 4h
-// direction tables hold the votes the fifty-coin significance pass kept, and
-// analyzeCoin reads them on those two timeframes only — an additive score
-// nudge, never a gate, and no other timeframe is touched.
+// direction tables hold the votes the fifty-coin significance pass kept, the
+// 1d table is the first replay's (the one that pays), and analyzeCoin reads
+// them on 1h, 4h and 1d — an additive score nudge, never a gate, and no
+// other timeframe is touched.
 //   deno run --allow-read vps/measured_selftest.ts
 // Pure functions, synthetic candles, non-zero exit on the first failed assertion.
 import { analyzeCoin, MEASURED_POINTS } from "../base44/shared/strategy.ts";
@@ -32,7 +33,7 @@ const KEEP: Record<string, string[]> = {
     "three_white_soldiers", "stopping_volume_retrace", "rmi_14_4",
     "half_life_bands", "p_reversion", "mfi_14_extreme", "mad_bands_20",
     "hanging_man", "turtle_soup_20", "rsi_bb_revert", "rsi_hook_14", "vw_rsi_14",
-    "vsa_climax", "seven_bar_low", "hilbert_resonance", "fisher_9",
+    "eqh_eql_break", "vsa_climax", "seven_bar_low", "hilbert_resonance", "fisher_9",
     "matching_high", "stoch_overbought_meanrev", "connors_rsi", "fisher_rsi_14",
     "wavetrend_10_21", "smi_14_3_3", "vw_median_osc_50", "liq_sweep_reject",
     "stoch_rsi_14_extreme", "shooting_star", "sr_pressure_2atr",
@@ -51,10 +52,10 @@ for (const tf of ["1h", "4h"]) {
   }
 }
 assert(Math.abs(sumOf("1h") - 100.1) < 1e-9, "the 1h weights sum 100.1 (one decimal each)");
-assert(Math.abs(sumOf("4h") - 99.7) < 1e-9, "the 4h weights sum 99.7 (one decimal each)");
+assert(Math.abs(sumOf("4h") - 99.8) < 1e-9, "the 4h weights sum 99.8 (one decimal each)");
 assert(WEIGHTS_BY_TF["1d"].length === 10 && Math.abs(sumOf("1d") - 98.6) < 1e-9, "the 1d table is the first replay's, unchanged");
 
-// ---- 2. the scanner reads them on 1h and 4h only, as an additive nudge
+// ---- 2. the scanner reads them on 1h, 4h and 1d, as an additive nudge
 const coin = { symbol: "ETH", name: "Ethereum", market_cap: 1e11, change24h: 1, change7d: 2, volume24h: 5e8 };
 // a steady 300-bar climb: the desks pick a side and the tables have a read
 const bars: Candle[] = [];
@@ -68,7 +69,7 @@ for (let i = 0; i < 300; i++) {
 const plain = analyzeCoin(coin, bars, { barsPerDay: 24 })!;
 assert(plain != null && plain.measured_read === null, "a scan without a timeframe reads no measured direction");
 
-for (const [tf, bpd] of [["1h", 24], ["4h", 6]] as [string, number][]) {
+for (const [tf, bpd] of [["1h", 24], ["4h", 6], ["1d", 1]] as [string, number][]) {
   const base = analyzeCoin(coin, bars, { barsPerDay: bpd })!;
   const row = analyzeCoin(coin, bars, { barsPerDay: bpd, timeframe: tf })!;
   const read = directionRead(bars, { timeframe: tf });
@@ -85,10 +86,10 @@ for (const [tf, bpd] of [["1h", 24], ["4h", 6]] as [string, number][]) {
 }
 
 // ---- 3. every other timeframe is untouched
-for (const tf of ["15m", "12h", "1d", "1w"]) {
+for (const tf of ["15m", "12h", "1w"]) {
   const base = analyzeCoin(coin, bars, { barsPerDay: 24 })!;
   const row = analyzeCoin(coin, bars, { barsPerDay: 24, timeframe: tf })!;
-  assert(row.measured_read === null && row.score === base.score && row.side === base.side, `${tf} is untouched: the measured read is 1h and 4h only`);
+  assert(row.measured_read === null && row.score === base.score && row.side === base.side, `${tf} is untouched: the measured read is 1h, 4h and 1d only`);
 }
 
 console.log("measured-read selftest passed");
