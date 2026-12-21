@@ -65,6 +65,20 @@ either: 4, 6, 8, 12, 20 and 34 votes all land between −0.01 and +0.03
 the **composition** destroys it. The desk's daily V3 gates and the 1d table are
 untouched by all of this.
 
+**A model that does rank, on this tape.** Scoring each coin by what the votes firing
+on it have earned cross-sectionally — no fixed weights, no dilution by silent votes,
+trailing estimate from closed moments only — is the only construction here that has
+passed four checks: it beats the universe (top 5 +1.530% against +0.055% at an
+18-bar hold, IC 0.047 holdout), it replicates on two disjoint coin halves (+1.327%
+and +0.972%), it is stable across trailing windows of 100/300/600 (holdout IC 0.046,
+0.047, 0.046), and it survives the momentum control both ways — it beats plain past
+return out of sample (+1.530% against +1.292%) and, against returns with the past
+move regressed out, it keeps an IC of 0.023 and +0.936% in the top five where
+momentum collapses to −0.013. `CONDITIONAL_SCORE_RESULTS.md`,
+`CONDITIONAL_RESIDUAL_RESULTS.md`. It is a 4h read only (1h gives 0.009), the IC is
+weak, and it is **not wired** — a nudge that size does not justify moving a live
+score.
+
 ## Live today
 
 | What | Where | Note |
