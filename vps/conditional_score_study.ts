@@ -47,6 +47,11 @@ const MIN_BARS = 3000;
 // votes at all. If momentum ranks this tape as well, the model is momentum in a
 // long coat and must be refused.
 const BASELINE = hasFlag("--baseline");
+// The residual test: strip each coin's forward return of what its own past move
+// already explains, then ask whether the model ranks what is left. If the IC
+// collapses to momentum's, the votes are momentum in a long coat; if it holds,
+// they carry something the past move does not.
+const RESIDUAL = hasFlag("--residual");
 
 interface Candle { t: number; o: number; h: number; l: number; c: number; v: number; }
 
@@ -140,8 +145,9 @@ for (let j = 0; j < moments.length; j++) {
   if (s.size < 10) continue;
 
   // the model: a coin's score is the average spread of the votes that fire on it
-  const score: number[] = [], fwd: number[] = [];
+  const score: number[] = [], fwd: number[] = [], past: number[] = [];
   for (let ci = 0; ci < tapes.length; ci++) {
+    past.push(tapes[ci].closes[t] / tapes[ci].closes[t - HOLD] - 1);
     if (BASELINE) {
       // the control: rank by the coin's own move over the last HOLD bars
       score.push(tapes[ci].closes[t] / tapes[ci].closes[t - HOLD] - 1);
@@ -160,14 +166,29 @@ for (let j = 0; j < moments.length; j++) {
     score.push(cnt ? sum / cnt : 0);
     fwd.push(tapes[ci].closes[t + HOLD] / tapes[ci].closes[t] - 1);
   }
-  const ic = spearman(score, fwd);
+
+  // The residual target: what is left of each coin's forward return once its own
+  // past move is regressed out across the cross-section. A model that only ranks
+  // momentum scores ~0 against this.
+  let target = fwd;
+  if (RESIDUAL) {
+    const m = fwd.length;
+    const mp = past.reduce((a, b) => a + b, 0) / m;
+    const mf = fwd.reduce((a, b) => a + b, 0) / m;
+    let cov = 0, varp = 0;
+    for (let i = 0; i < m; i++) { cov += (past[i] - mp) * (fwd[i] - mf); varp += (past[i] - mp) ** 2; }
+    const slope = varp > 0 ? cov / varp : 0;
+    target = fwd.map((f, i) => f - (mf + slope * (past[i] - mp)));
+  }
+
+  const ic = spearman(score, target);
   const order = score.map((v, i) => [v, i] as [number, number]).sort((a, b) => b[0] - a[0]);
   const k = Math.min(5, Math.floor(order.length / 5));
   if (!k) continue;
   const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
-  const top = mean(Array.from({ length: k }, (_, i) => fwd[order[i][1]])) - COST;
-  const bottom = mean(Array.from({ length: k }, (_, i) => fwd[order[order.length - 1 - i][1]])) - COST;
-  const uni = mean(fwd) - COST;
+  const top = mean(Array.from({ length: k }, (_, i) => target[order[i][1]])) - (RESIDUAL ? 0 : COST);
+  const bottom = mean(Array.from({ length: k }, (_, i) => target[order[order.length - 1 - i][1]])) - (RESIDUAL ? 0 : COST);
+  const uni = mean(target) - (RESIDUAL ? 0 : COST);
   const seg = t < cut ? res.fit : res.hold;
   if (ic != null) seg.ic.push(ic);
   seg.top.push(top); seg.bottom.push(bottom); seg.uni.push(uni);
@@ -178,7 +199,7 @@ const pct = (x: number) => (Number.isFinite(x) ? `${x >= 0 ? "+" : ""}${(x * 100
 const icf = (x: number) => (Number.isFinite(x) ? x.toFixed(3) : "—");
 
 const lines = [
-  `# A conditional score: what the votes firing on a coin have earned (${tf}, ${HOLD}-bar hold)${BASELINE ? " — MOMENTUM CONTROL" : ""}`,
+  `# A conditional score: what the votes firing on a coin have earned (${tf}, ${HOLD}-bar hold)${BASELINE ? " — MOMENTUM CONTROL" : ""}${RESIDUAL ? " — MOMENTUM STRIPPED OUT" : ""}`,
   "",
   `Generated: ${new Date().toISOString()} · ${tapes.length} coins · ${moments.length} moments · ` +
     `window ${WINDOW} moments · min trailing ${MIN_TRAIL} · cost ${COST * 10000} bps · fitted 0-75%`,
@@ -199,7 +220,9 @@ const lines = [
   "",
 ];
 await Deno.writeTextFile(
-  BASELINE ? "vps/CONDITIONAL_BASELINE_RESULTS.md" : "vps/CONDITIONAL_SCORE_RESULTS.md",
+  RESIDUAL ? "vps/CONDITIONAL_RESIDUAL_RESULTS.md"
+    : BASELINE ? "vps/CONDITIONAL_BASELINE_RESULTS.md"
+    : "vps/CONDITIONAL_SCORE_RESULTS.md",
   lines.join("\n"),
 );
 console.log(lines.join("\n"));
