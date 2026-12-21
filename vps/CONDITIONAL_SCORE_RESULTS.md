@@ -55,6 +55,37 @@ sign so far that this is a property of the model rather than of a fitted setting
 order of magnitude weaker, and flat on the fitted part. So this is a 4h read; the
 1h board would need its own horizon and its own test.
 
+## Replication and controls
+
+**Two disjoint half-tapes.** The 47 coins were split into two alternating halves and
+each run separately (18-bar hold, window 300):
+
+| Half | Fitted IC | Holdout IC | Top 5 fitted | Top 5 holdout | Bottom 5 holdout |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A (24 coins) | 0.025 | **0.064** | +1.734% | **+1.327%** | −1.597% |
+| B (23 coins) | 0.005 | 0.013 | +1.362% | **+0.972%** | −0.852% |
+
+Both halves keep the payoff: the top five make +1.3% and +1.0% against universes of
++0.115% and −0.499%, and both bottom-fives are negative. The IC replicates in sign
+on both but is weak on half B (0.013), so the ordering edge is thinner than the
+payoff edge — the top five is doing more of the work than the whole cross-section.
+
+**The momentum control is the awkward one.** Ranking the coins by nothing but their
+own past 18-bar return, no votes at all:
+
+| | Fitted IC | Holdout IC | Top 5 fitted | Top 5 holdout | Bottom 5 holdout |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Plain momentum | −0.010 | **0.017** | +1.392% | **+1.292%** | +0.020% |
+| Conditional model | 0.014 | **0.047** | +1.909% | **+1.530%** | −1.353% |
+
+Plain momentum already earns +1.292% a trade in the top five on the holdout. The
+model beats it — 0.047 against 0.017 on the IC, +1.530% against +1.292% on the top
+five, and a bottom five that actually loses (−1.353% against +0.020%) — but the
+margin over the free baseline is much smaller than the margin over the universe. A
+large part of what looked like the model's edge is momentum of the coins it happens
+to pick, and any claim for it has to be measured against that baseline, not against
+the universe.
+
 ## What it says
 
 **The conditional score is the first model here whose ranking survives the
@@ -74,9 +105,10 @@ so this is not a clean pre-registration, though the window sweep above is. And t
 top-five numbers come from 151 holdout moments, which is enough to be interesting
 and not enough to be certain. It does not reproduce on 1h (IC 0.009).
 
-**What it is worth doing next**, in this order: run the same model on a second coin
-set (the Hyperliquid ranks 91-120 the other studies used, whose caches are not on
-this box) to see whether it reproduces off this tape; test the 1h board at other
-horizons to find whether it has one; and only then consider whether the scanner
-could carry a conditional score alongside the desks. Nothing is wired, and the
-desk's own gates are untouched.
+**What it is worth doing next**, in this order: the model now has to beat plain
+momentum rather than the universe, so the next test is the model restricted to what
+momentum does not already explain — the residual of each coin's forward return
+against its past move. If the IC survives that, the votes are adding something; if
+it collapses to momentum's 0.017, they are not. Only then is it worth asking whether
+the scanner could carry a conditional score alongside the desks. Nothing is wired,
+and the desk's own gates are untouched.
