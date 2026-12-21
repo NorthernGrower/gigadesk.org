@@ -63,7 +63,39 @@ p 0.002 — which is the same family as `three_white_soldiers` but reading the
 has more in it: the book's own framing (a pattern is the psychology of a fight, not
 a shape) is what is being measured.
 
-These four are in the pool. Nothing is wired into the tables yet — the full
-significance run with FDR and the cross-sectional screen comes before that, and the
-tables are currently selected on the cross-sectional ruler
-(`CROSS_SECTIONAL_REBUILD.md`), not on hit rate.
+These four are in the pool. Nothing is wired into the tables — the tables are
+selected on the cross-sectional ruler (`CROSS_SECTIONAL_REBUILD.md`), not on hit
+rate.
+
+---
+
+## The full board (1,000 block permutations, FDR 0.1)
+
+The batch-13 significance run finished. On the wide tape (50 coins):
+
+- **4h** — 146 candidates · 33 kept by the old rule · 34 pass FDR on hit rate ·
+  2 pay after cost (`eqh_eql_break` +0.285%, `three_white_soldiers` +0.019%).
+- **1h** — 146 candidates · 40 kept · 39 pass FDR · 0 pay.
+
+| Pattern | TF | Kept | q | Train | Val | OOS | Hit (base) | Net/trade |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
+| **inverted_hammer** | 1h | yes | 0.004 | **+2.35** | **+2.76** | **+3.48** | 52.1% (49.3%) | −0.660 |
+| | 4h | no | 1.000 | −0.60 | +0.15 | +0.27 | 49.7% (49.2%) | −0.755 |
+| **advance_block** | 1h | yes | 0.004 | **+2.35** | **+1.50** | **+1.06** | 54.2% (50.7%) | −0.658 |
+| | 4h | no | 1.000 | −0.10 | +0.44 | −2.23 | 51.3% (50.8%) | −0.878 |
+| **long_legged_doji** | 4h | yes | 0.010 | +0.72 | +0.76 | **+2.00** | 50.9% (49.9%) | −0.773 |
+| | 1h | yes | 0.004 | **+1.49** | +0.88 | **+1.40** | 51.2% (50.0%) | −0.699 |
+| **spinning_top** | 4h | yes | 0.005 | +1.17 | +0.30 | +0.56 | 50.7% (50.0%) | −0.731 |
+| | 1h | yes | 0.004 | +1.36 | +0.93 | +0.63 | 51.6% (50.0%) | −0.668 |
+
+The same four keepers survive the full board and FDR: `inverted_hammer` and
+`advance_block` on 1h only, `long_legged_doji` and `spinning_top` on both boards.
+
+The composed engine row is now negative on hit rate on both boards — 4h train −0.74 /
+val −1.16 / oos −2.08 (hit 49.0%), 1h −1.89 / −1.32 / −1.75 (48.3%) — because
+the tables were rebuilt on the cross-sectional ruler (`CROSS_SECTIONAL_REBUILD.md`),
+which ranks coins and does not pay on hit rate. The two rulers still disagree.
+
+None of the four pays after cost: net −0.66% to −0.77% a trade, p(return) 0.001–0.999
+for the keepers. They are in the pool, not the tables — the tables answer the
+cross-sectional ruler, and these four were selected on hit rate.
