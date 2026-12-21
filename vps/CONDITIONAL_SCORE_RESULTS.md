@@ -35,6 +35,26 @@ ordering the coins stops counting without anyone deciding that in advance.
 Live composition, same tape: IC 0.036 fitted / −0.003 holdout; top 5 +0.000% fitted
 / −0.363% holdout; universe −0.354% / −0.357%.
 
+## Robustness
+
+The trailing window was varied on the 18-bar 4h test — the result does not sit on
+one choice:
+
+| Trailing window | Fitted IC | Holdout IC | Top 5 fitted | Top 5 holdout |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 moments | 0.015 | 0.046 | +1.794% | **+1.615%** |
+| 300 moments | 0.014 | 0.047 | +1.909% | +1.530% |
+| 600 moments | 0.014 | 0.046 | +2.007% | +1.214% |
+
+All three land within 0.001 of each other on the holdout IC. That is the strongest
+sign so far that this is a property of the model rather than of a fitted setting.
+
+**It does not carry to 1h.** The same model on the 1h board at a 36-bar hold
+(mirroring three days): IC −0.010 fitted / **0.009** holdout, top five +0.292% /
++0.435% against a universe of −0.208% / −0.514%. Positive on the holdout, but an
+order of magnitude weaker, and flat on the fitted part. So this is a 4h read; the
+1h board would need its own horizon and its own test.
+
 ## What it says
 
 **The conditional score is the first model here whose ranking survives the
@@ -49,14 +69,14 @@ At the 6-bar hold it is weaker and mixed: the holdout IC is 0.009 and the top fi
 read needs room — about three days on the 4h board — before the ordering shows.
 
 **Three caveats, and they matter.** The IC of 0.047 is still weak (a useful ranking
-is 0.10). The trailing window is 300 moments, chosen for this test rather than
-fitted, but the 18-bar hold was the second one tried — the 6-bar result came first,
-so this is not a clean pre-registration. And the top-five numbers come from 151
-holdout moments, which is enough to be interesting and not enough to be certain.
+is 0.10). The 18-bar hold was the second one tried — the 6-bar result came first,
+so this is not a clean pre-registration, though the window sweep above is. And the
+top-five numbers come from 151 holdout moments, which is enough to be interesting
+and not enough to be certain. It does not reproduce on 1h (IC 0.009).
 
-**What it is worth doing next**, in this order: re-run the 18-bar result on the 1h
-board and on a second tape (the ranks 91-120 coin set the other studies use) to see
-if it reproduces; then vary the trailing window (100/300/600) to check the result is
-not sitting on one choice; then, only if both hold, consider whether the scanner
+**What it is worth doing next**, in this order: run the same model on a second coin
+set (the Hyperliquid ranks 91-120 the other studies used, whose caches are not on
+this box) to see whether it reproduces off this tape; test the 1h board at other
+horizons to find whether it has one; and only then consider whether the scanner
 could carry a conditional score alongside the desks. Nothing is wired, and the
 desk's own gates are untouched.
