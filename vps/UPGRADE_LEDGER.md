@@ -52,6 +52,19 @@ were rebuilt from that run too. The
 the direction engine were rebuilt from that wide-tape board (`shared/direction.ts`),
 and the scanner now reads them on those two timeframes (Live today).
 
+**The 1h and 4h reads do not rank.** Measured three ways on the wide tape and all
+agreeing: the scanner's score has a cross-sectional IC of ~0 against forward return
+(`SCANNER_RANKING_RESULTS.md`); the composed read's long-short spread is *negative*
+(−42 bps fitted, −31 holdout) because it was weighted on time-series hit rate
+(`CROSS_SECTIONAL_RESULTS.md`); and rebuilding the tables on the cross-sectional
+ruler instead — 34 votes on 4h, 38 on 1h, every one positive on both halves — fixes
+the fitted ordering (IC 0.011 → 0.033, spread −42 → correctly ordered) but leaves
+the holdout IC at ~0 (`CROSS_SECTIONAL_REBUILD.md`). Table size is not the cause
+either: 4, 6, 8, 12, 20 and 34 votes all land between −0.01 and +0.03
+(`TABLE_SIZE_RESULTS.md`). The individual votes do carry spread (+50 to +130 bps);
+the **composition** destroys it. The desk's daily V3 gates and the 1d table are
+untouched by all of this.
+
 ## Live today
 
 | What | Where | Note |
