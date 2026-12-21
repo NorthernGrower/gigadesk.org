@@ -46,10 +46,16 @@ for (const s of symbols) {
   if (cs.length <= MIN_BARS) continue;
   loaded.push(s);
   closes.push(cs.map((c) => c.c));
-  // the live composed read, at every bar from 220 on
+  // the live composed read, at every bar from 220 on. directionSeries reports a
+  // `bar` stamp rather than an index, so map each row back to its bar.
   const series = directionSeries(cs, { timeframe: tf });
   const arr = new Array(cs.length).fill(0);
-  for (const row of series) arr[row.i] = row.score;
+  const indexOfBar = new Map<number, number>();
+  for (let i = 0; i < cs.length; i++) indexOfBar.set(cs[i].t ?? i, i);
+  for (const row of series) {
+    const i = indexOfBar.get(row.bar);
+    if (i != null) arr[i] = row.score;
+  }
   reads.push(arr);
 }
 if (loaded.length < 8) { console.error(`only ${loaded.length} coins cached`); Deno.exit(1); }
