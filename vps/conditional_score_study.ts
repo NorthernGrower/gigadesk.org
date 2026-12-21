@@ -43,6 +43,10 @@ const STEP = Number(argValue("--step", "6")) || 6;
 const WINDOW = Number(argValue("--window", "300")) || 300;
 const MIN_TRAIL = 30; // moments a vote needs before its spread is trusted
 const MIN_BARS = 3000;
+// A control: score by the coin's own past return over the same window, with no
+// votes at all. If momentum ranks this tape as well, the model is momentum in a
+// long coat and must be refused.
+const BASELINE = hasFlag("--baseline");
 
 interface Candle { t: number; o: number; h: number; l: number; c: number; v: number; }
 
@@ -138,6 +142,12 @@ for (let j = 0; j < moments.length; j++) {
   // the model: a coin's score is the average spread of the votes that fire on it
   const score: number[] = [], fwd: number[] = [];
   for (let ci = 0; ci < tapes.length; ci++) {
+    if (BASELINE) {
+      // the control: rank by the coin's own move over the last HOLD bars
+      score.push(tapes[ci].closes[t] / tapes[ci].closes[t - HOLD] - 1);
+      fwd.push(tapes[ci].closes[t + HOLD] / tapes[ci].closes[t] - 1);
+      continue;
+    }
     let sum = 0, cnt = 0;
     for (const nm of names) {
       const w = s.get(nm);
@@ -168,7 +178,7 @@ const pct = (x: number) => (Number.isFinite(x) ? `${x >= 0 ? "+" : ""}${(x * 100
 const icf = (x: number) => (Number.isFinite(x) ? x.toFixed(3) : "—");
 
 const lines = [
-  `# A conditional score: what the votes firing on a coin have earned (${tf}, ${HOLD}-bar hold)`,
+  `# A conditional score: what the votes firing on a coin have earned (${tf}, ${HOLD}-bar hold)${BASELINE ? " — MOMENTUM CONTROL" : ""}`,
   "",
   `Generated: ${new Date().toISOString()} · ${tapes.length} coins · ${moments.length} moments · ` +
     `window ${WINDOW} moments · min trailing ${MIN_TRAIL} · cost ${COST * 10000} bps · fitted 0-75%`,
@@ -188,5 +198,8 @@ const lines = [
   "Read-only research; nothing here is wired into the app.",
   "",
 ];
-await Deno.writeTextFile("vps/CONDITIONAL_SCORE_RESULTS.md", lines.join("\n"));
+await Deno.writeTextFile(
+  BASELINE ? "vps/CONDITIONAL_BASELINE_RESULTS.md" : "vps/CONDITIONAL_SCORE_RESULTS.md",
+  lines.join("\n"),
+);
 console.log(lines.join("\n"));
