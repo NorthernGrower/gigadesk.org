@@ -118,11 +118,11 @@ for (const tf of timeframes) {
           if (v === 1) longs.push(r); else shorts.push(r);
         }
         if (longs.length < MIN_SIDE || shorts.length < MIN_SIDE) continue;
-        // a ranking built on this vote goes long the +1s and short the -1s, so
-        // the spread is (mean long return) - (mean short return), less the round
-        // trip on both legs
-        const spread = (mean(longs) - mean(shorts)) - 2 * COST;
-        (t < cut ? spreads.fit : spreads.hold).push(spread);
+        // a ranking built on this vote goes long the +1s and short the -1s. The
+        // spread is kept GROSS, because that is the information in the ordering;
+        // the cost table below charges it one round trip (the desk trades one
+        // leg) and two (a dollar-neutral pair needs both).
+        (t < cut ? spreads.fit : spreads.hold).push(mean(longs) - mean(shorts));
       }
       const stat = (xs: number[]) => {
         if (xs.length < 8) return { m: NaN, p: 1, n: xs.length };
@@ -149,11 +149,15 @@ for (const tf of timeframes) {
       `kept on this ruler (spread positive fitted AND holdout, q ≤ ${FDR_Q} fitted): ` +
         `**${rows.filter((r) => r.fit > 0 && r.hold > 0 && (r as any).q <= FDR_Q).length} of ${rows.length}**`,
       "",
-      "| Vote | Family | Spread fit (bps) | Spread hold (bps) | q (fit) | moments |",
-      "| --- | --- | ---: | ---: | ---: | ---: |",
+      `A spread of +X bps means the coins this vote liked beat the ones it disliked by`,
+      `X bps a trade, before any cost. One round trip is ${COST * 10000} bps; a`,
+      `dollar-neutral pair pays two.`,
+      "",
+      "| Vote | Family | Spread fit (bps) | Spread hold (bps) | Net 1× fit | q (fit) | moments |",
+      "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
     );
     for (const r of rows.slice(0, 30)) {
-      lines.push(`| ${r.name} | ${r.family} | ${bps(r.fit)} | ${bps(r.hold)} | ${(r as any).q.toFixed(3)} | ${r.nFit}/${r.nHold} |`);
+      lines.push(`| ${r.name} | ${r.family} | ${bps(r.fit)} | ${bps(r.hold)} | ${bps(r.fit - COST)} | ${(r as any).q.toFixed(3)} | ${r.nFit}/${r.nHold} |`);
     }
     lines.push(
       "",
