@@ -61,29 +61,23 @@ export function atrMean(candles: any[], period = 14): number | null {
 
 // Per-timeframe vote tables: [indicator name, weight]. Weights are
 // mean(train, validation) hit-rate edge, rescaled to sum 100 per timeframe.
-// The 4h and 1h tables are the wide tape's (2026-12-20): every vote the
-// fifty-coin significance pass (vps/SIGNIFICANCE_WIDE_RESULTS.md) kept — it is
-// positive on train and validation and survives its FDR 0.1 on hit rate — is
-// in the table, weighted by that mean edge and rescaled to 100. A vote the
-// wide tape did not keep left the table: gravestone_doji and shooting_star off
-// 1h, obv_price_divergence off 4h. On 4h/1h, chassis_location is merged into
-// sr_pressure_2atr (identical vote series); on 1d, chassis_flow is merged into
-// obv_slope_10. The 1d table is the first replay's, unchanged.
-// Page 7 of the TradingView board (vps/TV_RESULTS_7.md) added rmi_14_4 and
-// hilbert_resonance to both tables; they are the two strongest reads the wide
-// tape has found, so the tables were rebuilt from that run. Pages 8-13
-// (vps/TV_RESULTS_8.md) added vw_rsi_14 and fisher_rsi_14 to both, and
-// variance_ratio_20 to 1h. Batch 9 (vps/TV_RESULTS_9.md) read the categories
-// beside the technical-analysis board once it ran out at page 13, and added
-// half_life_bands, mad_bands_20 and seven_bar_low to both. Batch 10
-// (vps/TV_RESULTS_10.md) read mean reversion page 2 and added turtle_soup_20
-// and rsi_hook_14 to both. Batch 11 (vps/TV_RESULTS_11.md) read mean
-// reversion page 3 and added stopping_volume_retrace and streak_extension to
-// both, ha_deviation to 1h. Batch 12 (vps/TV_RESULTS_12.md) read mean
-// reversion page 4 and added p_reversion and rsi_bb_revert to both and
-// reversal_band_reject to 1h. Priced payers (2026-12-20): the scanner now
-// reads the daily table on 1d scans as well, and eqh_eql_break — the one 4h
-// payer with a margin (+0.268% a trade) — is back in the 4h table.
+// The 4h and 1h tables are now selected on the CROSS-SECTIONAL ruler
+// (vps/CROSS_SECTIONAL_RESULTS.md), not on hit rate. The scanner's board is a
+// ranking, and a ranking is judged by whether the coin a vote likes beats the
+// one it dislikes at the same moment — a different question from how often the
+// vote is right on one coin. A vote is in when its long-short spread is positive
+// on the fitted part AND on the untouched quarter, and it clears that study's
+// FDR; the weight is that mean spread, rescaled to 100.
+//
+// What that changed: the mean-reversion fades the hit-rate ruler kept for ten
+// batches are almost all gone (rmi_14_4, half_life_bands, mad_bands_20,
+// vsa_climax, vwap_band_revert_20, stopping_volume_retrace...), and the trend
+// votes it rejected — ema_stack, price_vs_sma200, supertrend, adx, aroon, dpo —
+// are most of both tables. seven_bar_low, kaufman_er_20, ma_gap_mix and
+// whipsaw_regime lead 4h; seven_bar_low, chop_14_trend and connors_rsi lead 1h.
+// On 4h/1h, chassis_location is merged into sr_pressure_2atr (identical vote
+// series); on 1d, chassis_flow is merged into obv_slope_10. The 1d table is the
+// first replay's, unchanged.
 export const WEIGHTS_BY_TF: Record<string, [string, number][]> = {
   "1d": [
     ["three_white_soldiers", 39.7],
@@ -98,71 +92,80 @@ export const WEIGHTS_BY_TF: Record<string, [string, number][]> = {
     ["obv_slope_10", 1.4],
   ],
   "4h": [
-    ["three_white_soldiers", 8.7],
-    ["stopping_volume_retrace", 7.9],
-    ["rmi_14_4", 6.7],
-    ["half_life_bands", 5.9],
-    ["p_reversion", 4.8],
-    ["mfi_14_extreme", 4.8],
-    ["mad_bands_20", 4.5],
-    ["hanging_man", 4.3],
-    ["turtle_soup_20", 3.9],
-    ["rsi_bb_revert", 3.5],
-    ["rsi_hook_14", 3.5],
-    ["vw_rsi_14", 3.5],
-    ["eqh_eql_break", 3.4],
-    ["vsa_climax", 3.4],
-    ["seven_bar_low", 3.0],
-    ["hilbert_resonance", 2.7],
-    ["fisher_9", 2.5],
-    ["matching_high", 2.5],
-    ["stoch_overbought_meanrev", 2.3],
-    ["connors_rsi", 2.3],
-    ["fisher_rsi_14", 2.2],
-    ["wavetrend_10_21", 2.1],
-    ["smi_14_3_3", 2.0],
-    ["vw_median_osc_50", 1.9],
-    ["liq_sweep_reject", 1.7],
-    ["stoch_rsi_14_extreme", 1.7],
-    ["shooting_star", 1.6],
-    ["sr_pressure_2atr", 1.5],
-    ["streak_extension", 1.0],
+    ["seven_bar_low", 6.8],
+    ["kaufman_er_20", 5.9],
+    ["vp_value_accept_100", 5.1],
+    ["ma_gap_mix", 4.4],
+    ["price_vs_sma200", 4.0],
+    ["linreg_midline_50", 4.0],
+    ["ema50_above_200", 3.8],
+    ["ema_stack_9_21_50", 3.8],
+    ["ichimoku_cloud", 3.8],
+    ["whipsaw_regime", 3.4],
+    ["chassis_trend", 3.2],
+    ["nw_regression_slope_50", 3.1],
+    ["kalman_trend", 3.1],
+    ["rsi_level_14", 3.0],
+    ["adx_di_14", 2.8],
+    ["supertrend_10_3", 2.8],
+    ["dpo_20", 2.8],
+    ["zlema_trend_50", 2.7],
+    ["sma50_slope_3", 2.6],
+    ["sa_supertrend_10", 2.6],
+    ["aroon_25", 2.4],
+    ["ichimoku_tenkan_kijun", 2.4],
+    ["tsi_25_13", 2.4],
+    ["trix_15", 2.2],
+    ["kst_confirm", 2.2],
+    ["cmo_14", 2.2],
+    ["ao_5_34", 2.1],
+    ["vortex_14", 1.9],
+    ["cci_20", 1.7],
+    ["vwap_dist_20", 1.6],
+    ["emv_14", 1.5],
+    ["chassis_momentum", 1.4],
+    ["macd_line_vs_signal", 1.1],
+    ["macd_hist_sign", 1.1],
   ],
   "1h": [
-    ["vwap_band_revert_20", 6.0],
-    ["rmi_14_4", 5.6],
-    ["vsa_climax", 5.2],
-    ["connors_rsi", 5.0],
-    ["ha_deviation", 4.6],
-    ["stopping_volume_retrace", 4.5],
-    ["hilbert_resonance", 4.5],
-    ["vw_rsi_14", 4.4],
-    ["mad_bands_20", 4.4],
-    ["stoch_overbought_meanrev", 4.4],
-    ["half_life_bands", 4.0],
-    ["mfi_14_extreme", 3.8],
-    ["vw_median_osc_50", 3.6],
-    ["turtle_soup_20", 3.5],
-    ["hanging_man", 2.9],
-    ["sr_pressure_2atr", 2.8],
-    ["smi_14_3_3", 2.8],
-    ["streak_extension", 2.7],
-    ["stoch_zscore_50", 2.7],
-    ["p_reversion", 2.3],
-    ["piercing_line", 2.2],
-    ["rsi_hook_14", 2.1],
-    ["seven_bar_low", 2.0],
-    ["liq_sweep_reject", 1.8],
-    ["stoch_rsi_14_extreme", 1.8],
-    ["matching_high", 1.8],
-    ["obv_price_divergence", 1.8],
-    ["fisher_rsi_14", 1.5],
-    ["rsi_bb_revert", 1.4],
-    ["variance_ratio_20", 1.2],
-    ["reversal_band_reject", 1.0],
-    ["fisher_9", 0.7],
-    ["harami_reversal", 0.6],
-    ["ob_zscore_retest", 0.5],
+    ["seven_bar_low", 10.5],
+    ["chop_14_trend", 4.9],
+    ["connors_rsi", 4.8],
+    ["linreg_midline_50", 4.0],
+    ["session_asia_break", 4.0],
+    ["vp_value_accept_100", 3.8],
+    ["ema_stack_9_21_50", 3.5],
+    ["cmo_14", 3.3],
+    ["price_vs_sma200", 3.0],
+    ["prev_day_break", 3.0],
+    ["taker_buy_share_10", 2.9],
+    ["ma_gap_mix", 2.8],
+    ["sma50_slope_3", 2.6],
+    ["qrb_quarter", 2.6],
+    ["ema50_above_200", 2.6],
+    ["vortex_14", 2.6],
+    ["ichimoku_tenkan_kijun", 2.4],
+    ["tsi_25_13", 2.3],
+    ["ichimoku_cloud", 2.3],
+    ["kalman_trend", 2.3],
+    ["rsi_level_14", 2.2],
+    ["chassis_trend", 2.1],
+    ["nw_regression_slope_50", 2.1],
+    ["supertrend_10_3", 2.0],
+    ["ao_5_34", 2.0],
+    ["whipsaw_regime", 2.0],
+    ["dpo_20", 1.9],
+    ["cci_20", 1.9],
+    ["trix_15", 1.8],
+    ["emv_14", 1.8],
+    ["kst_confirm", 1.7],
+    ["vwap_dist_20", 1.7],
+    ["coppock_curve", 1.5],
+    ["chassis_momentum", 1.2],
+    ["cmf_20", 1.1],
+    ["macd_line_vs_signal", 0.9],
+    ["macd_hist_sign", 0.9],
+    ["hma_trend_50", 0.9],
   ],
 };
 
