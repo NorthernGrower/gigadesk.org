@@ -2813,4 +2813,203 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // ---- batch 13 (2026-12-21): Nison's candlestick patterns the pool lacked ----
+  // three_white_soldiers was the best find of the script batches, so the whole
+  // classical vocabulary is being priced. These are the shapes that were not
+  // already here; each is an event vote on the bar the pattern completes.
+  { name: "inverted_hammer", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const e50 = emaSeries(cs.map((c) => c.c), 50);
+    for (let i = 0; i < cs.length; i++) {
+      const s = shape(cs[i]);
+      // same silhouette as the hanging man but at the foot of a decline: a long
+      // upper shadow and a small body near the low, with price under its own
+      // 50-bar average
+      if (s && e50[i] != null && s.bodyFrac <= 0.3 && s.upperFrac >= 0.55 && s.lowerFrac <= 0.12 && cs[i].c < e50[i]!) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "dragonfly_doji", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 0; i < cs.length; i++) {
+      const s = shape(cs[i]);
+      // open, high and close all but equal, with a long tail beneath: the sellers
+      // took it down and could not hold it
+      if (s && s.bodyFrac <= 0.1 && s.upperFrac <= 0.1 && s.lowerFrac >= 0.6) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "long_legged_doji", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const e50 = emaSeries(cs.map((c) => c.c), 50);
+    for (let i = 0; i < cs.length; i++) {
+      const s = shape(cs[i]);
+      if (!s || e50[i] == null) continue;
+      // a doji with tails both ways: neither side won, so the move into it is
+      // the one that is exhausted
+      if (s.bodyFrac <= 0.1 && s.upperFrac >= 0.35 && s.lowerFrac >= 0.35) {
+        out[i] = cs[i].c < e50[i]! ? 1 : -1;
+      }
+    }
+    return out;
+  }},
+  { name: "spinning_top", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 3; i < cs.length; i++) {
+      const s = shape(cs[i]);
+      if (!s) continue;
+      // a small body between two real shadows after a decisive run: the drive has
+      // stopped, and the vote goes back against it
+      const prior = cs[i - 1].c - cs[i - 3].c;
+      if (!prior) continue;
+      if (s.bodyFrac <= 0.3 && s.upperFrac >= 0.25 && s.lowerFrac >= 0.25) out[i] = prior > 0 ? -1 : 1;
+    }
+    return out;
+  }},
+  { name: "belt_hold_bullish", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 1; i < cs.length; i++) {
+      const s = shape(cs[i]);
+      if (!s || !s.bullish) continue;
+      // a full-bodied bar that opens on its own low and never looks back
+      if (s.bodyFrac >= 0.8 && (Math.min(cs[i].o, cs[i].c) - cs[i].l) / s.range <= 0.1) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "belt_hold_bearish", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 1; i < cs.length; i++) {
+      const s = shape(cs[i]);
+      if (!s || s.bullish) continue;
+      if (s.bodyFrac >= 0.8 && (cs[i].h - Math.max(cs[i].o, cs[i].c)) / s.range <= 0.1) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "kicking_bullish", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 1; i < cs.length; i++) {
+      const a = shape(cs[i - 1]), b = shape(cs[i]);
+      if (!a || !b) continue;
+      // two marubozu of opposite colour with a gap between them: the strongest
+      // single reversal in the vocabulary
+      if (!a.bullish && b.bullish && a.bodyFrac >= 0.8 && b.bodyFrac >= 0.8 && cs[i].l > cs[i - 1].h) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "kicking_bearish", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 1; i < cs.length; i++) {
+      const a = shape(cs[i - 1]), b = shape(cs[i]);
+      if (!a || !b) continue;
+      if (a.bullish && !b.bullish && a.bodyFrac >= 0.8 && b.bodyFrac >= 0.8 && cs[i].h < cs[i - 1].l) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "rising_three_methods", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 4; i < cs.length; i++) {
+      const first = shape(cs[i - 4]), last = shape(cs[i]);
+      if (!first || !last || !first.bullish || !last.body) continue;
+      // a long white bar, three small bars held inside its range, then a second
+      // long white bar: the pause in a trend, resolved the same way
+      let inside = true;
+      for (let k = i - 3; k <= i - 1; k++) {
+        if (cs[k].h > cs[i - 4].h || cs[k].l < cs[i - 4].l) { inside = false; break; }
+      }
+      if (inside && first.bodyFrac >= 0.5 && last.bullish && cs[i].c > cs[i - 4].c) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "falling_three_methods", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 4; i < cs.length; i++) {
+      const first = shape(cs[i - 4]), last = shape(cs[i]);
+      if (!first || !last || first.bullish || !last.body) continue;
+      let inside = true;
+      for (let k = i - 3; k <= i - 1; k++) {
+        if (cs[k].h > cs[i - 4].h || cs[k].l < cs[i - 4].l) { inside = false; break; }
+      }
+      if (inside && first.bodyFrac >= 0.5 && !last.bullish && cs[i].c < cs[i - 4].c) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "three_inside_up", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 2; i < cs.length; i++) {
+      const a = shape(cs[i - 2]), b = shape(cs[i - 1]);
+      if (!a || !b || a.bullish) continue;
+      // a harami (the small bar inside the big down bar) confirmed by a close
+      // above the big bar's open: the reversal is no longer just indecision
+      const inside = cs[i - 1].h <= cs[i - 2].h && cs[i - 1].l >= cs[i - 2].l;
+      if (inside && cs[i].c > cs[i - 2].o) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "three_inside_down", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 2; i < cs.length; i++) {
+      const a = shape(cs[i - 2]);
+      if (!a || !a.bullish) continue;
+      const inside = cs[i - 1].h <= cs[i - 2].h && cs[i - 1].l >= cs[i - 2].l;
+      if (inside && cs[i].c < cs[i - 2].o) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "two_crows", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 2; i < cs.length; i++) {
+      const hi = shape(cs[i - 2]), a = shape(cs[i - 1]), b = shape(cs[i]);
+      if (!hi || !a || !b || !hi.bullish || a.bullish || b.bullish) continue;
+      // two black bars after a high, the first gapping up and closing lower than
+      // the bar before it, the second opening higher still and closing lower
+      if (cs[i - 1].o > cs[i - 2].c && cs[i].o > cs[i - 1].o && cs[i].c < cs[i - 1].c) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "advance_block", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 2; i < cs.length; i++) {
+      const a = shape(cs[i - 2]), b = shape(cs[i - 1]), c = shape(cs[i]);
+      if (!a || !b || !c || !a.bullish || !b.bullish || !c.bullish) continue;
+      // three rising white bars whose bodies keep shrinking: the rally is running
+      // out of participants, so the vote fades it
+      if (b.body < a.body && c.body < b.body && cs[i].c > cs[i - 1].c && cs[i - 1].c > cs[i - 2].c) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "tweezer_bottom", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    for (let i = 1; i < cs.length; i++) {
+      if (Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      const a = shape(cs[i - 1]);
+      // two bars sharing a low within a tenth of an ATR: the level was tested
+      // twice and held, so the vote goes long
+      if (a && Math.abs(cs[i].l - cs[i - 1].l) <= 0.1 * atr[i]) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "tweezer_top", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    for (let i = 1; i < cs.length; i++) {
+      if (Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      if (Math.abs(cs[i].h - cs[i - 1].h) <= 0.1 * atr[i]) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "hikkake", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 4; i < cs.length; i++) {
+      // a false break: an inside bar, then a bar breaking one side of it, then a
+      // close back through the other side within three bars — the break trapped
+      // its traders and the vote follows the reversal
+      const inside = cs[i - 3].h <= cs[i - 4].h && cs[i - 3].l >= cs[i - 4].l;
+      if (!inside) continue;
+      const brokeUp = cs[i - 2].h > cs[i - 3].h;
+      if (brokeUp && cs[i].c < cs[i - 3].l) out[i] = -1;
+      else if (!brokeUp && cs[i].c > cs[i - 3].h) out[i] = 1;
+    }
+    return out;
+  }},
 ];

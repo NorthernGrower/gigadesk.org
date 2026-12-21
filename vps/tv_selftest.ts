@@ -39,6 +39,12 @@ const NEW = [
   "ha_deviation", "stopping_volume_retrace", "streak_extension",
   // mean reversion page 4 of the categories
   "reversal_band_reject", "rsi_bb_revert", "p_reversion",
+  // batch 13: Nison's candlestick vocabulary
+  "inverted_hammer", "dragonfly_doji", "long_legged_doji", "spinning_top",
+  "belt_hold_bullish", "belt_hold_bearish", "kicking_bullish", "kicking_bearish",
+  "rising_three_methods", "falling_three_methods", "three_inside_up",
+  "three_inside_down", "two_crows", "advance_block", "tweezer_bottom",
+  "tweezer_top", "hikkake",
 ];
 
 // ---- 1. the names are in the pool
