@@ -47,6 +47,9 @@ const FDR_Q = 0.1;
 
 interface Candle { t: number; o: number; h: number; l: number; c: number; v: number; }
 
+/** Every row of every board, so the tables can be rebuilt from one file. */
+const dump: { tf: string; hold: number; step: number; coins: number; rows: any[] }[] = [];
+
 /** The composed read as a candidate, so the engine is priced on the same ruler. */
 function engineIndicator(tf: string): Indicator {
   const table = WEIGHTS_BY_TF[tf];
@@ -143,6 +146,12 @@ for (const tf of timeframes) {
 
     const bps = (x: number) => (Number.isFinite(x) ? `${x >= 0 ? "+" : ""}${(x * 10000).toFixed(1)}` : "—");
     rows.sort((a, b) => (b.hold - a.hold) || (b.fit - a.fit));
+    // the tables are built from this file, so every row is kept, not just the
+    // thirty the report prints
+    dump.push({
+      tf, hold: H, step, coins: tapes.length,
+      rows: rows.map((r) => ({ name: r.name, family: r.family, fit: r.fit, hold: r.hold, q: (r as any).q, nFit: r.nFit, nHold: r.nHold })),
+    });
     lines.push(
       `### hold ${H} bars`,
       "",
@@ -191,5 +200,6 @@ lines.push(
   "",
 );
 await Deno.mkdir("vps/output", { recursive: true });
+await Deno.writeTextFile("vps/output/cross_sectional.json", JSON.stringify(dump, null, 2));
 await Deno.writeTextFile("vps/CROSS_SECTIONAL_RESULTS.md", lines.join("\n"));
 console.log(lines.join("\n"));
