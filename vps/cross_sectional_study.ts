@@ -1,0 +1,188 @@
+// vps/cross_sectional_study.ts — price every vote on the ruler the board uses.
+//
+// Every board in this folder ranks a vote by its TIME-SERIES hit rate: on one
+// coin, how often its vote was right a few bars later. The scanner's board is a
+// RANKING — rows sorted by score, the top taken — and that asks a different
+// question: at one moment, across coins, does the coin this vote likes do better
+// than the coin it dislikes? A vote can be right 54% of the time on every coin
+// and still order the coins in a way with no payoff difference.
+//
+// So this prices each vote on the cross-sectional ruler:
+//
+//   at each moment, mean forward return of the coins voting +1 minus the coins
+//   voting -1, over the same horizon. That is the spread a ranking built on this
+//   vote would have earned per trade. Then its mean over the fitted part and over
+//   the untouched quarter, with a t-statistic across moments.
+//
+// A vote is kept when its spread is positive on the fitted part AND on the
+// holdout AND clears FDR on its t. That is the filter the tables have never been
+// through.
+//
+//   deno run --allow-read vps/cross_sectional_study.ts --symbols <list> \
+//     --timeframes 4h,1h --hold 6 --step 6
+//
+// Read-only: reads the cache the other studies built. No keys, no orders.
+import { INDICATORS, type Indicator } from "../base44/shared/ranking_indicators.ts";
+import { WEIGHTS_BY_TF } from "../base44/shared/direction.ts";
+import { benjaminiHochberg, mean, stdev } from "./significance.ts";
+
+const COST = 0.0068;
+
+function argValue(flag: string, fallback: string): string {
+  const i = Deno.args.indexOf(flag);
+  return i >= 0 && Deno.args[i + 1] ? Deno.args[i + 1] : fallback;
+}
+const hasFlag = (f: string) => Deno.args.includes(f);
+const symbols = hasFlag("--symbols")
+  ? argValue("--symbols", "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean)
+  : ["BTCUSDT", "ETHUSDT", "BNBUSDT", "XRPUSDT", "SOLUSDT"];
+const timeframes = hasFlag("--timeframes")
+  ? argValue("--timeframes", "").split(",").map((s) => s.trim())
+  : ["4h"];
+const step = Number(argValue("--step", "6")) || 6;
+const HORIZONS = argValue("--hold", "6").split(",").map((s) => Number(s.trim())).filter((n) => n > 0);
+const MIN_SIDE = 3;
+const FDR_Q = 0.1;
+
+interface Candle { t: number; o: number; h: number; l: number; c: number; v: number; }
+
+/** The composed read as a candidate, so the engine is priced on the same ruler. */
+function engineIndicator(tf: string): Indicator {
+  const table = WEIGHTS_BY_TF[tf];
+  const members = table.map(([name, w]) => ({ w, votes: INDICATORS.find((i) => i.name === name)!.votes }));
+  return {
+    name: `v3_engine_${tf}`,
+    family: "engine",
+    votes: (cs) => {
+      const series = members.map((m) => m.votes(cs));
+      const out = new Int8Array(cs.length);
+      for (let i = 0; i < cs.length; i++) {
+        let s = 0;
+        for (let k = 0; k < members.length; k++) s += members[k].w * series[k][i];
+        out[i] = s >= 20 ? 1 : s <= -20 ? -1 : 0;
+      }
+      return out;
+    },
+  };
+}
+
+const lines: string[] = [
+  "# The pool on the cross-sectional ruler",
+  "",
+  `Generated: ${new Date().toISOString()} · ${symbols.length} coins · step ${step} bars · ` +
+    `horizons ${HORIZONS.join("/")} · cost ${COST * 10000} bps · fitted 0-75% of bars, holdout the rest`,
+  "",
+  "The scanner's board is a ranking. This prices each vote by what a ranking built",
+  "on it would have earned: the mean forward return of the coins it votes long",
+  "minus the coins it votes short, at the same moment. A vote that is right on",
+  "every coin but orders them badly shows nothing here — which is the point.",
+  "",
+];
+
+for (const tf of timeframes) {
+  const tapes: { symbol: string; candles: Candle[]; closes: number[] }[] = [];
+  for (const s of symbols) {
+    try {
+      const cs: Candle[] = JSON.parse(await Deno.readTextFile(`vps/output/cache/${s}_${tf}.json`));
+      if (cs.length > 500) tapes.push({ symbol: s, candles: cs, closes: cs.map((c) => c.c) });
+    } catch { /* not cached */ }
+  }
+  if (tapes.length < 8) { lines.push(`## ${tf}`, "", `only ${tapes.length} coins cached — skipped`, ""); continue; }
+
+  const cands: Indicator[] = [...INDICATORS];
+  if (WEIGHTS_BY_TF[tf]) cands.push(engineIndicator(tf));
+  lines.push(`## ${tf}`, "", `${tapes.length} coins · ${cands.length} candidates`, "");
+
+  for (const H of HORIZONS) {
+    // every candidate's vote series, per coin, computed once
+    const votes = new Map<string, Int8Array[]>();
+    for (const ind of cands) votes.set(ind.name, tapes.map((t) => ind.votes(t.candles)));
+
+    interface Row { name: string; family: string; fit: number; hold: number; pFit: number; pHold: number; nFit: number; nHold: number; }
+    const rows: Row[] = [];
+
+    for (const ind of cands) {
+      const series = votes.get(ind.name)!;
+      const spreads = { fit: [] as number[], hold: [] as number[] };
+      const n = Math.min(...tapes.map((t) => t.closes.length));
+      const cut = Math.floor(n * 0.75);
+      for (let t = 500; t + H < n; t += step) {
+        const longs: number[] = [], shorts: number[] = [];
+        for (let ci = 0; ci < tapes.length; ci++) {
+          const v = series[ci][t];
+          if (v === 0) continue;
+          const r = tapes[ci].closes[t + H] / tapes[ci].closes[t] - 1;
+          if (v === 1) longs.push(r); else shorts.push(r);
+        }
+        if (longs.length < MIN_SIDE || shorts.length < MIN_SIDE) continue;
+        // a ranking built on this vote goes long the +1s and short the -1s, so
+        // the spread is (mean long return) - (mean short return), less the round
+        // trip on both legs
+        const spread = (mean(longs) - mean(shorts)) - 2 * COST;
+        (t < cut ? spreads.fit : spreads.hold).push(spread);
+      }
+      const stat = (xs: number[]) => {
+        if (xs.length < 8) return { m: NaN, p: 1, n: xs.length };
+        const m = mean(xs);
+        const sd = stdev(xs);
+        const se = sd / Math.sqrt(xs.length);
+        const tStat = se > 0 ? m / se : 0;
+        // one-sided: is the spread above zero
+        const p = 0.5 * (1 - erf(tStat / Math.SQRT2));
+        return { m, p, n: xs.length };
+      };
+      const f = stat(spreads.fit), h = stat(spreads.hold);
+      rows.push({ name: ind.name, family: ind.family, fit: f.m, hold: h.m, pFit: f.p, pHold: h.p, nFit: f.n, nHold: h.n });
+    }
+
+    const bh = benjaminiHochberg(rows.map((r) => (Number.isFinite(r.pFit) ? r.pFit : 1)), FDR_Q);
+    rows.forEach((r, i) => { r.pFit = r.pFit; (r as any).q = bh.qvalue[i]; });
+
+    const bps = (x: number) => (Number.isFinite(x) ? `${x >= 0 ? "+" : ""}${(x * 10000).toFixed(1)}` : "—");
+    rows.sort((a, b) => (b.hold - a.hold) || (b.fit - a.fit));
+    lines.push(
+      `### hold ${H} bars`,
+      "",
+      `kept on this ruler (spread positive fitted AND holdout, q ≤ ${FDR_Q} fitted): ` +
+        `**${rows.filter((r) => r.fit > 0 && r.hold > 0 && (r as any).q <= FDR_Q).length} of ${rows.length}**`,
+      "",
+      "| Vote | Family | Spread fit (bps) | Spread hold (bps) | q (fit) | moments |",
+      "| --- | --- | ---: | ---: | ---: | ---: |",
+    );
+    for (const r of rows.slice(0, 30)) {
+      lines.push(`| ${r.name} | ${r.family} | ${bps(r.fit)} | ${bps(r.hold)} | ${(r as any).q.toFixed(3)} | ${r.nFit}/${r.nHold} |`);
+    }
+    lines.push(
+      "",
+      `The composed read: ${bps(rows.find((r) => r.family === "engine")?.fit ?? NaN)} bps fitted, ` +
+        `${bps(rows.find((r) => r.family === "engine")?.hold ?? NaN)} bps on the holdout.`,
+      "",
+    );
+  }
+}
+
+function erf(x: number): number {
+  const s = Math.sign(x);
+  const a = Math.abs(x);
+  const t = 1 / (1 + 0.3275911 * a);
+  const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a);
+  return s * y;
+}
+
+lines.push(
+  "## How to read this",
+  "",
+  "- The spread is per trade, in basis points, after two round trips (both legs of",
+  "  the pair): what a long-short ranking built on that one vote would have made.",
+  "  It is not the same number as that vote's own edge, and a vote can be positive",
+  "  on one ruler and zero on the other.",
+  "- q is Benjamini-Hochberg across every candidate on the board, so the width of",
+  "  the search is paid for.",
+  "- These moments overlap in time, so the t-statistic overstates its own precision;",
+  "  read q as a screen, not a proof. The holdout column is the real check.",
+  "- Nothing here places an order.",
+  "",
+);
+await Deno.mkdir("vps/output", { recursive: true });
+await Deno.writeTextFile("vps/CROSS_SECTIONAL_RESULTS.md", lines.join("\n"));
+console.log(lines.join("\n"));
