@@ -1,21 +1,20 @@
-// vps/scanner_measured_study.ts — does the measured direction read improve the scanner's hit rate?
+// vps/scanner_measured_study.ts — does the measured read, as its own vote, improve the scanner?
 //
-// The scanner's score carries the measured direction read on 1h, 4h and 1d
-// (strategy.ts: directionRead from the wide tape's tables, an additive nudge of
-// at most ±8 points — never a gate, never a side change). The tables were
-// measured at 54.1% (1h) and 53.3% (4h) hit rates and pay +0.934% a trade on
-// the daily, but the scanner's own score has never been measured with the
-// nudge in and out on the same bars. This pass replays analyzeCoin both ways:
-// the same picks, the same sides, scored with and without the read, and asks
-// the only question the desk cares about — does the picked side actually happen?
+// The scanner's score now weighs the measured direction read as a sixth
+// category on 1h, 4h and 1d (strategy.ts: MEASURED_WEIGHT = 0.2 — the five
+// desks scaled to 0.8, the read's own category at 0.2). It moves a side's
+// score by up to 20 points and can change the side the scanner picks; the
+// earlier nudge (±8 points, side never changed) moved nothing. This pass
+// replays analyzeCoin both ways on the same bars and asks the question the
+// desk cares about — does the picked side actually happen?
 //
-// For each pick the hit is the close H bars later on the picked side of the
+// For each pick the hit is the close 12 bars later on the picked side of the
 // signal close; the return is side-adjusted and net of the 68 bps round trip.
-// The comparison that means something is the set the scanner flags (score at or
-// over the signal bar) and the top tenth it ranks — the read can only help by
-// moving picks in and out of those, since it never changes the side.
+// The comparison is the set the scanner flags (score at or over the signal
+// bar), the hot tier, the top tenth it ranks, and the read's own vote when
+// it is decisive (|score| >= 20).
 //
-//   deno run --allow-read --allow-write vps/scanner_measured_study.ts --timeframes 4h,1h
+//   deno run --allow-read --allow-write vps/scanner_measured_study.ts --timeframes 4h,1h,1d
 //
 // Read-only: it reads the cache the significance pass built; no keys, no orders.
 import { analyzeCoin } from "../base44/shared/strategy.ts";
@@ -27,6 +26,7 @@ const STEP: Record<string, number> = { "1h": 30, "4h": 12, "1d": 2 }; // bars be
 const HOLD = 12; // bars after the signal the pick is judged on
 const SIGNAL_BAR = 62; // the score persistSignals flags at
 const TIER = 70; // the hot tier
+const VOTE = 20; // the direction read's own vote threshold
 const SPLITS = ["train", "val", "oos"] as const;
 
 function argValue(flag: string, fallback: string): string {
@@ -45,20 +45,23 @@ interface Candle { t: number; o: number; h: number; l: number; c: number; v: num
 type Split = (typeof SPLITS)[number];
 interface Pick {
   split: Split;
-  side: number;
   scoreBase: number;
   scoreRead: number;
-  points: number;
-  hit: number;
-  ret: number;
+  hitBase: number;
+  hitRead: number;
+  retBase: number;
+  retRead: number;
+  readScore: number;
+  readVoteHit: number;
+  readVoteRet: number;
 }
 
-function summary(rows: Pick[]) {
+function summary(rows: Pick[], by: "base" | "read") {
   if (!rows.length) return { n: 0, hit: 0, net: 0 };
   let hits = 0, net = 0;
   for (const r of rows) {
-    hits += r.hit;
-    net += r.ret - COST;
+    hits += by === "base" ? r.hitBase : r.hitRead;
+    net += (by === "base" ? r.retBase : r.retRead) - COST;
   }
   return { n: rows.length, hit: (hits / rows.length) * 100, net: (net / rows.length) * 100 };
 }
@@ -66,17 +69,18 @@ const fmt = (s: { n: number; hit: number; net: number }) =>
   `n=${String(s.n).padStart(5)} hit=${s.hit.toFixed(2).padStart(6)}%  net=${s.net.toFixed(3).padStart(7)}%`;
 
 const lines: string[] = [
-  "# Does the measured direction read improve the scanner's hit rate?",
+  "# Does the measured direction read, as its own vote, improve the scanner?",
   "",
   `Generated: ${new Date().toISOString()} · ${symbols.length} coins · Binance public klines`,
-  `from the shared cache, no keys, no orders · score read with the measured direction`,
-  `read on 1h/4h only against the same score without it, on the same bars · hit = the`,
-  `close ${HOLD} bars later on the picked side of the signal close · return net of 68 bps`,
+  "from the shared cache, no keys, no orders · score with the read as its own vote",
+  "(a sixth category on 1h/4h/1d, weight 0.2) against the same score without it, on",
+  `the same bars, each set's hit measured on its own picked side · hit = the close ${HOLD} bars`,
+  "later on the picked side of the signal close · return net of 68 bps",
   "",
 ];
 const json: Record<string, unknown> = {
   generated_at: new Date().toISOString(), window: WINDOW, hold: HOLD,
-  signal_bar: SIGNAL_BAR, tier: TIER, cost: COST, timeframes: {},
+  signal_bar: SIGNAL_BAR, tier: TIER, read_vote: VOTE, cost: COST, timeframes: {},
 };
 
 for (const tf of timeframes) {
@@ -102,17 +106,24 @@ for (const tf of timeframes) {
       if (!base) continue;
       const read = analyzeCoin(coin, window, { ...ctx, timeframe: tf });
       if (!read) continue;
-      const side = base.side === "short" ? -1 : 1;
+      const sideBase = base.side === "short" ? -1 : 1;
+      const sideRead = read.side === "short" ? -1 : 1;
       const move = bars[i + HOLD].c / bars[i].c - 1;
+      const readScore = Number(read.measured_read?.score) || 0;
+      const readVote = Math.abs(readScore) >= VOTE ? Math.sign(readScore) : 0;
       const frac = (i - tapeStart) / (bars.length - HOLD - tapeStart);
       const split: Split = frac < 0.5 ? "train" : frac < 0.75 ? "val" : "oos";
       picks.push({
-        split, side,
+        split,
         scoreBase: base.score,
         scoreRead: read.score,
-        points: Number(read.measured_read?.points) || 0,
-        hit: side * move > 0 ? 1 : 0,
-        ret: side * move,
+        hitBase: sideBase * move > 0 ? 1 : 0,
+        hitRead: sideRead * move > 0 ? 1 : 0,
+        retBase: sideBase * move,
+        retRead: sideRead * move,
+        readScore,
+        readVoteHit: readVote === 0 ? 0 : readVote * move > 0 ? 1 : 0,
+        readVoteRet: readVote === 0 ? 0 : readVote * move,
       });
     }
   }
@@ -121,21 +132,20 @@ for (const tf of timeframes) {
   lines.push(`## ${tf} — ${coinCount} coins, ${picks.length} picks`, "");
   lines.push("| Set | Scored | Split | n | Hit rate | Net / trade |", "| --- | --- | --- | ---: | ---: | ---: |");
 
-  const defs: [string, (p: Pick, get: (p: Pick) => number) => boolean][] = [
+  const defs: [string, (p: Pick, by: "base" | "read") => boolean][] = [
     ["flagged", () => true],
-    [`flag (score >= ${SIGNAL_BAR})`, (p, get) => get(p) >= SIGNAL_BAR],
-    [`hot (score >= ${TIER})`, (p, get) => get(p) >= TIER],
+    [`flag (score >= ${SIGNAL_BAR})`, (p, by) => (by === "base" ? p.scoreBase : p.scoreRead) >= SIGNAL_BAR],
+    [`hot (score >= ${TIER})`, (p, by) => (by === "base" ? p.scoreBase : p.scoreRead) >= TIER],
   ];
   const out: Record<string, unknown> = {};
   for (const [label, keep] of defs) {
     const rows: Record<string, unknown> = {};
     for (const by of ["base", "read"] as const) {
-      const get = (p: Pick) => (by === "base" ? p.scoreBase : p.scoreRead);
-      const set = picks.filter((p) => keep(p, get));
+      const set = picks.filter((p) => keep(p, by));
       rows[by] = {};
       for (const s of [...SPLITS, "all"] as (Split | "all")[]) {
         const sub = set.filter((p) => s === "all" || p.split === s);
-        const sum = summary(sub);
+        const sum = summary(sub, by);
         (rows[by] as Record<string, unknown>)[s] = sum;
         lines.push(`| ${label} | ${by} | ${s} | ${sum.n} | ${sum.hit.toFixed(2)}% | ${sum.net.toFixed(3)}% |`);
       }
@@ -144,22 +154,29 @@ for (const tf of timeframes) {
     lines.push("");
   }
 
-  // the read's own agreement: picks where it points with the side against those
-  // where it argues against it — the one per-pick check the nudge rests on
-  const withRead = picks.filter((p) => p.points !== 0);
-  lines.push(`### The measured read's direction on these picks`, "");
-  lines.push("| Read | n | Hit rate | Net / trade |", "| --- | ---: | ---: | ---: |");
-  for (const [label, keep] of [
-    ["supports the side", (p: Pick) => p.points > 0],
-    ["argues against the side", (p: Pick) => p.points < 0],
-  ] as [string, (p: Pick) => boolean][]) {
-    const s = summary(withRead.filter(keep));
-    lines.push(`| ${label} | ${s.n} | ${s.hit.toFixed(2)}% | ${s.net.toFixed(3)}% |`);
+  // the read's own vote: the picks where the direction read is decisive
+  const voted = picks.filter((p) => Math.abs(p.readScore) >= VOTE);
+  lines.push(`### The read's own vote (|score| >= ${VOTE})`, "");
+  lines.push("| Scored | n | Hit rate | Net / trade |", "| --- | ---: | ---: | ---: |");
+  const voteSummary = (rows: Pick[]) => {
+    if (!rows.length) return { n: 0, hit: 0, net: 0 };
+    let hits = 0, net = 0;
+    for (const r of rows) { hits += r.readVoteHit; net += r.readVoteRet - COST; }
+    return { n: rows.length, hit: (hits / rows.length) * 100, net: (net / rows.length) * 100 };
+  };
+  for (const s of [...SPLITS, "all"] as (Split | "all")[]) {
+    const sum = voteSummary(voted.filter((p) => s === "all" || p.split === s));
+    lines.push(`| the read's side | ${s} | ${sum.n} | ${sum.hit.toFixed(2)}% | ${sum.net.toFixed(3)}% |`);
+  }
+  for (const s of [...SPLITS, "all"] as (Split | "all")[]) {
+    const sub = picks.filter((p) => (s === "all" || p.split === s) && Math.abs(p.readScore) >= VOTE);
+    const sum = summary(sub, "read");
+    lines.push(`| the scanner, read in | ${s} | ${sum.n} | ${sum.hit.toFixed(2)}% | ${sum.net.toFixed(3)}% |`);
   }
   lines.push("");
 
   // the ranking question: the top tenth by score, which the read re-orders
-  lines.push(`### The top tenth by score`, "");
+  lines.push("### The top tenth by score", "");
   lines.push("| Scored | Split | n | Hit rate | Net / trade |", "| --- | --- | ---: | ---: | ---: |");
   const topTenth: Record<string, unknown> = {};
   for (const by of ["base", "read"] as const) {
@@ -168,7 +185,7 @@ for (const tf of timeframes) {
     for (const s of [...SPLITS, "all"] as (Split | "all")[]) {
       const sub = picks.filter((p) => s === "all" || p.split === s).sort((a, b) => get(b) - get(a));
       const top = sub.slice(0, Math.max(1, Math.floor(sub.length / 10)));
-      const sum = summary(top);
+      const sum = summary(top, by);
       res[s] = sum;
       lines.push(`| ${by} | ${s} | ${sum.n} | ${sum.hit.toFixed(2)}% | ${sum.net.toFixed(3)}% |`);
     }
@@ -176,10 +193,10 @@ for (const tf of timeframes) {
   }
   lines.push("");
 
-  const b62 = summary(picks.filter((p) => p.scoreBase >= SIGNAL_BAR));
-  const r62 = summary(picks.filter((p) => p.scoreRead >= SIGNAL_BAR));
-  const b70 = summary(picks.filter((p) => p.scoreBase >= TIER));
-  const r70 = summary(picks.filter((p) => p.scoreRead >= TIER));
+  const b62 = summary(picks.filter((p) => p.scoreBase >= SIGNAL_BAR), "base");
+  const r62 = summary(picks.filter((p) => p.scoreRead >= SIGNAL_BAR), "read");
+  const b70 = summary(picks.filter((p) => p.scoreBase >= TIER), "base");
+  const r70 = summary(picks.filter((p) => p.scoreRead >= TIER), "read");
   lines.push(
     `The scanned set (score >= ${SIGNAL_BAR}): base ${fmt(b62)} → read ${fmt(r62)} ` +
       `(hit ${(r62.hit - b62.hit >= 0 ? "+" : "")}${(r62.hit - b62.hit).toFixed(2)} pts).`,
@@ -190,9 +207,13 @@ for (const tf of timeframes) {
 
   (json.timeframes as Record<string, unknown>)[tf] = {
     coins: coinCount, picks: picks.length, sets: out, top_tenth: topTenth,
-    read_direction: {
-      with: summary(withRead.filter((p) => p.points > 0)),
-      against: summary(withRead.filter((p) => p.points < 0)),
+    read_vote: {
+      all: voteSummary(voted),
+      splits: Object.fromEntries(SPLITS.map((s) => [s, voteSummary(voted.filter((p) => p.split === s))])),
+      scanner_read_in: Object.fromEntries([...SPLITS, "all"].map((s) => [
+        s,
+        summary(picks.filter((p) => (s === "all" || p.split === s) && Math.abs(p.readScore) >= VOTE), "read"),
+      ])),
     },
   };
 }
@@ -200,15 +221,14 @@ for (const tf of timeframes) {
 lines.push(
   "## How to read this",
   "",
-  "- A pick's side is the scanner's, and the measured read never changes a side; it",
-  "  only moves the score by at most ±8 points. So only the sets the score flags or",
-  "  ranks can show a difference — the flagged set and the top tenth.",
-  "- Hit is whether the close 12 bars later was on the picked side of the signal",
-  "  close. Net is the side-adjusted return over those 12 bars, less the 68 bps",
-  "  round trip.",
-  "- The measured read supports the side when its points are positive on the pick",
-  "  (the read agrees with the scanner), and argues against it when they are",
-  "  negative. A scanner pick is never gated on it.",
+  "- On 1h, 4h and 1d the measured read is its own vote: the five desks scaled",
+  "  to 0.8, the read's category at 0.2 — so it moves a side's score by up to 20",
+  "  points and can change the side the scanner picks. On every other timeframe",
+  "  the desks stand alone, exactly as before.",
+  "- A set scored `base` is the scanner's desks alone; `read` is the scanner",
+  "  with the read's vote in. Each set's hit is measured on its own picked side.",
+  "- The read's own vote is the side the direction read alone picks when its",
+  "  score is at or over ±20 — the same thresholds the direction tables use.",
   "",
   "This is measurement, not a signal. It places no orders and holds no keys.",
 );

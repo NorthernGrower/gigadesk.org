@@ -39,11 +39,12 @@ const r2 = (n, d = 2) => {
 };
 const opt = (v, d = 2) => (v == null || !Number.isFinite(v) ? null : r2(v, d));
 
-// The measured direction read's weight in the scanner's score: the read is
-// the wide tape's 1h and 4h tables (direction.ts), and a full ±100 read moves
-// the chosen side's score by at most this many points. It is an additive vote
-// like a confirmed chart pattern's ±4, never a gate.
-export const MEASURED_POINTS = 8;
+// The measured direction read is its own vote in the scanner's score: a sixth
+// category weighted at MEASURED_WEIGHT, the five desks scaled to the rest, so a
+// full ±100 read moves a side's score by up to 20 points and can change the
+// side the scanner picks. It is the wide tape's 1h, 4h and 1d tables
+// (direction.ts); on a timeframe it is not measured the desks stand alone.
+export const MEASURED_WEIGHT = 0.2;
 
 export function gradeFor(score) {
   if (score >= 85) return "A+";
@@ -476,8 +477,9 @@ function scoreSide(dir, m) {
 /**
  * Scores one coin on one timeframe for both directions and returns the setup
  * with the entry, target, stop and the reasons behind the ranking. On 1h, 4h
- * and 1d the measured direction read (direction.ts) nudges the chosen side's
- * score by at most ±MEASURED_POINTS; on every other timeframe it is not read.
+ * and 1d the measured direction read (direction.ts) is a sixth category
+ * weighted at MEASURED_WEIGHT — a side score and a side choice; on every other
+ * timeframe the desks stand alone.
  */
 export function analyzeCoin(coin, candles, ctx = {}) {
   const closes = candles.map((c) => c.c);
@@ -694,8 +696,23 @@ export function analyzeCoin(coin, candles, ctx = {}) {
     breakoutAge: ageShort,
   });
 
-  const side = longRead.score >= shortRead.score ? "long" : "short";
+  // the measured direction read is its own vote, not a nudge: a sixth category
+  // weighted at MEASURED_WEIGHT, the five desks scaled to the rest. Its
+  // category is 50 when silent and 0-100 as it agrees or not, so a full ±100
+  // read moves a side by 20 points and can change the side; on a timeframe it
+  // is not measured the desks stand alone, exactly as before.
+  const readLong = measured ? 50 + 0.5 * measured.score : 50;
+  const readShort = measured ? 50 - 0.5 * measured.score : 50;
+  const longSide = measured
+    ? longRead.score * (1 - MEASURED_WEIGHT) + readLong * MEASURED_WEIGHT
+    : longRead.score;
+  const shortSide = measured
+    ? shortRead.score * (1 - MEASURED_WEIGHT) + readShort * MEASURED_WEIGHT
+    : shortRead.score;
+  const side = longSide >= shortSide ? "long" : "short";
   const chosen = side === "long" ? longRead : shortRead;
+  const baseScore = side === "long" ? longSide : shortSide;
+  const readCategory = side === "long" ? readLong : readShort;
   const levels = side === "long" ? longLevels : shortLevels;
   // the pattern guide's rule: a chart pattern is not activated until its
   // breakout, so only a confirmed one is allowed to move the score, and only the
@@ -703,11 +720,7 @@ export function analyzeCoin(coin, candles, ctx = {}) {
   // panel shows it — never a signal.
   const patternSide = chart.confirmed && chart.bias !== "neutral" ? (chart.bias === "bullish" ? 1 : -1) : 0;
   const patternAdj = patternSide === 0 ? 0 : patternSide === (side === "long" ? 1 : -1) ? 4 : -4;
-  // the measured direction read moves the score the scanner ranks and gates
-  // on: with the side it adds, against it takes away
-  const measuredPts = measured ? Math.round((measured.score / 100) * MEASURED_POINTS) : 0;
-  const measuredAdj = side === "long" ? measuredPts : -measuredPts;
-  const score = clamp(Math.round(chosen.score + patternAdj + measuredAdj), 0, 100);
+  const score = clamp(Math.round(baseScore + patternAdj), 0, 100);
   if (patternAdj) {
     chosen.reasons.unshift(
       `${chart.name} breakout ${patternAdj > 0 ? "supports" : "argues against"} the ${side}${
@@ -715,9 +728,9 @@ export function analyzeCoin(coin, candles, ctx = {}) {
       }`,
     );
   }
-  if (measuredAdj) {
+  if (measured && measured.score !== 0) {
     chosen.reasons.unshift(
-      `The measured ${timeframe} direction read ${measuredAdj > 0 ? "supports" : "argues against"} the ${side} (${measured.score > 0 ? "+" : ""}${r2(measured.score, 1)})`,
+      `The measured ${timeframe} direction read ${readCategory > 50 ? "supports" : "argues against"} the ${side} (${measured.score > 0 ? "+" : ""}${r2(measured.score, 1)})`,
     );
   }
   const roomPct = side === "long" ? roomUpPct : roomDownPct;
@@ -789,7 +802,8 @@ export function analyzeCoin(coin, candles, ctx = {}) {
         direction: measured.direction,
         score: measured.score,
         conviction: measured.conviction,
-        points: measuredAdj,
+        weight: MEASURED_WEIGHT,
+        category: r2(readCategory, 1),
       }
       : null,
     fib_phase: chosen.fib && chosen.fib.phase !== "none" ? chosen.fib.phase : null,
