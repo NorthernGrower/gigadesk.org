@@ -3833,4 +3833,107 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // trend analysis page 2 (2026-12-22): Directional Activity Occupancy Map
+  // [Pineify] — each bar's step is counted (occupancy: up bars minus down
+  // bars over the active bars) and weighted (contribution: up distance minus
+  // down distance over the path) in one 20-bar window, with a dead zone of
+  // 0.25 of the prior ATR; the vote is the side when both agree past 0.3,
+  // held until either falls under 0.15.
+  { name: "dir_occupancy", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const W = 20, ATR_LEN = 14, DZ = 0.25, ENTER = 0.3, EXIT = 0.15;
+    const atr = atrWilder(cs, ATR_LEN);
+    const dir = new Int8Array(cs.length);
+    const dist = new Array<number>(cs.length).fill(0);
+    for (let i = 1; i < cs.length; i++) {
+      const a = atr[i - 1];
+      if (!(a > 0) || !(cs[i].c > 0) || !(cs[i - 1].c > 0)) continue;
+      const th = DZ * a;
+      const ch = cs[i].c - cs[i - 1].c;
+      dir[i] = ch > th ? 1 : ch < -th ? -1 : 0;
+      dist[i] = Math.abs(ch);
+    }
+    let state = 0;
+    for (let i = W; i < cs.length; i++) {
+      let up = 0, dn = 0, upD = 0, dnD = 0, act = 0;
+      let ok = true;
+      for (let w = i - W + 1; w <= i; w++) {
+        if (!(atr[w - 1] > 0)) { ok = false; break; }
+        if (dir[w] === 1) { up++; upD += dist[w]; act++; }
+        else if (dir[w] === -1) { dn++; dnD += dist[w]; act++; }
+      }
+      if (!ok || act === 0) { state = 0; continue; }
+      const occ = (up - dn) / act;
+      const path = upD + dnD;
+      const con = path > 0 ? (upD - dnD) / path : 0;
+      const agree = occ > 0 && con > 0 ? 1 : occ < 0 && con < 0 ? -1 : 0;
+      const broad = agree !== 0 && Math.abs(occ) >= ENTER && Math.abs(con) >= ENTER;
+      if (state === 0) state = broad ? agree : 0;
+      else if (agree !== state) state = broad ? agree : 0;
+      else if (Math.abs(occ) < EXIT || Math.abs(con) < EXIT) state = 0;
+      out[i] = state;
+    }
+    return out;
+  }},
+  // Cold Ribbon Auto (thelimabeanman), its default Structure mode — the two
+  // edges are EMA 12 and 25 and the swing is a three-ATR closing trail; the
+  // band switches when the swing agrees with price and both EMAs lined up, a
+  // close at least one ATR beyond the slow EMA, or a close-to-close move of
+  // three ATR. It holds through a pullback until the trail is broken.
+  { name: "cold_ribbon_structure", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const FAST = 12, SLOW = 25, ATR_LEN = 14, TRAIL = 3;
+    const closes = cs.map((c) => c.c);
+    const ef = emaSeries(closes, FAST);
+    const es = emaSeries(closes, SLOW);
+    const atr = atrWilder(cs, ATR_LEN);
+    let state = 0;
+    let swing = 0;
+    let hi = NaN, lo = NaN;
+    for (let i = 1; i < cs.length; i++) {
+      const a = atr[i - 1];
+      if (!(a > 0)) continue;
+      const c = closes[i];
+      if (swing === 1) {
+        hi = Math.max(hi, c);
+        if (c < hi - TRAIL * a) { swing = -1; lo = c; hi = NaN; }
+      } else if (swing === -1) {
+        lo = Math.min(lo, c);
+        if (c > lo + TRAIL * a) { swing = 1; hi = c; lo = NaN; }
+      }
+      let up = false, dn = false;
+      if (ef[i] != null && es[i] != null) {
+        up = c > ef[i]! && ef[i]! > es[i]!;
+        dn = c < ef[i]! && ef[i]! < es[i]!;
+        if (c > es[i]! + a) up = true;
+        if (c < es[i]! - a) dn = true;
+      }
+      if (c - closes[i - 1] >= TRAIL * a) up = true;
+      if (closes[i - 1] - c >= TRAIL * a) dn = true;
+      if (swing === 0) swing = up && !dn ? 1 : dn && !up ? -1 : 0;
+      if (swing === 1 && up && state !== 1) state = 1;
+      else if (swing === -1 && dn && state !== -1) state = -1;
+      if (state === 1 && swing === -1) state = -1;
+      else if (state === -1 && swing === 1) state = 1;
+      out[i] = state;
+    }
+    return out;
+  }},
+  // Trend Volume Profile & Reversal Signals [AlgoAlpha] — a rolling VWAP
+  // (20 bars) above an EMA(9) of itself is a bullish trend, below a bearish
+  // one; the trend is a state kept until the VWAP crosses its signal line.
+  { name: "tvp_trend", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const VW = 20, SIG = 9;
+    const vw = vwapSeries(cs, VW);
+    const sig = emaOfSparse(vw.map((x) => (Number.isFinite(x) ? x : null)), SIG);
+    let state = 0;
+    for (let i = 0; i < cs.length; i++) {
+      if (!Number.isFinite(vw[i]) || sig[i] == null) continue;
+      if (vw[i] > sig[i]!) state = 1;
+      else if (vw[i] < sig[i]!) state = -1;
+      out[i] = state;
+    }
+    return out;
+  }},
 ];

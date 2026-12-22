@@ -60,6 +60,8 @@ const NEW = [
   "fracdiff_momentum", "aedo_revert", "sr_retest_break",
   // batch 19: the mean-reversion category, page 6
   "aft_cci", "knn_reversion", "kas_vwap_revert",
+  // batch 20: the trend-analysis category, page 2
+  "dir_occupancy", "cold_ribbon_structure", "tvp_trend",
 ];
 
 // ---- 1. the names are in the pool
@@ -1115,6 +1117,59 @@ for (const name of NEW) {
   dn[110] = { t: 110 * 3600000, o: 100, h: 107, l: 100, c: 106.5, v: 100 };
   dn[111] = { t: 111 * 3600000, o: 106.5, h: 106, l: 102.5, c: 103, v: 100 };
   assert(byName.get("kas_vwap_revert")!.votes(dn)[111] === -1, "a new high that closes back inside the inner band votes short");
+}
+
+// ---- 63. dir_occupancy: broad bar count and path weight agreeing is the side
+{
+  const mk = (step: number): Candle[] =>
+    Array.from({ length: 120 }, (_, i) => {
+      const c = 100 + step * i;
+      return {
+        t: i * 3600000, o: c - step, h: Math.max(c, c - step) + 0.1,
+        l: Math.min(c, c - step) - 0.1, c, v: 10,
+      };
+    });
+  assert(byName.get("dir_occupancy")!.votes(mk(1))[119] === 1, "a steady climb votes long");
+  assert(byName.get("dir_occupancy")!.votes(mk(-1))[119] === -1, "a steady fall votes short");
+  const flat: Candle[] = Array.from({ length: 120 }, (_, i) => {
+    const c = 100 + (i % 2 ? 0.5 : -0.5);
+    return { t: i * 3600000, o: c, h: c + 0.1, l: c - 0.1, c, v: 10 };
+  });
+  assert(byName.get("dir_occupancy")!.votes(flat)[119] === 0, "chop with no agreement votes nothing");
+}
+
+// ---- 64. cold_ribbon_structure: the three-ATR trail holds the side until it breaks
+{
+  const up: Candle[] = Array.from({ length: 120 }, (_, i) => {
+    const c = 100 + i;
+    return { t: i * 3600000, o: c - 1, h: c + 0.1, l: c - 1.1, c, v: 10 };
+  });
+  const uv = byName.get("cold_ribbon_structure")!.votes(up);
+  assert(uv[119] === 1, "a steady climb is long");
+  const breakDn = up.concat([{ t: 120 * 3600000, o: 219, h: 219.1, l: 213, c: 213.5, v: 10 }]);
+  assert(byName.get("cold_ribbon_structure")!.votes(breakDn)[120] === -1, "a close three ATR down turns it short");
+  const dn: Candle[] = Array.from({ length: 120 }, (_, i) => {
+    const c = 300 - i;
+    return { t: i * 3600000, o: c + 1, h: c + 1.1, l: c - 0.1, c, v: 10 };
+  });
+  assert(byName.get("cold_ribbon_structure")!.votes(dn)[119] === -1, "a steady fall is short");
+  const breakUp = dn.concat([{ t: 120 * 3600000, o: 181, h: 187, l: 180.9, c: 186.5, v: 10 }]);
+  assert(byName.get("cold_ribbon_structure")!.votes(breakUp)[120] === 1, "a close three ATR up turns it long");
+}
+
+// ---- 65. tvp_trend: the rolling VWAP over its own signal line is the trend
+{
+  const mk = (step: number): Candle[] =>
+    Array.from({ length: 80 }, (_, i) => {
+      const c = 100 + step * i;
+      return { t: i * 3600000, o: c - step, h: Math.max(c, c - step) + 0.1, l: Math.min(c, c - step) - 0.1, c, v: 10 };
+    });
+  assert(byName.get("tvp_trend")!.votes(mk(1))[79] === 1, "a rising rolling VWAP over its signal line votes long");
+  assert(byName.get("tvp_trend")!.votes(mk(-1))[79] === -1, "a falling one votes short");
+  const flat: Candle[] = Array.from({ length: 80 }, (_, i) => ({
+    t: i * 3600000, o: 100, h: 100.1, l: 99.9, c: 100, v: 10,
+  }));
+  assert(byName.get("tvp_trend")!.votes(flat)[79] === 0, "a flat tape has no trend");
 }
 
 console.log("tv selftest passed");
