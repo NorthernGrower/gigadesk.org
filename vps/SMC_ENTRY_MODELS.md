@@ -69,6 +69,32 @@ vote.
 
 ## Status
 
-Not implemented. The entry-timing test is the next thing worth building; it needs
-no new data and answers a question about the desk's own entries rather than about
-another indicator.
+The entry-timing test is built and run (`vps/entry_timing_study.ts`,
+`vps/ENTRY_TIMING_RESULTS.md`). Same signals, three fills, 4h, 48 coins, 68 bps:
+
+| Signal | Aggressive | Level (0.5 ATR, 3 bars) | Confirmed (1 bar) |
+| --- | ---: | ---: | ---: |
+| `liq_sweep_reject` | −0.685% | −0.668% (61% fill) | **−0.625%** (89%) |
+| `turtle_soup_20` | −0.724% | **−0.692%** (64%) | −0.747% (89%) |
+| `donchian_break_20` | −0.623% | **−0.465%** (68%) | −0.670% (86%) |
+
+**The level entry is the best or second-best fill in two of the three signals**, and
+on the plain breakout it is worth +0.158% a trade over the aggressive entry — the
+largest single improvement of any entry change measured in this folder. It fills
+only 68% of the time and that is the point: waiting for a better price and not
+getting filled is cheaper than taking every trade at the close.
+
+**Confirmation is not free.** The one-bar confirmation helps `liq_sweep_reject`
+(+0.060%) and hurts the other two, and it costs a bar of the move. The article's
+premise — that waiting for confirmation makes an entry better — holds for the
+sweep and not for the breakout, which is the opposite of what it claims as a
+general rule.
+
+**Everything is still negative after cost**, so none of this makes the signals
+tradeable on its own; it is about *which fill* to use when the desk takes them.
+
+What is not testable here: the 1-minute stacking and the sub-hour confirmation
+candle need lower-timeframe history the cache does not hold.
+
+Not wired. The desk's entry is unchanged.
+
