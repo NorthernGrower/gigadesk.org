@@ -3021,7 +3021,7 @@ export const INDICATORS: Indicator[] = [
   // the book teaches that the pool lacked entirely: the inside bar's FALSE break.
   { name: "inside_bar_false_break", family: "pattern", votes: (cs) => {
     const out = new Int8Array(cs.length);
-    for (let i = 2; i < cs.length; i++) {
+    for (let i = 3; i < cs.length; i++) {
       // the bar before last is an inside bar; today breaks one side of it and
       // closes back through the other — the break was bait
       const inside = cs[i - 2].h <= cs[i - 3].h && cs[i - 2].l >= cs[i - 3].l;
