@@ -3910,7 +3910,10 @@ export const INDICATORS: Indicator[] = [
       }
       if (c - closes[i - 1] >= TRAIL * a) up = true;
       if (closes[i - 1] - c >= TRAIL * a) dn = true;
-      if (swing === 0) swing = up && !dn ? 1 : dn && !up ? -1 : 0;
+      if (swing === 0) {
+        if (up && !dn) { swing = 1; hi = c; }
+        else if (dn && !up) { swing = -1; lo = c; }
+      }
       if (swing === 1 && up && state !== 1) state = 1;
       else if (swing === -1 && dn && state !== -1) state = -1;
       if (state === 1 && swing === -1) state = -1;
