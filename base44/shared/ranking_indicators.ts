@@ -3810,8 +3810,13 @@ export const INDICATORS: Indicator[] = [
       if (anchor < 0 || !(sumV > 0) || !(atrAvg[i] > 0) || !(atrSd[i] > 0)) continue;
       const vw = sumPV / sumV;
       if (armed === 0) {
-        if (cs[i].l <= vw - OUTER * atrAvg[i]) armed = 1;
-        else if (cs[i].h >= vw + OUTER * atrAvg[i]) armed = -1;
+        // a touch of an outer band arms the reversion; a wide bar that
+        // touches both arms the side its close ended on
+        const hitLo = cs[i].l <= vw - OUTER * atrAvg[i];
+        const hitHi = cs[i].h >= vw + OUTER * atrAvg[i];
+        if (hitLo && hitHi) armed = cs[i].c < vw ? 1 : -1;
+        else if (hitLo) armed = 1;
+        else if (hitHi) armed = -1;
       }
       const z = (atr[i] - atrAvg[i]) / atrSd[i];
       const volOk = !(z < -1);
