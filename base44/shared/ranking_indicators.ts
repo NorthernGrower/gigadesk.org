@@ -3441,4 +3441,152 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // editors' picks mean-reversion page 5 (2026-12-22): Fractional-Diff
+  // Momentum Oscillator — log price differenced by the fixed-width
+  // fractional weights w(k) = -w(k-1)(d-k+1)/k of López de Prado (d 0.4,
+  // truncated under 1e-4), z-scored over 200 bars; above zero is net
+  // up-momentum, so the vote is the side of zero.
+  { name: "fracdiff_momentum", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const D = 0.4, TOL = 1e-4, MAXW = 100, WIN = 200;
+    const wts = [1];
+    for (let k = 1; k <= MAXW; k++) {
+      const w = -wts[k - 1] * (D - k + 1) / k;
+      if (Math.abs(w) < TOL) break;
+      wts.push(w);
+    }
+    const logp = cs.map((c) => Math.log(c.c));
+    const fd = new Array<number>(cs.length).fill(NaN);
+    for (let i = wts.length - 1; i < cs.length; i++) {
+      let v = 0;
+      for (let k = 0; k < wts.length; k++) v += wts[k] * logp[i - k];
+      fd[i] = v;
+    }
+    const from = WIN - 1 + wts.length - 1;
+    for (let i = from; i < cs.length; i++) {
+      let m = 0;
+      for (let w = i - WIN + 1; w <= i; w++) m += fd[w];
+      m /= WIN;
+      let v = 0;
+      for (let w = i - WIN + 1; w <= i; w++) v += (fd[w] - m) ** 2;
+      const sd = Math.sqrt(v / WIN);
+      if (!(sd > 0)) continue;
+      out[i] = sgn((fd[i] - m) / sd);
+    }
+    return out;
+  }},
+  // Adaptive Equilibrium Deviation Oscillator (Market_Logic_India) — price's
+  // distance from its EMA(50) equilibrium in units of its own deviation; the
+  // reversion is the oscillator turning back inside a band that scales with
+  // ATR against its average, taken only when ADX says the market is ranging.
+  { name: "aedo_revert", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const EQ = 50, WIN = 200, K = 2, ADX_MAX = 25;
+    const closes = cs.map((c) => c.c);
+    const eq = emaSeries(closes, EQ);
+    const atr = atrWilder(cs, 14);
+    const { adx } = adxSeries(cs, 14);
+    const dev = closes.map((c, i) => (eq[i] == null ? NaN : c - eq[i]!));
+    const osc = new Array<number>(cs.length).fill(NaN);
+    const band = new Array<number>(cs.length).fill(NaN);
+    for (let i = WIN - 1; i < cs.length; i++) {
+      let m = 0;
+      for (let w = i - WIN + 1; w <= i; w++) m += dev[w];
+      m /= WIN;
+      let v = 0;
+      for (let w = i - WIN + 1; w <= i; w++) v += (dev[w] - m) ** 2;
+      const sd = Math.sqrt(v / WIN);
+      let am = 0;
+      for (let w = i - WIN + 1; w <= i; w++) am += atr[w];
+      am /= WIN;
+      if (!(sd > 0) || !(am > 0) || !(atr[i] > 0)) continue;
+      osc[i] = dev[i] / sd;
+      band[i] = K * (atr[i] / am);
+    }
+    for (let i = WIN; i < cs.length; i++) {
+      if (!Number.isFinite(osc[i]) || !Number.isFinite(osc[i - 1])) continue;
+      if (!(adx[i] < ADX_MAX)) continue;
+      if (osc[i - 1] > band[i - 1] && osc[i] <= band[i]) out[i] = -1;
+      else if (osc[i - 1] < -band[i - 1] && osc[i] >= -band[i]) out[i] = 1;
+    }
+    return out;
+  }},
+  // Support and Resistance Retest Breakout Signals [AlgoAlpha] — two swing
+  // highs (lows) inside a volatility tolerance (one standard deviation of the
+  // close over 50 bars) make a resistance (support) zone; a close beyond the
+  // zone, then a return that touches it, then a close back beyond it is the
+  // retest signal, in the direction of the break.
+  { name: "sr_retest_break", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const K = 2, LOOK = 50, TOL = 1.0;
+    const closes = cs.map((c) => c.c);
+    const sd = new Array<number>(cs.length).fill(NaN);
+    for (let i = LOOK - 1; i < cs.length; i++) {
+      let m = 0;
+      for (let w = i - LOOK + 1; w <= i; w++) m += closes[w];
+      m /= LOOK;
+      let v = 0;
+      for (let w = i - LOOK + 1; w <= i; w++) v += (closes[w] - m) ** 2;
+      sd[i] = Math.sqrt(v / LOOK);
+    }
+    interface Zone { top: number; bot: number; state: number; }
+    const highs: number[] = [], lows: number[] = [];
+    const res: Zone[] = [], sup: Zone[] = [];
+    for (let i = 0; i < cs.length; i++) {
+      const p = i - K;
+      if (p >= K && sd[i] > 0) {
+        const pv = pivotAt(cs, p, K);
+        const tol = TOL * sd[i];
+        if (pv.high) {
+          let hit = false;
+          for (let z = highs.length - 1; z >= 0; z--) {
+            if (Math.abs(cs[p].h - highs[z]) <= tol) {
+              res.push({ top: Math.max(cs[p].h, highs[z]), bot: Math.min(cs[p].h, highs[z]), state: 0 });
+              highs.splice(z, 1);
+              hit = true;
+              break;
+            }
+          }
+          if (!hit) highs.push(cs[p].h);
+        }
+        if (pv.low) {
+          let hit = false;
+          for (let z = lows.length - 1; z >= 0; z--) {
+            if (Math.abs(cs[p].l - lows[z]) <= tol) {
+              sup.push({ top: Math.max(cs[p].l, lows[z]), bot: Math.min(cs[p].l, lows[z]), state: 0 });
+              lows.splice(z, 1);
+              hit = true;
+              break;
+            }
+          }
+          if (!hit) lows.push(cs[p].l);
+        }
+        if (highs.length > 20) highs.shift();
+        if (lows.length > 20) lows.shift();
+      }
+      let sig = 0;
+      for (const z of res) {
+        if (z.state === 0) {
+          if (cs[i].c > z.top) z.state = 1;
+        } else if (z.state === 1) {
+          if (cs[i].l <= z.top) z.state = 2;
+        } else if (cs[i].c > z.top) {
+          sig += 1;
+          z.state = 1;
+        } else if (cs[i].c < z.bot) z.state = 0;
+      }
+      for (const z of sup) {
+        if (z.state === 0) {
+          if (cs[i].c < z.bot) z.state = 1;
+        } else if (z.state === 1) {
+          if (cs[i].h >= z.bot) z.state = 2;
+        } else if (cs[i].c < z.bot) {
+          sig -= 1;
+          z.state = 1;
+        } else if (cs[i].c > z.top) z.state = 0;
+      }
+      out[i] = sgn(sig);
+    }
+    return out;
+  }},
 ];

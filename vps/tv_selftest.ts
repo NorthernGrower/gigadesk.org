@@ -56,6 +56,8 @@ const NEW = [
   "ict_sequence", "round_number_break", "sweep_level_quality",
   // batch 17: the editors' picks page
   "alma_ribbon_flip", "vacci_20", "iakf_trend",
+  // batch 18: the mean-reversion category, page 5
+  "fracdiff_momentum", "aedo_revert", "sr_retest_break",
 ];
 
 // ---- 1. the names are in the pool
@@ -1004,6 +1006,61 @@ for (const name of NEW) {
   // an outlier bar is damped: the line holds its side through a spike
   const spike = up.concat([{ t: 120 * 3600000, o: 219, h: 269, l: 218, c: 268, v: 10 }]);
   assert(byName.get("iakf_trend")!.votes(spike)[120] === 1, "an upward outlier does not turn the line short");
+}
+
+// ---- 57. fracdiff_momentum: the memory-preserving difference votes with the side of its z
+{
+  const base: Candle[] = [];
+  for (let i = 0; i < 300; i++) {
+    const c = i % 2 ? 99.5 : 100.5;
+    base.push({ t: i * 3600000, o: c, h: c + 0.2, l: c - 0.2, c, v: 10 });
+  }
+  const dn = base.concat([{ t: 300 * 3600000, o: 100.5, h: 100.6, l: 90, c: 90, v: 10 }]);
+  assert(byName.get("fracdiff_momentum")!.votes(dn)[300] === -1, "a sharp drop votes short");
+  const up = base.concat([{ t: 300 * 3600000, o: 99.5, h: 110, l: 99.4, c: 110, v: 10 }]);
+  assert(byName.get("fracdiff_momentum")!.votes(up)[300] === 1, "a sharp jump votes long");
+}
+
+// ---- 58. aedo_revert: the oscillator turning back inside its band is the reversion
+{
+  const base: Candle[] = [];
+  for (let i = 0; i < 299; i++) {
+    const c = i % 2 ? 99.5 : 100.5;
+    base.push({ t: i * 3600000, o: c, h: c + 0.2, l: c - 0.2, c, v: 10 });
+  }
+  const dn = base.concat([
+    { t: 299 * 3600000, o: 100.5, h: 105.2, l: 100.3, c: 105, v: 10 },
+    { t: 300 * 3600000, o: 105, h: 105.1, l: 100.3, c: 100.5, v: 10 },
+  ]);
+  assert(byName.get("aedo_revert")!.votes(dn)[300] === -1, "a spike above the band that closes back inside votes short");
+  const up = base.concat([
+    { t: 299 * 3600000, o: 99.5, h: 99.7, l: 94.8, c: 95, v: 10 },
+    { t: 300 * 3600000, o: 95, h: 99.7, l: 94.9, c: 99.5, v: 10 },
+  ]);
+  assert(byName.get("aedo_revert")!.votes(up)[300] === 1, "a spike below the band that closes back inside votes long");
+}
+
+// ---- 59. sr_retest_break: a broken zone revisited and closed through is the retest
+{
+  const flat: Candle[] = Array.from({ length: 100 }, (_, i) => ({ t: i * 3600000, o: 100, h: 100.2, l: 99.8, c: 100, v: 10 }));
+  // resistance: two swing highs at 110, then a close above, a return to the zone, a close above
+  const res = flat.map((b) => ({ ...b }));
+  res[60] = { t: 60 * 3600000, o: 100, h: 110, l: 100, c: 105, v: 10 };
+  res[70] = { t: 70 * 3600000, o: 100, h: 110.4, l: 100, c: 105, v: 10 };
+  for (let i = 80; i <= 84; i++) res[i] = { t: i * 3600000, o: 112, h: 112.5, l: 111.5, c: 112, v: 10 };
+  res[85] = { t: 85 * 3600000, o: 111.5, h: 111.6, l: 110.2, c: 110.8, v: 10 };
+  res[86] = { t: 86 * 3600000, o: 110.8, h: 112.5, l: 110.7, c: 112, v: 10 };
+  const rv = byName.get("sr_retest_break")!.votes(res);
+  assert(rv[86] === 1, "a broken resistance revisited and closed through again votes long");
+  // support: two swing lows at 90, then a close below, a return to the zone, a close below
+  const sup = flat.map((b) => ({ ...b }));
+  sup[60] = { t: 60 * 3600000, o: 100, h: 100, l: 90, c: 95, v: 10 };
+  sup[70] = { t: 70 * 3600000, o: 100, h: 100, l: 89.6, c: 95, v: 10 };
+  for (let i = 80; i <= 84; i++) sup[i] = { t: i * 3600000, o: 88, h: 88.3, l: 87.5, c: 88, v: 10 };
+  sup[85] = { t: 85 * 3600000, o: 88, h: 89.8, l: 88, c: 89.3, v: 10 };
+  sup[86] = { t: 86 * 3600000, o: 89.3, h: 89.4, l: 87.5, c: 88, v: 10 };
+  const sv = byName.get("sr_retest_break")!.votes(sup);
+  assert(sv[86] === -1, "a broken support revisited and closed through again votes short");
 }
 
 console.log("tv selftest passed");
