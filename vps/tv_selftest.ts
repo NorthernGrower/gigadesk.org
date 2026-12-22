@@ -49,6 +49,9 @@ const NEW = [
   "inside_bar_false_break", "pin_bar_at_support", "pin_bar_at_resistance",
   "engulfing_at_support", "engulfing_at_resistance", "inside_bar_with_trend",
   "pin_bar_with_volume", "engulfing_with_volume",
+  // batch 15: taker flow
+  "taker_delta_slope_20", "taker_imbalance_14", "taker_absorption",
+  "taker_divergence", "taker_flow_zscore", "rvol_breakout", "trend_persistence_20",
 ];
 
 // ---- 1. the names are in the pool

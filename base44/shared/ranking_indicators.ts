@@ -3126,4 +3126,123 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // ---- batch 15 (2026-12-22): taker flow, the input every cache has held unused ----
+  // Every vote above reads price and TOTAL volume, which says how much traded but
+  // not who was taking. Binance klines carry the base volume the taker BOUGHT
+  // (column 9, stored as `tb` since the first pull), so 2·tb − v is the signed net
+  // taker flow of the bar and (2·tb − v)/v its imbalance. That is the "volume
+  // inflow" a discretionary trader is reading, and it is the one genuinely new
+  // input available without a new data source.
+  //
+  // Coins with no taker column fall back to zero flow, which makes every vote here
+  // silent rather than wrong.
+  { name: "taker_delta_slope_20", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    // net taker flow per bar: buys taken minus sells taken
+    const delta = cs.map((c) => (c.tb == null ? 0 : 2 * c.tb - (c.v || 0)));
+    let prev = NaN;
+    for (let i = 20; i < cs.length; i++) {
+      let s = 0;
+      for (let w = i - 19; w <= i; w++) s += delta[w];
+      if (Number.isFinite(prev)) out[i] = sgn(s - prev);
+      prev = s;
+    }
+    return out;
+  }},
+  { name: "taker_imbalance_14", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 14; i < cs.length; i++) {
+      let buy = 0, sell = 0;
+      for (let w = i - 13; w <= i; w++) {
+        const v = cs[w].v || 0;
+        const tb = cs[w].tb;
+        if (tb == null) continue;
+        buy += tb;
+        sell += v - tb;
+      }
+      const tot = buy + sell;
+      if (!(tot > 0)) continue;
+      // who was taking over the last fourteen bars: an extreme of the imbalance
+      // is faded, the crowd that chased it is the wrong side
+      const ratio = (buy - sell) / tot;
+      if (ratio > 0.2) out[i] = -1;
+      else if (ratio < -0.2) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "taker_absorption", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const av = smaSeries(cs.map((c) => c.v || 0), 20);
+    for (let i = 20; i < cs.length; i++) {
+      const c = cs[i];
+      if (av[i] == null || !(av[i]! > 0) || c.tb == null) continue;
+      const v = c.v || 0;
+      if (!(v > 0) || v < 1.5 * av[i]!) continue;
+      const net = (2 * c.tb - v) / v;
+      // heavy flow one way and the close the other: someone took the other side of
+      // everything and won, so the vote goes with the close
+      if (net <= -0.25 && c.c > c.o) out[i] = 1;
+      else if (net >= 0.25 && c.c < c.o) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "taker_divergence", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const delta = cs.map((c) => (c.tb == null ? 0 : 2 * c.tb - (c.v || 0)));
+    const P = 20;
+    for (let i = P; i < cs.length; i++) {
+      let flow = 0;
+      for (let w = i - P + 1; w <= i; w++) flow += delta[w];
+      const px = cs[i].c - cs[i - P].c;
+      // price and the flow that paid for it disagree: the move is not backed
+      if (px > 0 && flow < 0) out[i] = -1;
+      else if (px < 0 && flow > 0) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "taker_flow_zscore", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const delta = cs.map((c) => (c.tb == null ? 0 : 2 * c.tb - (c.v || 0)));
+    for (let i = 51; i < cs.length; i++) {
+      let m = 0;
+      for (let w = i - 50; w < i; w++) m += delta[w];
+      m /= 50;
+      let v = 0;
+      for (let w = i - 50; w < i; w++) v += (delta[w] - m) ** 2;
+      const sd = Math.sqrt(v / 50);
+      if (!(sd > 0)) continue;
+      const z = (delta[i] - m) / sd;
+      // a flow print three deviations out is a forced participant; follow it
+      if (z >= 3) out[i] = 1;
+      else if (z <= -3) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "rvol_breakout", family: "volume", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const av = smaSeries(cs.map((c) => c.v || 0), 20);
+    for (let i = 20; i < cs.length; i++) {
+      if (av[i] == null || !(av[i]! > 0)) continue;
+      if ((cs[i].v || 0) < 2 * av[i]!) continue;
+      const hi = highestHigh(cs, i - 1, 20), lo = lowestLow(cs, i - 1, 20);
+      // a range break on twice its usual volume: participation confirms it
+      if (cs[i].c > hi) out[i] = 1;
+      else if (cs[i].c < lo) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "trend_persistence_20", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 20; i < cs.length; i++) {
+      const move = cs[i].c - cs[i - 20].c;
+      if (!move) continue;
+      const dir = sgn(move);
+      let same = 0;
+      for (let w = i - 19; w <= i; w++) if (sgn(cs[w].c - cs[w - 1].c) === dir) same++;
+      // a move that nearly every bar contributed to is a trend; one that got there
+      // in a handful of jumps is not
+      if (same >= 13) out[i] = dir;
+    }
+    return out;
+  }},
 ];
