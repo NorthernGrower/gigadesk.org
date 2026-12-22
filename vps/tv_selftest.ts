@@ -1123,7 +1123,7 @@ for (const name of NEW) {
 {
   const mk = (step: number): Candle[] =>
     Array.from({ length: 120 }, (_, i) => {
-      const c = 100 + step * i;
+      const c = 300 + step * i;
       return {
         t: i * 3600000, o: c - step, h: Math.max(c, c - step) + 0.1,
         l: Math.min(c, c - step) - 0.1, c, v: 10,
