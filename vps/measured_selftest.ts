@@ -20,24 +20,24 @@ const byName = new Map(INDICATORS.map((i) => [i.name, i]));
 // ---- 1. the tables: the wide-tape keepers, all in the pool, all positive
 const KEEP: Record<string, string[]> = {
   "1h": [
-    "seven_bar_low", "chop_14_trend", "connors_rsi", "linreg_midline_50",
-    "session_asia_break", "vp_value_accept_100", "ema_stack_9_21_50", "cmo_14",
-    "price_vs_sma200", "prev_day_break", "taker_buy_share_10", "ma_gap_mix",
-    "sma50_slope_3", "qrb_quarter", "ema50_above_200", "vortex_14",
-    "ichimoku_tenkan_kijun", "tsi_25_13", "ichimoku_cloud", "kalman_trend",
-    "rsi_level_14", "chassis_trend", "nw_regression_slope_50", "supertrend_10_3",
-    "ao_5_34", "whipsaw_regime", "dpo_20", "cci_20", "trix_15", "emv_14",
-    "kst_confirm", "vwap_dist_20", "coppock_curve", "chassis_momentum",
-    "cmf_20", "macd_line_vs_signal", "macd_hist_sign", "hma_trend_50",
+    "seven_bar_low", "chop_14_trend", "linreg_midline_50", "connors_rsi",
+    "vp_value_accept_100", "session_asia_break", "ema_stack_9_21_50", "cmo_14",
+    "prev_day_break", "price_vs_sma200", "ma_gap_mix", "taker_buy_share_10",
+    "sma50_slope_3", "ema50_above_200", "vortex_14", "ichimoku_tenkan_kijun",
+    "kalman_trend", "rsi_level_14", "tsi_25_13", "qrb_quarter",
+    "nw_regression_slope_50", "chassis_trend", "ichimoku_cloud", "supertrend_10_3",
+    "whipsaw_regime", "dpo_20", "cci_20", "ao_5_34", "trix_15", "kst_confirm",
+    "emv_14", "vwap_dist_20", "chassis_momentum", "hma_trend_50", "cmf_20",
+    "macd_line_vs_signal", "macd_hist_sign",
   ],
   "4h": [
     "seven_bar_low", "kaufman_er_20", "vp_value_accept_100", "ma_gap_mix",
-    "price_vs_sma200", "linreg_midline_50", "ema50_above_200", "ema_stack_9_21_50",
-    "ichimoku_cloud", "whipsaw_regime", "chassis_trend", "nw_regression_slope_50",
-    "kalman_trend", "rsi_level_14", "adx_di_14", "supertrend_10_3", "dpo_20",
-    "zlema_trend_50", "sma50_slope_3", "sa_supertrend_10", "aroon_25",
-    "ichimoku_tenkan_kijun", "tsi_25_13", "trix_15", "kst_confirm", "cmo_14",
-    "ao_5_34", "vortex_14", "cci_20", "vwap_dist_20", "emv_14",
+    "spinning_top", "linreg_midline_50", "price_vs_sma200", "ema50_above_200",
+    "ema_stack_9_21_50", "ichimoku_cloud", "whipsaw_regime", "chassis_trend",
+    "nw_regression_slope_50", "kalman_trend", "rsi_level_14", "supertrend_10_3",
+    "adx_di_14", "dpo_20", "zlema_trend_50", "sma50_slope_3", "sa_supertrend_10",
+    "ichimoku_tenkan_kijun", "aroon_25", "tsi_25_13", "trix_15", "kst_confirm",
+    "cmo_14", "ao_5_34", "vortex_14", "cci_20", "vwap_dist_20", "emv_14",
     "chassis_momentum", "macd_line_vs_signal", "macd_hist_sign",
   ],
 };
@@ -52,8 +52,8 @@ for (const tf of ["1h", "4h"]) {
     assert(w > 0, `${tf} ${name} carries the weight its edge earned`);
   }
 }
-assert(Math.abs(sumOf("1h") - 99.9) < 1e-9, "the 1h weights sum 99.9 (one decimal each)");
-assert(Math.abs(sumOf("4h") - 99.9) < 1e-9, "the 4h weights sum 99.9 (one decimal each)");
+assert(Math.abs(sumOf("1h") - 100.0) < 1e-9, "the 1h weights sum 100.0 (one decimal each)");
+assert(Math.abs(sumOf("4h") - 99.8) < 1e-9, "the 4h weights sum 99.8 (one decimal each)");
 assert(WEIGHTS_BY_TF["1d"].length === 10 && Math.abs(sumOf("1d") - 98.6) < 1e-9, "the 1d table is the first replay's, unchanged");
 
 // ---- 2. the read is its own vote on 1h, 4h and 1d
