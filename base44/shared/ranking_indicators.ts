@@ -718,6 +718,16 @@ function shape(c: Candle): Shape | null {
   };
 }
 
+/**
+ * Whether `b`'s real body covers `a`'s — the engulfing test, read from the
+ * candles themselves because `shape()` carries no open or close. Comparing
+ * shape fields for the prices silently compared `undefined` and made every
+ * engulfing vote fire zero times.
+ */
+function bodyEngulfs(a: Candle, b: Candle): boolean {
+  return Math.min(b.o, b.c) <= Math.min(a.o, a.c) && Math.max(b.o, b.c) >= Math.max(a.o, a.c);
+}
+
 // ---- the library --------------------------------------------------------------
 
 export const INDICATORS: Indicator[] = [
@@ -1072,7 +1082,7 @@ export const INDICATORS: Indicator[] = [
     for (let i = 1; i < cs.length; i++) {
       const a = shape(cs[i - 1]), b = shape(cs[i]);
       if (!a || !b) continue;
-      if (!a.bullish && b.bullish && b.o <= a.c && b.c >= a.o && b.body >= a.body) out[i] = 1;
+      if (!a.bullish && b.bullish && bodyEngulfs(cs[i - 1], cs[i])) out[i] = 1;
     }
     return out;
   }},
@@ -1081,7 +1091,7 @@ export const INDICATORS: Indicator[] = [
     for (let i = 1; i < cs.length; i++) {
       const a = shape(cs[i - 1]), b = shape(cs[i]);
       if (!a || !b) continue;
-      if (a.bullish && !b.bullish && b.o >= a.c && b.c <= a.o && b.body >= a.body) out[i] = -1;
+      if (a.bullish && !b.bullish && bodyEngulfs(cs[i - 1], cs[i])) out[i] = -1;
     }
     return out;
   }},
@@ -3061,7 +3071,7 @@ export const INDICATORS: Indicator[] = [
     for (let i = 21; i < cs.length; i++) {
       const a = shape(cs[i - 1]), b = shape(cs[i]);
       if (!a || !b || Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
-      const engulf = !a.bullish && b.bullish && b.o <= a.c && b.c >= a.o && b.body >= a.body;
+      const engulf = !a.bullish && b.bullish && bodyEngulfs(cs[i - 1], cs[i]);
       const nearSupport = cs[i].l - lowestLow(cs, i, 20) <= 0.6 * atr[i];
       if (engulf && nearSupport) out[i] = 1;
     }
@@ -3073,7 +3083,7 @@ export const INDICATORS: Indicator[] = [
     for (let i = 21; i < cs.length; i++) {
       const a = shape(cs[i - 1]), b = shape(cs[i]);
       if (!a || !b || Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
-      const engulf = a.bullish && !b.bullish && b.o >= a.c && b.c <= a.o && b.body >= a.body;
+      const engulf = a.bullish && !b.bullish && bodyEngulfs(cs[i - 1], cs[i]);
       const nearResistance = highestHigh(cs, i, 20) - cs[i].h <= 0.6 * atr[i];
       if (engulf && nearResistance) out[i] = -1;
     }
@@ -3111,8 +3121,8 @@ export const INDICATORS: Indicator[] = [
       const a = shape(cs[i - 1]), b = shape(cs[i]);
       if (!a || !b || av[i] == null || !(av[i]! > 0)) continue;
       if ((cs[i].v || 0) < 1.5 * av[i]!) continue;
-      if (!a.bullish && b.bullish && b.o <= a.c && b.c >= a.o && b.body >= a.body) out[i] = 1;
-      else if (a.bullish && !b.bullish && b.o >= a.c && b.c <= a.o && b.body >= a.body) out[i] = -1;
+      if (!a.bullish && b.bullish && bodyEngulfs(cs[i - 1], cs[i])) out[i] = 1;
+      else if (a.bullish && !b.bullish && bodyEngulfs(cs[i - 1], cs[i])) out[i] = -1;
     }
     return out;
   }},
