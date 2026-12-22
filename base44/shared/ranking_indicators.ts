@@ -3776,13 +3776,20 @@ export const INDICATORS: Indicator[] = [
     const atrAvg = new Array<number>(cs.length).fill(NaN);
     const atrSd = new Array<number>(cs.length).fill(NaN);
     for (let i = ATR_MA - 1; i < cs.length; i++) {
-      let m = 0;
-      for (let w = i - ATR_MA + 1; w <= i; w++) m += atr[w];
-      m /= ATR_MA;
+      // the average and the standard deviation of the ATR-14 baseline over the
+      // last 100 bars; the warm-up bars have no ATR yet and are left out
+      let m = 0, cnt = 0;
+      for (let w = i - ATR_MA + 1; w <= i; w++) {
+        if (Number.isFinite(atr[w])) { m += atr[w]; cnt++; }
+      }
+      if (!cnt) continue;
+      m /= cnt;
       let v = 0;
-      for (let w = i - ATR_MA + 1; w <= i; w++) v += (atr[w] - m) ** 2;
+      for (let w = i - ATR_MA + 1; w <= i; w++) {
+        if (Number.isFinite(atr[w])) v += (atr[w] - m) ** 2;
+      }
       atrAvg[i] = m;
-      atrSd[i] = Math.sqrt(v / ATR_MA);
+      atrSd[i] = Math.sqrt(v / cnt);
     }
     let anchor = -1, sumPV = 0, sumV = 0, armed = 0, cooldown = 0;
     for (let i = 0; i < cs.length; i++) {
