@@ -58,6 +58,8 @@ const NEW = [
   "alma_ribbon_flip", "vacci_20", "iakf_trend",
   // batch 18: the mean-reversion category, page 5
   "fracdiff_momentum", "aedo_revert", "sr_retest_break",
+  // batch 19: the mean-reversion category, page 6
+  "aft_cci", "knn_reversion", "kas_vwap_revert",
 ];
 
 // ---- 1. the names are in the pool
@@ -1061,6 +1063,58 @@ for (const name of NEW) {
   sup[86] = { t: 86 * 3600000, o: 89.3, h: 89.4, l: 87.5, c: 88, v: 10 };
   const sv = byName.get("sr_retest_break")!.votes(sup);
   assert(sv[86] === -1, "a broken support revisited and closed through again votes short");
+}
+
+// ---- 60. aft_cci: the cycle-adaptive CCI votes with the side of zero
+{
+  const base: Candle[] = [];
+  for (let i = 0; i < 300; i++) {
+    const c = i % 2 ? 99.5 : 100.5;
+    base.push({ t: i * 3600000, o: c, h: c + 0.2, l: c - 0.2, c, v: 10 });
+  }
+  const up = base.concat([{ t: 300 * 3600000, o: 99.5, h: 110, l: 99.4, c: 110, v: 10 }]);
+  assert(byName.get("aft_cci")!.votes(up)[300] === 1, "a jump above its cycle mean votes long");
+  const dn = base.concat([{ t: 300 * 3600000, o: 100.5, h: 100.6, l: 90, c: 90, v: 10 }]);
+  assert(byName.get("aft_cci")!.votes(dn)[300] === -1, "a drop below it votes short");
+}
+
+// ---- 61. knn_reversion: an extension that historically snapped back is voted back to the mean
+{
+  const mk = (extreme: number, above: boolean): Candle[] => {
+    const cs: Candle[] = [];
+    for (let i = 0; i < 600; i++) {
+      if (i % 20 === 10) {
+        cs.push(
+          above
+            ? { t: i * 3600000, o: 100, h: extreme, l: 100, c: extreme, v: 10 }
+            : { t: i * 3600000, o: 100, h: 100, l: extreme, c: extreme, v: 10 },
+        );
+      } else {
+        const c = 100 + (i % 2 ? 0.3 : -0.3);
+        cs.push({ t: i * 3600000, o: c, h: c + 0.2, l: c - 0.2, c, v: 10 });
+      }
+    }
+    return cs;
+  };
+  const up = mk(94, false);
+  assert(byName.get("knn_reversion")!.votes(up)[590] === 1, "a dip that reverts within the window votes long");
+  const dn = mk(106, true);
+  assert(byName.get("knn_reversion")!.votes(dn)[590] === -1, "a rally that reverts within the window votes short");
+}
+
+// ---- 62. kas_vwap_revert: a new low that closes back inside the band votes long
+{
+  const flat = (i: number) => ({ t: i * 3600000, o: 100, h: 100.5, l: 99.5, c: 100, v: 100 });
+  const up: Candle[] = Array.from({ length: 112 }, (_, i) => flat(i));
+  up[60] = { t: 60 * 3600000, o: 100, h: 101, l: 99.5, c: 100.5, v: 100 };
+  up[110] = { t: 110 * 3600000, o: 100, h: 100, l: 93, c: 93.5, v: 100 };
+  up[111] = { t: 111 * 3600000, o: 93.5, h: 97.5, l: 94, c: 97, v: 100 };
+  assert(byName.get("kas_vwap_revert")!.votes(up)[111] === 1, "a new low that closes back inside the inner band votes long");
+  const dn: Candle[] = Array.from({ length: 112 }, (_, i) => flat(i));
+  dn[60] = { t: 60 * 3600000, o: 100, h: 100.5, l: 99, c: 99.5, v: 100 };
+  dn[110] = { t: 110 * 3600000, o: 100, h: 107, l: 100, c: 106.5, v: 100 };
+  dn[111] = { t: 111 * 3600000, o: 106.5, h: 106, l: 102.5, c: 103, v: 100 };
+  assert(byName.get("kas_vwap_revert")!.votes(dn)[111] === -1, "a new high that closes back inside the inner band votes short");
 }
 
 console.log("tv selftest passed");

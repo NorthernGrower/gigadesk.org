@@ -3589,4 +3589,236 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // mean reversion page 6 (2026-12-22): Adaptive Fourier Transform CCI
+  // [QuantAlgo] — the close is high-passed (48) and SuperSmoothed (10); a DFT
+  // over candidate periods 10..40 (32 samples) picks the dominant cycle, an
+  // EMA smooths it (0.2), and the CCI is measured over that adaptive length
+  // (5..100, length multiplier 1.0); the vote is the side of zero.
+  { name: "aft_cci", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const HP = 48, SS = 10, MIN_P = 10, MAX_P = 40, SAMPLE = 32;
+    const MULT = 1.0, MIN_LEN = 5, MAX_LEN = 100;
+    const closes = cs.map((c) => c.c);
+    const tp = cs.map((c) => (c.h + c.l + c.c) / 3);
+    const a1 = (Math.cos(2 * Math.PI / HP) + Math.sin(2 * Math.PI / HP) - 1) / Math.cos(2 * Math.PI / HP);
+    const hpC0 = (1 - a1 / 2) ** 2;
+    const hp = new Array<number>(cs.length).fill(0);
+    for (let i = 2; i < cs.length; i++) {
+      hp[i] = hpC0 * (closes[i] - 2 * closes[i - 1] + closes[i - 2]) +
+        2 * (1 - a1) * hp[i - 1] - (1 - a1) ** 2 * hp[i - 2];
+    }
+    const sa = Math.exp(-Math.SQRT2 * Math.PI / SS);
+    const sb = 2 * sa * Math.cos(Math.SQRT2 * Math.PI / SS);
+    const c2 = sb, c3 = -sa * sa, c1 = 1 - c2 - c3;
+    const ss = new Array<number>(cs.length).fill(0);
+    for (let i = 2; i < cs.length; i++) {
+      ss[i] = c1 * (hp[i] + hp[i - 1]) / 2 + c2 * ss[i - 1] + c3 * ss[i - 2];
+    }
+    const cosT = new Float64Array(MAX_P + 1), sinT = new Float64Array(MAX_P + 1);
+    for (let p = MIN_P; p <= MAX_P; p++) {
+      cosT[p] = Math.cos(2 * Math.PI / p);
+      sinT[p] = Math.sin(2 * Math.PI / p);
+    }
+    let per = 20;
+    const lenAt = new Array<number>(cs.length).fill(NaN);
+    for (let i = SAMPLE; i < cs.length; i++) {
+      let bestP = MIN_P, bestE = -1;
+      for (let p = MIN_P; p <= MAX_P; p++) {
+        // single-frequency DFT power over the last SAMPLE values
+        let re = 0, im = 0, ck = 1, sk = 0;
+        for (let k = 0; k < SAMPLE; k++) {
+          const x = ss[i - k];
+          re += x * ck;
+          im += x * sk;
+          const nc = ck * cosT[p] - sk * sinT[p];
+          sk = sk * cosT[p] + ck * sinT[p];
+          ck = nc;
+        }
+        const e = re * re + im * im;
+        if (e > bestE) { bestE = e; bestP = p; }
+      }
+      per = per * 0.8 + bestP * 0.2;
+      lenAt[i] = clamp(Math.round(per * MULT), MIN_LEN, MAX_LEN);
+    }
+    for (let i = 0; i < cs.length; i++) {
+      const L = lenAt[i];
+      if (!Number.isFinite(L) || i < L) continue;
+      let m = 0;
+      for (let w = i - L + 1; w <= i; w++) m += tp[w];
+      m /= L;
+      let md = 0;
+      for (let w = i - L + 1; w <= i; w++) md += Math.abs(tp[w] - m);
+      md /= L;
+      if (!(md > 0)) continue;
+      out[i] = sgn((tp[i] - m) / (0.015 * md));
+    }
+    return out;
+  }},
+  // KNN Machine Learning Mean Reversion Probability [Dots3Red] — a KNN (K 10,
+  // lookback 300, Euclidean) over five z-scored features (MA distance, BB
+  // position, RSI deviation, body compression, volume fade) predicts whether
+  // price extended past 1.5 ATR from the EMA(20) touches the basis within 10
+  // bars; past analogs are same-side labels only. The vote is the side of the
+  // reversion when the probability is at or above 0.65.
+  { name: "knn_reversion", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const N = 200, K = 10, LOOKBACK = 300, RW = 10, GATE = 1.5, THRESH = 0.65, BW = 1.0;
+    const n = cs.length;
+    const closes = cs.map((c) => c.c);
+    const basis = emaSeries(closes, 20);
+    const rsi = rsiSeries(closes, 14);
+    const atr = atrWilder(cs, 14);
+    const sd20 = new Array<number>(n).fill(NaN);
+    for (let i = 19; i < n; i++) {
+      let m = 0;
+      for (let w = i - 19; w <= i; w++) m += closes[w];
+      m /= 20;
+      let v = 0;
+      for (let w = i - 19; w <= i; w++) v += (closes[w] - m) ** 2;
+      sd20[i] = Math.sqrt(v / 20);
+    }
+    const vs = smaSeries(cs.map((c) => c.v || 0), 20);
+    const f: number[][] = [];
+    for (let k = 0; k < 5; k++) f.push(new Array<number>(n).fill(NaN));
+    for (let i = 20; i < n; i++) {
+      if (basis[i] == null || rsi[i] == null || !(sd20[i] > 0) || vs[i] == null || !(vs[i]! > 0)) continue;
+      const range = cs[i].h - cs[i].l;
+      f[0][i] = (closes[i] / basis[i]! - 1) * 100;
+      f[1][i] = (closes[i] - basis[i]!) / (4 * sd20[i]);
+      f[2][i] = rsi[i]! - 50;
+      f[3][i] = range > 0 ? Math.abs(cs[i].c - cs[i].o) / range : 0;
+      f[4][i] = (cs[i].v || 0) / vs[i]! - 1;
+    }
+    let start = -1;
+    for (let i = 0; i < n; i++) {
+      if (f.every((x) => Number.isFinite(x[i]))) { start = i; break; }
+    }
+    if (start < 0) return out;
+    const P = f.map((x) => {
+      const p = new Array<number>(n + 1).fill(0);
+      for (let i = 0; i < n; i++) p[i + 1] = p[i] + (Number.isFinite(x[i]) ? x[i] : 0);
+      return p;
+    });
+    const Q = f.map((x) => {
+      const q = new Array<number>(n + 1).fill(0);
+      for (let i = 0; i < n; i++) q[i + 1] = q[i] + (Number.isFinite(x[i]) ? x[i] * x[i] : 0);
+      return q;
+    });
+    const z = [0, 1, 2, 3, 4].map(() => new Array<number>(n).fill(NaN));
+    for (let i = start + N; i < n; i++) {
+      for (let k = 0; k < 5; k++) {
+        const m = (P[k][i] - P[k][i - N]) / N;
+        const v = Math.max(0, (Q[k][i] - Q[k][i - N]) / N - m * m);
+        z[k][i] = v > 0 ? (f[k][i] - m) / Math.sqrt(v) : 0;
+      }
+    }
+    // the reversion label for every bar, read from the next RW bars only
+    const side = new Int8Array(n);
+    const label = new Int8Array(n);
+    for (let j = 0; j < n; j++) {
+      if (basis[j] == null) continue;
+      if (closes[j] > basis[j]!) side[j] = 1;
+      else if (closes[j] < basis[j]!) side[j] = -1;
+      if (side[j] === 0) continue;
+      for (let k = j + 1; k <= Math.min(n - 1, j + RW); k++) {
+        if (basis[k] == null) continue;
+        if (side[j] === 1 ? cs[k].l <= basis[k]! : cs[k].h >= basis[k]!) { label[j] = 1; break; }
+      }
+    }
+    const zNow = new Array<number>(5);
+    for (let i = start + N; i < n; i++) {
+      if (basis[i] == null || !(atr[i] > 0)) continue;
+      if (!z.every((x) => Number.isFinite(x[i]))) continue;
+      const s = closes[i] > basis[i]! ? 1 : closes[i] < basis[i]! ? -1 : 0;
+      if (s === 0) continue;
+      if (Math.abs(closes[i] - basis[i]!) < GATE * atr[i]) continue;
+      for (let k = 0; k < 5; k++) zNow[k] = z[k][i];
+      const hiIdx = i - RW - 1, loIdx = Math.max(start + N, i - RW - 1 - LOOKBACK);
+      if (hiIdx < loIdx) continue;
+      // K nearest by Euclidean distance, weighted by a Gaussian kernel
+      const kd: number[] = [], kl: number[] = [];
+      for (let j = loIdx; j <= hiIdx; j++) {
+        if (side[j] !== s) continue;
+        let d2 = 0;
+        for (let k = 0; k < 5; k++) { const dz = zNow[k] - z[k][j]; d2 += dz * dz; }
+        if (kd.length >= K && d2 >= kd[kd.length - 1]) continue;
+        let pos: number;
+        if (kd.length < K) { kd.push(d2); kl.push(label[j]); pos = kd.length - 1; }
+        else { kd[kd.length - 1] = d2; kl[kd.length - 1] = label[j]; pos = kd.length - 1; }
+        while (pos > 0 && kd[pos] < kd[pos - 1]) {
+          const td = kd[pos]; kd[pos] = kd[pos - 1]; kd[pos - 1] = td;
+          const tl = kl[pos]; kl[pos] = kl[pos - 1]; kl[pos - 1] = tl;
+          pos--;
+        }
+      }
+      if (!kd.length) continue;
+      let wsum = 0, psum = 0;
+      for (let k = 0; k < kd.length; k++) {
+        const w = Math.exp(-kd[k] / (2 * BW * BW));
+        wsum += w;
+        psum += w * kl[k];
+      }
+      if (!(wsum > 0)) continue;
+      if (psum / wsum >= THRESH) out[i] = s === 1 ? -1 : 1;
+    }
+    return out;
+  }},
+  // KAS VWAP Engine v4.2 — an auto-anchored VWAP (hlc3 × volume) that resets
+  // when a bar makes a new high or low over the prior 50 bars; inner and outer
+  // bands are ATR(14) against its 100-bar average; an outer-band touch arms
+  // the reversion and a close back inside the inner band fires it, with a
+  // 5-bar cooldown and the ATR z-score gate blocking under -1. The vote is
+  // the side of the reversion.
+  { name: "kas_vwap_revert", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const SWING = 50, INNER = 1.0, OUTER = 2.0, COOLDOWN = 5, ATR_LEN = 14, ATR_MA = 100;
+    const atr = atrWilder(cs, ATR_LEN);
+    const atrAvg = new Array<number>(cs.length).fill(NaN);
+    const atrSd = new Array<number>(cs.length).fill(NaN);
+    for (let i = ATR_MA - 1; i < cs.length; i++) {
+      let m = 0;
+      for (let w = i - ATR_MA + 1; w <= i; w++) m += atr[w];
+      m /= ATR_MA;
+      let v = 0;
+      for (let w = i - ATR_MA + 1; w <= i; w++) v += (atr[w] - m) ** 2;
+      atrAvg[i] = m;
+      atrSd[i] = Math.sqrt(v / ATR_MA);
+    }
+    let anchor = -1, sumPV = 0, sumV = 0, armed = 0, cooldown = 0;
+    for (let i = 0; i < cs.length; i++) {
+      if (i >= SWING) {
+        let hi = -Infinity, lo = Infinity;
+        for (let w = i - SWING; w < i; w++) {
+          hi = Math.max(hi, cs[w].h);
+          lo = Math.min(lo, cs[w].l);
+        }
+        if (cs[i].h > hi || cs[i].l < lo) { anchor = i; sumPV = 0; sumV = 0; armed = 0; }
+      }
+      if (anchor >= 0) {
+        const pv = (cs[i].h + cs[i].l + cs[i].c) / 3;
+        sumPV += pv * (cs[i].v || 0);
+        sumV += cs[i].v || 0;
+      }
+      if (cooldown > 0) cooldown--;
+      if (anchor < 0 || !(sumV > 0) || !(atrAvg[i] > 0) || !(atrSd[i] > 0)) continue;
+      const vw = sumPV / sumV;
+      if (armed === 0) {
+        if (cs[i].l <= vw - OUTER * atrAvg[i]) armed = 1;
+        else if (cs[i].h >= vw + OUTER * atrAvg[i]) armed = -1;
+      }
+      const z = (atr[i] - atrAvg[i]) / atrSd[i];
+      const volOk = !(z < -1);
+      if (cooldown === 0 && volOk) {
+        if (armed === 1 && cs[i].c >= vw - INNER * atrAvg[i]) {
+          out[i] = 1; armed = 0; cooldown = COOLDOWN;
+        } else if (armed === -1 && cs[i].c <= vw + INNER * atrAvg[i]) {
+          out[i] = -1; armed = 0; cooldown = COOLDOWN;
+        }
+      }
+      // a close through the VWAP clears the armed state
+      if (armed === 1 && cs[i].c > vw) armed = 0;
+      else if (armed === -1 && cs[i].c < vw) armed = 0;
+    }
+    return out;
+  }},
 ];
