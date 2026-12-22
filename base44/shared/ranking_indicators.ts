@@ -3330,4 +3330,115 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // editors' picks batch 17 (2026-12-22): Trend Target Ribbon [BOSWaves] — the
+  // ALMA slope, normalised by ATR, must point the way and the close must be
+  // outside the deviation band around the baseline at the same bar; the flip is
+  // a state, kept until the opposite flip, as the script's trend state is.
+  { name: "alma_ribbon_flip", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const LEN = 34, OFFSET = 0.85, SIGMA = 6;
+    const SLOPE_LB = 5, DEV_LEN = 20, CONF = 0.65, MIN_SLOPE = 0.08;
+    const closes = cs.map((c) => c.c);
+    const m = Math.floor(OFFSET * (LEN - 1));
+    const s = LEN / SIGMA;
+    const wts = new Array<number>(LEN);
+    let wsum = 0;
+    for (let k = 0; k < LEN; k++) {
+      wts[k] = Math.exp(-((k - m) ** 2) / (2 * s * s));
+      wsum += wts[k];
+    }
+    for (let k = 0; k < LEN; k++) wts[k] /= wsum;
+    const alma = new Array<number>(cs.length).fill(NaN);
+    for (let i = LEN - 1; i < cs.length; i++) {
+      let v = 0;
+      for (let k = 0; k < LEN; k++) v += wts[k] * closes[i - LEN + 1 + k];
+      alma[i] = v;
+    }
+    const atr = atrWilder(cs, 14);
+    let state = 0;
+    for (let i = LEN + SLOPE_LB; i < cs.length; i++) {
+      if (!(atr[i] > 0)) continue;
+      let mean = 0;
+      for (let w = i - DEV_LEN + 1; w <= i; w++) mean += closes[w];
+      mean /= DEV_LEN;
+      let varr = 0;
+      for (let w = i - DEV_LEN + 1; w <= i; w++) varr += (closes[w] - mean) ** 2;
+      const band = CONF * Math.sqrt(varr / DEV_LEN);
+      const slope = (alma[i] - alma[i - SLOPE_LB]) / atr[i];
+      if (slope > MIN_SLOPE && closes[i] > alma[i] + band) state = 1;
+      else if (slope < -MIN_SLOPE && closes[i] < alma[i] - band) state = -1;
+      out[i] = state;
+    }
+    return out;
+  }},
+  // RedK DualTF Volume-Accelerated CCI — the CCI channel with each bar's
+  // typical price weighted by its volume, in the average and in the mean
+  // deviation around it (price-only where a bar has no volume); the vote is
+  // the side of zero the volume-weighted CCI is on, as the script colours its
+  // main plot.
+  { name: "vacci_20", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const P = 20;
+    const tp = cs.map((c) => (c.h + c.l + c.c) / 3);
+    const wt = cs.map((c) => (c.v > 0 ? c.v : 1));
+    for (let i = P - 1; i < cs.length; i++) {
+      let wsum = 0, tsum = 0;
+      for (let k = i - P + 1; k <= i; k++) { wsum += wt[k]; tsum += wt[k] * tp[k]; }
+      if (!(wsum > 0)) continue;
+      const mean = tsum / wsum;
+      let md = 0;
+      for (let k = i - P + 1; k <= i; k++) md += wt[k] * Math.abs(tp[k] - mean);
+      md /= wsum;
+      if (!(md > 0)) continue;
+      const cci = (tp[i] - mean) / (0.015 * md);
+      out[i] = cci > 0 ? 1 : cci < 0 ? -1 : 0;
+    }
+    return out;
+  }},
+  // Innovation Adaptive Kalman Filter (jdehorty) — a Kalman filter whose
+  // measurement noise grows with its own unexpected errors: a prediction error
+  // past 2.05× the usual size (measured after taking out the trend's average
+  // error) adds 0.05× its square to the noise, so the filter holds back on an
+  // outlier instead of following it. The vote is the side the filtered line is
+  // on, with a 0.25 ATR pullback needed before the colour turns.
+  { name: "iakf_trend", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const NOISE_LB = 50, THRESH = 2.05, DAMP = 0.05, HOLD = 0.25;
+    const atr = atrWilder(cs, 14);
+    // the random-walk Kalman filter the pool's kalman_trend uses (Q 0.01, R 0.5
+    // is a gain like a 14-bar EMA); here R is raised by the outlier gate
+    const Q = 0.01, R0 = 0.5;
+    let est = cs[0].c, err = 1;
+    const ests = new Array<number>(cs.length);
+    const innovation: number[] = [];
+    for (let i = 0; i < cs.length; i++) {
+      err += Q;
+      const innovationNow = cs[i].c - est;
+      const lb = innovation.slice(-NOISE_LB);
+      let avgErr = 0, sq = 0;
+      for (const e of lb) { avgErr += e; sq += e * e; }
+      avgErr /= (lb.length || 1);
+      sq /= (lb.length || 1);
+      // trend centering: the average error is the lag's lean, taken out before
+      // the error is judged unusual
+      const cen = innovationNow - avgErr;
+      const R = R0 + (sq > 0 && Math.abs(cen) > THRESH * Math.sqrt(sq) ? DAMP * cen * cen : 0);
+      const gain = err / (err + R);
+      est += gain * innovationNow;
+      err *= 1 - gain;
+      ests[i] = est;
+      innovation.push(innovationNow);
+    }
+    let state = 0, hi = NaN, lo = NaN;
+    for (let i = 1; i < cs.length; i++) {
+      if (!(atr[i] > 0)) continue;
+      const e = ests[i];
+      if (state >= 0) hi = Number.isNaN(hi) ? e : Math.max(hi, e);
+      if (state <= 0) lo = Number.isNaN(lo) ? e : Math.min(lo, e);
+      if (state >= 0 && e < hi - HOLD * atr[i]) { state = -1; hi = e; lo = e; }
+      else if (state <= 0 && e > lo + HOLD * atr[i]) { state = 1; hi = e; lo = e; }
+      out[i] = state;
+    }
+    return out;
+  }},
 ];

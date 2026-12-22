@@ -54,6 +54,8 @@ const NEW = [
   "taker_divergence", "taker_flow_zscore", "rvol_breakout", "trend_persistence_20",
   // batch 16: the ICT sequence and the level question
   "ict_sequence", "round_number_break", "sweep_level_quality",
+  // batch 17: the editors' picks page
+  "alma_ribbon_flip", "vacci_20", "iakf_trend",
 ];
 
 // ---- 1. the names are in the pool
@@ -966,6 +968,42 @@ for (const name of NEW) {
     { t: 26 * 3600000, o: 90, h: 90.2, l: 89.5, c: 89.7, v: 10 },
   ]);
   assert(byName.get("p_reversion")!.votes(dn)[26] === 1, "a stretched fall that stops falling votes long");
+}
+
+// ---- 54. alma_ribbon_flip: a steady ramp beyond the ALMA deviation band flips the state
+{
+  const up: Candle[] = [];
+  for (let i = 0; i < 120; i++) up.push({ t: i * 3600000, o: 100 + i, h: 100.6 + i, l: 99.6 + i, c: 100 + i, v: 10 });
+  const uv = byName.get("alma_ribbon_flip")!.votes(up);
+  assert(uv[119] === 1, "a steady climb outside the ALMA band votes long");
+  const dn: Candle[] = [];
+  for (let i = 0; i < 120; i++) dn.push({ t: i * 3600000, o: 300 - i, h: 300.6 - i, l: 299.4 - i, c: 300 - i, v: 10 });
+  const dv = byName.get("alma_ribbon_flip")!.votes(dn);
+  assert(dv[119] === -1, "a steady fall outside the band votes short");
+  // the flip is a state: a quieter bar inside the band keeps the side it took
+  const pause = up.concat([{ t: 120 * 3600000, o: 219, h: 219.5, l: 218.5, c: 219, v: 10 }]);
+  assert(byName.get("alma_ribbon_flip")!.votes(pause)[120] === 1, "a pause inside the band keeps the long state");
+}
+
+// ---- 55. vacci_20: the volume-weighted CCI votes with the side of zero
+{
+  const up = Array.from({ length: 30 }, (_, i) => ({ t: i * 3600000, o: 100 + i, h: 100.4 + i, l: 99.9 + i, c: 100.3 + i, v: 10 }));
+  assert(byName.get("vacci_20")!.votes(up)[29] === 1, "a rise above its volume-weighted mean votes long");
+  const dn = Array.from({ length: 30 }, (_, i) => ({ t: i * 3600000, o: 130 - i, h: 130.1 - i, l: 129.6 - i, c: 129.7 - i, v: 10 }));
+  assert(byName.get("vacci_20")!.votes(dn)[29] === -1, "a fall below it votes short");
+}
+
+// ---- 56. iakf_trend: the filtered line's colour is the side, with a 0.25 ATR pullback to turn
+{
+  const up: Candle[] = [];
+  for (let i = 0; i < 120; i++) up.push({ t: i * 3600000, o: 100 + i, h: 100.5 + i, l: 99.5 + i, c: 100 + i, v: 10 });
+  assert(byName.get("iakf_trend")!.votes(up)[119] === 1, "a steady climb turns the filtered line long");
+  const dn: Candle[] = [];
+  for (let i = 0; i < 120; i++) dn.push({ t: i * 3600000, o: 300 - i, h: 300.5 - i, l: 299.5 - i, c: 300 - i, v: 10 });
+  assert(byName.get("iakf_trend")!.votes(dn)[119] === -1, "a steady fall turns it short");
+  // an outlier bar is damped: the line holds its side through a spike
+  const spike = up.concat([{ t: 120 * 3600000, o: 219, h: 269, l: 218, c: 268, v: 10 }]);
+  assert(byName.get("iakf_trend")!.votes(spike)[120] === 1, "an upward outlier does not turn the line short");
 }
 
 console.log("tv selftest passed");
