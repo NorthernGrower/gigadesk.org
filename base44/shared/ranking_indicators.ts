@@ -3245,4 +3245,89 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // ---- batch 16 (2026-12-22): the ICT sequence, and the level it says matters ----
+  // AlgoStorm's criticism (vps/ICT_CRITIQUE_NOTES.md) makes two testable points.
+  // First, that ICT's models are SEQUENCES (level, failed break, displacement,
+  // retrace) and our pool has only ever priced the pieces separately. Second, that
+  // the level itself may add nothing — that sweeps happen as often anywhere.
+  { name: "ict_sequence", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const closes = cs.map((c) => c.c);
+    // displacement, as the article defines it: a bar at least twice the average
+    // range of the twenty before it, closing in its outer quarter
+    const dispUp = new Int8Array(cs.length), dispDn = new Int8Array(cs.length);
+    for (let i = 20; i < cs.length; i++) {
+      let avg = 0;
+      for (let w = i - 20; w < i; w++) avg += cs[w].h - cs[w].l;
+      avg /= 20;
+      if (!(avg > 0)) continue;
+      const r = cs[i].h - cs[i].l;
+      if (r < 2 * avg) continue;
+      if (cs[i].c - cs[i].l >= 0.75 * r) dispUp[i] = 1;
+      else if (cs[i].h - cs[i].c >= 0.75 * r) dispDn[i] = 1;
+    }
+    for (let i = 30; i < cs.length; i++) {
+      // 1. a failed break: a wick through a recent extreme that closes back inside
+      let sweptHigh = false, sweptLow = false;
+      for (let k = 1; k <= 3; k++) {
+        const j = i - k;
+        if (j < 10) break;
+        const hi = highestHigh(cs, j - 1, 20), lo = lowestLow(cs, j - 1, 20);
+        if (cs[j].h > hi && cs[j].c < hi) sweptHigh = true;
+        if (cs[j].l < lo && cs[j].c > lo) sweptLow = true;
+      }
+      // 2. a displacement bar since the sweep, in the opposite direction
+      let dispSinceUp = false, dispSinceDn = false;
+      for (let k = 1; k <= 3; k++) {
+        if (i - k < 0) break;
+        if (dispUp[i - k]) dispSinceUp = true;
+        if (dispDn[i - k]) dispSinceDn = true;
+      }
+      // 3. the vote: a swept low, then displacement up, then price holding above it
+      if (sweptLow && dispSinceUp && closes[i] > closes[i - 3]) out[i] = 1;
+      else if (sweptHigh && dispSinceDn && closes[i] < closes[i - 3]) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "round_number_break", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    for (let i = 20; i < cs.length; i++) {
+      if (Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      // the grid scales with the price: tenths under $10, ones under $100, tens
+      // under $1000 — the rungs a chart actually has
+      const p = cs[i].c;
+      const step = p >= 10000 ? 1000 : p >= 1000 ? 100 : p >= 100 ? 10 : p >= 10 ? 1 : 0.1;
+      const prev = Math.floor(cs[i - 1].c / step) * step;
+      const now = Math.floor(p / step) * step;
+      if (now === prev) continue;
+      // a close through a whole-number rung, near enough that it has just cleared
+      // it: natural limit orders cluster there, so the break is a level change
+      if (Math.abs(p - now) < 0.25 * atr[i]) out[i] = now > prev ? 1 : -1;
+    }
+    return out;
+  }},
+  { name: "sweep_level_quality", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    // The article's sharpest claim: a sweep at the prior day's extreme is not
+    // special. This vote fires ONLY when the sweep happened well away from that
+    // extreme, so a positive edge here would mean the level genuinely adds nothing
+    // and a negative one would mean it does.
+    const dayHi = new Map<number, number>(), dayLo = new Map<number, number>();
+    for (let i = 0; i < cs.length; i++) {
+      const d = Math.floor(cs[i].t / 86400000);
+      dayHi.set(d, Math.max(dayHi.get(d) ?? -Infinity, cs[i].h));
+      dayLo.set(d, Math.min(dayLo.get(d) ?? Infinity, cs[i].l));
+      if (Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      const pd = d - 1;
+      const ph = dayHi.get(pd), pl = dayLo.get(pd);
+      if (ph == null || pl == null) continue;
+      const sweptHigh = cs[i].h > ph && cs[i].c < ph;
+      const sweptLow = cs[i].l < pl && cs[i].c > pl;
+      if (sweptHigh && Math.abs(cs[i].h - ph) > 0.5 * atr[i]) out[i] = -1;
+      else if (sweptLow && Math.abs(pl - cs[i].l) > 0.5 * atr[i]) out[i] = 1;
+    }
+    return out;
+  }},
 ];

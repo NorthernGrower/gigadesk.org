@@ -52,6 +52,8 @@ const NEW = [
   // batch 15: taker flow
   "taker_delta_slope_20", "taker_imbalance_14", "taker_absorption",
   "taker_divergence", "taker_flow_zscore", "rvol_breakout", "trend_persistence_20",
+  // batch 16: the ICT sequence and the level question
+  "ict_sequence", "round_number_break", "sweep_level_quality",
 ];
 
 // ---- 1. the names are in the pool
