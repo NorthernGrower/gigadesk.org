@@ -3012,4 +3012,108 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // ---- batch 14 (2026-12-21): the patterns the way the book says to trade them ----
+  // The Candlestick Trading Bible's whole argument is that a candle is not a signal
+  // on its own: the engulfing, the pin bar and the inside bar only pay at a level,
+  // with the trend, or with volume behind them. Batch 13 measured the bare shapes
+  // and found most of them worthless, which is the same claim from the other side.
+  // These are the same few shapes with the confluence attached, plus the one setup
+  // the book teaches that the pool lacked entirely: the inside bar's FALSE break.
+  { name: "inside_bar_false_break", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    for (let i = 2; i < cs.length; i++) {
+      // the bar before last is an inside bar; today breaks one side of it and
+      // closes back through the other — the break was bait
+      const inside = cs[i - 2].h <= cs[i - 3].h && cs[i - 2].l >= cs[i - 3].l;
+      if (!inside) continue;
+      if (cs[i].h > cs[i - 2].h && cs[i].c < cs[i - 2].l) out[i] = -1;
+      else if (cs[i].l < cs[i - 2].l && cs[i].c > cs[i - 2].h) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "pin_bar_at_support", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    for (let i = 20; i < cs.length; i++) {
+      const s = shape(cs[i]);
+      if (!s || Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      const nearSupport = cs[i].l - lowestLow(cs, i, 20) <= 0.5 * atr[i];
+      // the pin bar of the book: a long tail taken out of a level and bought back,
+      // with the close back up in the body's top third
+      if (nearSupport && s.lowerFrac >= 0.55 && s.bodyFrac <= 0.35 && s.upperFrac <= 0.2) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "pin_bar_at_resistance", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    for (let i = 20; i < cs.length; i++) {
+      const s = shape(cs[i]);
+      if (!s || Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      const nearResistance = highestHigh(cs, i, 20) - cs[i].h <= 0.5 * atr[i];
+      if (nearResistance && s.upperFrac >= 0.55 && s.bodyFrac <= 0.35 && s.lowerFrac <= 0.2) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "engulfing_at_support", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    for (let i = 21; i < cs.length; i++) {
+      const a = shape(cs[i - 1]), b = shape(cs[i]);
+      if (!a || !b || Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      const engulf = !a.bullish && b.bullish && b.o <= a.c && b.c >= a.o && b.body >= a.body;
+      const nearSupport = cs[i].l - lowestLow(cs, i, 20) <= 0.6 * atr[i];
+      if (engulf && nearSupport) out[i] = 1;
+    }
+    return out;
+  }},
+  { name: "engulfing_at_resistance", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const atr = atrWilder(cs, 14);
+    for (let i = 21; i < cs.length; i++) {
+      const a = shape(cs[i - 1]), b = shape(cs[i]);
+      if (!a || !b || Number.isNaN(atr[i]) || !(atr[i] > 0)) continue;
+      const engulf = a.bullish && !b.bullish && b.o >= a.c && b.c <= a.o && b.body >= a.body;
+      const nearResistance = highestHigh(cs, i, 20) - cs[i].h <= 0.6 * atr[i];
+      if (engulf && nearResistance) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "inside_bar_with_trend", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const e50 = emaSeries(cs.map((c) => c.c), 50);
+    for (let i = 1; i < cs.length; i++) {
+      if (e50[i] == null) continue;
+      const inside = cs[i].h <= cs[i - 1].h && cs[i].l >= cs[i - 1].l;
+      // the book's inside bar read: a pause inside a trend is a continuation, so
+      // the vote goes with the side the 50-EMA is on
+      if (inside) out[i] = cs[i].c > e50[i]! ? 1 : -1;
+    }
+    return out;
+  }},
+  { name: "pin_bar_with_volume", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const av = smaSeries(cs.map((c) => c.v || 0), 20);
+    for (let i = 20; i < cs.length; i++) {
+      const s = shape(cs[i]);
+      if (!s || av[i] == null || !(av[i]! > 0)) continue;
+      const heavy = (cs[i].v || 0) >= 1.5 * av[i]!;
+      if (!heavy) continue;
+      if (s.lowerFrac >= 0.55 && s.bodyFrac <= 0.35) out[i] = 1;
+      else if (s.upperFrac >= 0.55 && s.bodyFrac <= 0.35) out[i] = -1;
+    }
+    return out;
+  }},
+  { name: "engulfing_with_volume", family: "pattern", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const av = smaSeries(cs.map((c) => c.v || 0), 20);
+    for (let i = 21; i < cs.length; i++) {
+      const a = shape(cs[i - 1]), b = shape(cs[i]);
+      if (!a || !b || av[i] == null || !(av[i]! > 0)) continue;
+      if ((cs[i].v || 0) < 1.5 * av[i]!) continue;
+      if (!a.bullish && b.bullish && b.o <= a.c && b.c >= a.o && b.body >= a.body) out[i] = 1;
+      else if (a.bullish && !b.bullish && b.o >= a.c && b.c <= a.o && b.body >= a.body) out[i] = -1;
+    }
+    return out;
+  }},
 ];

@@ -45,6 +45,10 @@ const NEW = [
   "rising_three_methods", "falling_three_methods", "three_inside_up",
   "three_inside_down", "two_crows", "advance_block", "tweezer_bottom",
   "tweezer_top", "hikkake",
+  // batch 14: the same shapes with the book's confluence attached
+  "inside_bar_false_break", "pin_bar_at_support", "pin_bar_at_resistance",
+  "engulfing_at_support", "engulfing_at_resistance", "inside_bar_with_trend",
+  "pin_bar_with_volume", "engulfing_with_volume",
 ];
 
 // ---- 1. the names are in the pool
