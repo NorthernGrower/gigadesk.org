@@ -67,4 +67,43 @@ hold.
 
 ## Status
 
-Written up, not implemented. The sequence vote is the next batch.
+Implemented and priced (batch 16). 48 coins, 400 block permutations, edges in
+hit-rate points over 3/5/10 bars.
+
+| Vote | 4h train / val / OOS | 1h train / val / OOS | p (4h) | Signals (4h) |
+| --- | --- | --- | ---: | ---: |
+| **sweep_level_quality** | **+1.88 / +1.70 / +1.49** | **+0.58 / +0.49 / +1.59** | 0.002 | 16,265 |
+| ict_sequence | +0.33 / **+5.17** / +0.71 | −1.47 / +0.15 / +1.23 | 0.015 | 4,988 |
+| round_number_break | −1.60 / −1.07 / −0.35 | −2.39 / −1.65 / −1.21 | 1.000 | 47,531 |
+| for reference: `liq_sweep_reject` | +1.29 / +0.67 / +0.88 | +1.54 / +0.65 / +0.49 | 0.002 | 39,049 |
+| `turtle_soup_20` | +2.24 / +1.92 / +3.53 | +2.60 / +1.57 / +1.96 | 0.002 | 42,315 |
+| `fvg_3bar` | −1.05 / −0.55 / −1.19 | −2.71 / −1.89 / −1.39 | 1.000 | 76,446 |
+| `ifvg_flip` | −0.59 / −1.98 / −1.77 | −2.16 / −1.86 / −1.25 | 1.000 | 14,706 |
+
+**The article's sharpest claim is confirmed, and it is the useful find.** It argued
+that a sweep is not special because it happens at a level — that the failed break is
+the signal and the level adds nothing. `sweep_level_quality` is the sweep restricted
+to cases where it happened **more than half an ATR away from the prior day's
+extreme**, and it is positive on train, validation and the holdout on both boards
+(+1.88/+1.70/+1.49 on 4h, +0.58/+0.49/+1.59 on 1h, p 0.002). The sweep works *away*
+from the obvious level as well as at it.
+
+**The full sequence does not hold up.** `ict_sequence` — swept low, then a
+displacement bar (≥2× the prior 20-bar average range, closing in its outer quarter),
+then price holding — is +0.33 / **+5.17** / +0.71 on 4h and negative on train on 1h.
+A validation of +5.17 with a train of +0.33 is the shape of noise, and the 1h board
+contradicts it outright. Written as one rule, Model 1 does not survive.
+
+**Round numbers are not a level.** `round_number_break` is negative on every segment
+of both boards — worth recording, because it is the one level the article says
+institutions *do* cluster orders at.
+
+**The pieces confirm the article's thesis.** `fvg_3bar` and `ifvg_flip` are negative
+everywhere on both boards — the two innovations ICT claims as its own carry nothing
+here — while the classical failed-breakout votes (`liq_sweep_reject`,
+`turtle_soup_20`, `sweep_level_quality`) are positive on both boards. Strip the
+narrative and what is left is the false-breakout trade, which works, wearing a story
+that does not.
+
+Not wired: `sweep_level_quality` needs the cross-sectional screen before it can enter
+a ranked table.
