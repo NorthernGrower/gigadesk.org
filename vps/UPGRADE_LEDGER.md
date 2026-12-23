@@ -52,18 +52,28 @@ were rebuilt from that run too. The
 the direction engine were rebuilt from that wide-tape board (`shared/direction.ts`),
 and the scanner now reads them on those two timeframes (Live today).
 
-**The 1h and 4h reads do not rank.** Measured three ways on the wide tape and all
-agreeing: the scanner's score has a cross-sectional IC of ~0 against forward return
-(`SCANNER_RANKING_RESULTS.md`); the composed read's long-short spread is *negative*
-(−42 bps fitted, −31 holdout) because it was weighted on time-series hit rate
-(`CROSS_SECTIONAL_RESULTS.md`); and rebuilding the tables on the cross-sectional
-ruler instead — 34 votes on 4h, 38 on 1h, every one positive on both halves — fixes
-the fitted ordering (IC 0.011 → 0.033, spread −42 → correctly ordered) but leaves
-the holdout IC at ~0 (`CROSS_SECTIONAL_REBUILD.md`). Table size is not the cause
-either: 4, 6, 8, 12, 20 and 34 votes all land between −0.01 and +0.03
-(`TABLE_SIZE_RESULTS.md`). The individual votes do carry spread (+50 to +130 bps);
-the **composition** destroys it. The desk's daily V3 gates and the 1d table are
-untouched by all of this.
+**The 1h and 4h reads did not rank, and now barely do.** Measured three ways on the
+wide tape and all agreeing: the scanner's score had a cross-sectional IC of ~0
+against forward return (`SCANNER_RANKING_RESULTS.md`); the composed read's
+long-short spread was *negative* (−42 bps fitted, −31 holdout) because it was
+weighted on time-series hit rate (`CROSS_SECTIONAL_RESULTS.md`); and rebuilding the
+tables on the cross-sectional ruler instead — 34 votes on 4h, 38 on 1h at the time,
+every one positive on both halves — fixed the fitted ordering (IC 0.011 → 0.033,
+spread −42 → correctly ordered) but left the holdout IC at ~0
+(`CROSS_SECTIONAL_REBUILD.md`). Table size was not the cause either: 4, 6, 8, 12, 20
+and 34 votes all landed between −0.01 and +0.03 (`TABLE_SIZE_RESULTS.md`). The
+individual votes do carry spread (+50 to +130 bps); the **composition** is what
+destroys it.
+
+Re-measured after the tables grew to 48 votes on 4h and 42 on 1h
+(`SCANNER_RANKING_RESULTS.md`, 2026-12-23), the 4h board has turned weakly
+positive on its holdout — IC +0.008 at 6 bars, +0.004 at 12, +0.023 at 24, and a
+top five that earns +1.304% a trade against the universe's +0.064% (fitted
++2.043% against +0.231%) — while the composed read itself is now +60.9 bps fitted
+and +66.5 bps on the holdout. That is a weak edge, not a solution: 1h is still
+mixed (holdout IC −0.015 / +0.015 / −0.015), and the numbers move with every
+rebuild because every batch re-picks the membership. The desk's daily V3 gates and
+the 1d table are untouched by all of this.
 
 **A model that does rank, on this tape.** Scoring each coin by what the votes firing
 on it have earned cross-sectionally — no fixed weights, no dilution by silent votes,
@@ -93,7 +103,7 @@ score.
 | Failed-breakout exit, off by default, per book | `shared/v3algo.ts` (`failedBreakoutDue`), rules panel | a V3 trade that has not reached 0.25R in 2 daily bars and lost its breakout level is closed; +$62,233 against $46,340 on the historical tape, forward read inconclusive (vps/FORWARD_RESULTS.md); on top of the live leg queue it lost $2,127 and its out-of-sample figure fell $5,770 to $3,843 (vps/RANKING_RESULTS.md), so leave it off while the queue runs |
 | Leg-percentile queue priority, always on | `shared/legs.ts`, `runBot` | when two V3 setups compete for a slot, the one earlier in its own leg distribution goes first; $58,868 against $46,340 on the same 269 trades, better in train, validation and out of sample (vps/LEG_RESULTS.md) |
 | Live drawdown brake on both live books | `shared/risk.ts` (`seedBaseline`), `runBot` | the same thresholds every book uses (5% halve, 10% stop, 3% daily loss, 3/6 losing streak); each live book seeds its own baseline once and measures from that moment, so a loss from before the brake existed cannot halt entries the day it is switched on |
-| Measured direction read in the scanner, 1h, 4h and 1d | `shared/direction.ts` tables, `shared/strategy.ts` (`MEASURED_WEIGHT`), `vps/direction_scan.ts` | the wide tape's votes are the read's own category on 1h, 4h and 1d — the five desks scaled to 0.8, the read's own category (50 neutral, 0-100 with or against) at 0.2, so it moves a side's score by up to 20 points and can change the side the scanner picks; the 1h table reads 34 votes (+3.59 / +2.28 / +2.29), the 4h 29 (+3.07 / +2.12 / +4.48), the daily 10 (+0.934% a trade, the one that pays). Re-run on the scanner (`vps/SCANNER_MEASURED_RESULTS.md`): the read's own vote (|score| >= 20) hits 55.61% on 4h but 50.21% on 1h and 48.21% on 1d; folding it in at 0.2 does not transfer it — the top tenth hits 43.08% vs 43.26% (4h), 45.37% vs 46.08% (1h), 51.23% vs 52.13% (1d), the flagged sets fall as well, and only the daily still pays (+0.268% a trade read in, +0.368% desks alone) |
+| Measured direction read in the scanner, 1h, 4h and 1d | `shared/direction.ts` tables, `shared/strategy.ts` (`MEASURED_WEIGHT`), `vps/direction_scan.ts` | the wide tape's votes are the read's own category on 1h, 4h and 1d — the five desks scaled to 0.8, the read's own category (50 neutral, 0-100 with or against) at 0.2, so it moves a side's score by up to 20 points and can change the side the scanner picks; the tables are rebuilt on the cross-sectional ruler after every batch, and now hold 48 votes on 4h and 42 on 1h (batches 15–22, `vps/TABLE_REBUILD_BATCH16.md`, `vps/TV_RESULTS_18.md`), the daily 10 (+0.934% a trade, the one that pays). The composed read on the fresh 50-coin tape is +60.9 bps fitted / +66.5 bps holdout on 4h (`vps/CROSS_SECTIONAL_RESULTS.md`). Re-run on the scanner (`vps/SCANNER_MEASURED_RESULTS.md`): the read's own vote (|score| >= 20) hits 55.61% on 4h but 50.21% on 1h and 48.21% on 1d; folding it in at 0.2 does not transfer it — the top tenth hits 43.08% vs 43.26% (4h), 45.37% vs 46.08% (1h), 51.23% vs 52.13% (1d), the flagged sets fall as well, and only the daily still pays (+0.268% a trade read in, +0.368% desks alone). The board's own ranking, re-measured on the rebuilt tables (`vps/SCANNER_RANKING_RESULTS.md`, 2026-12-23): 4h IC +0.029 fitted / +0.008 holdout at 6 bars, +0.022 / +0.004 at 12, +0.028 / +0.023 at 24, and top five +2.043% a trade against the universe's +0.231% fitted, +1.304% against +0.064% on the holdout; 1h is still mixed (holdout IC −0.015 / +0.015 / −0.015). Weak, positive, and no longer backwards |
 
 ## On the bench (measured, kept as primitives, wired into nothing)
 
