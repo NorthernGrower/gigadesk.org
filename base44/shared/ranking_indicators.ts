@@ -4022,4 +4022,90 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // trend-analysis page 3 (2026-12-22): Theil-Sen Line Filter [BackQuant] —
+  // the baseline advances by the MEDIAN of the last 20 one-bar-per-bar slopes,
+  // which shrugs off a single spike where a least-squares fit leans on it. The
+  // side is the sign of that median slope once it clears a dead band of 0.05
+  // ATR a bar.
+  { name: "theil_sen_slope", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const N = 20, DEAD = 0.05;
+    const atr = atrWilder(cs, 14);
+    const slopes = new Array<number>(N);
+    let state = 0;
+    for (let i = N; i < cs.length; i++) {
+      const a = atr[i];
+      if (!(a > 0)) continue;
+      for (let k = 1; k <= N; k++) slopes[k - 1] = (cs[i].c - cs[i - k].c) / k;
+      slopes.sort((x, y) => x - y);
+      const med = (slopes[N / 2 - 1] + slopes[N / 2]) / 2;
+      if (med > DEAD * a) state = 1;
+      else if (med < -DEAD * a) state = -1;
+      out[i] = state;
+    }
+    return out;
+  }},
+  // AG Pro Moving Average Ribbon Stress Meter [AGProLabs] — a six-line EMA
+  // ribbon (8/13/21/34/55/89) read by its internal order rather than by price:
+  // the side is taken only when all five neighbouring pairs are stacked one way
+  // and the ribbon is not stretched (the 8-89 gap inside six ATR), and it is
+  // given up when fewer than four of the five still agree.
+  { name: "ribbon_stress", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const PERIODS = [8, 13, 21, 34, 55, 89], MAX_STRETCH = 6, HOLD = 4;
+    const closes = cs.map((c) => c.c);
+    const emas = PERIODS.map((p) => emaSeries(closes, p));
+    const atr = atrWilder(cs, 14);
+    let state = 0;
+    for (let i = 0; i < cs.length; i++) {
+      if (emas.some((e) => e[i] == null)) continue;
+      const v = emas.map((e) => e[i]!);
+      const a = atr[i];
+      if (!(a > 0)) continue;
+      const stretch = Math.abs(v[0] - v[5]) / a;
+      let up = 0, dn = 0;
+      for (let k = 0; k < v.length - 1; k++) {
+        if (v[k] > v[k + 1]) up++;
+        else if (v[k] < v[k + 1]) dn++;
+      }
+      if (up === 5 && stretch <= MAX_STRETCH) state = 1;
+      else if (dn === 5 && stretch <= MAX_STRETCH) state = -1;
+      else if (up < HOLD && dn < HOLD) state = 0;
+      out[i] = state;
+    }
+    return out;
+  }},
+  // Momentum Lifecycle Detector [BullByte] — the DI spread (DI+ minus DI-)
+  // and whether it is still opening: a positive spread that widened over five
+  // bars is an early long, a negative spread that widened the mirror, and a
+  // spread closing on its side is where the move ages out.
+  { name: "di_spread_accel", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const LOOK = 5;
+    const { plusDi, minusDi } = adxSeries(cs, 14);
+    for (let i = LOOK; i < cs.length; i++) {
+      const s = plusDi[i] - minusDi[i], p = plusDi[i - LOOK] - minusDi[i - LOOK];
+      if (!Number.isFinite(s) || !Number.isFinite(p)) continue;
+      const accel = s - p;
+      if (s > 0 && accel > 0) out[i] = 1;
+      else if (s < 0 && accel < 0) out[i] = -1;
+    }
+    return out;
+  }},
+  // Quant Labs Edge Filter [CustomQuantLabs] — the contrarian read, stated as
+  // its author states it: near the top of the 20-bar range the edge is short,
+  // near the bottom it is long, and anywhere in between there is no edge and
+  // nothing is voted.
+  { name: "edge_fade_rank", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const P = 20, HI = 0.9, LO = 0.1;
+    for (let i = P - 1; i < cs.length; i++) {
+      const hh = highestHigh(cs, i, P), ll = lowestLow(cs, i, P);
+      if (!(hh > ll)) continue;
+      const pos = (cs[i].c - ll) / (hh - ll);
+      if (pos >= HI) out[i] = -1;
+      else if (pos <= LO) out[i] = 1;
+    }
+    return out;
+  }},
 ];

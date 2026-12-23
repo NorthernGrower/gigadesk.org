@@ -64,6 +64,8 @@ const NEW = [
   "dir_occupancy", "cold_ribbon_structure", "tvp_trend",
   // batch 21: the mean-reversion category, page 7
   "ibs_revert", "dmmo_fade", "vwapz_fade",
+  // batch 22: the trend-analysis category, page 3
+  "theil_sen_slope", "ribbon_stress", "di_spread_accel", "edge_fade_rank",
 ];
 
 // ---- 1. the names are in the pool
@@ -1218,6 +1220,73 @@ for (const name of NEW) {
   assert(byName.get("vwapz_fade")!.votes(up)[40] === -1, "a stretched bar on exhausted volume that closes low in its range votes short");
   const dn = base.concat([{ t: 40 * 3600000, o: 100, h: 100, l: 94, c: 97.5, v: 50 }]);
   assert(byName.get("vwapz_fade")!.votes(dn)[40] === 1, "a stretched bar on exhausted volume that closes high in its range votes long");
+}
+
+// ---- 69. theil_sen_slope: the median of the last twenty per-bar slopes is the side
+{
+  const mk = (step: number, n = 80): Candle[] => {
+    const out: Candle[] = [];
+    let c = 100;
+    for (let i = 0; i < n; i++) {
+      const o = c;
+      c = o + step;
+      out.push({ t: i * 3600000, o, h: Math.max(o, c) + 0.2, l: Math.min(o, c) - 0.2, c, v: 100 });
+    }
+    return out;
+  };
+  const up = mk(0.5);
+  assert(byName.get("theil_sen_slope")!.votes(up)[79] === 1, "a clean climb has a positive median slope and votes long");
+  const dn = mk(-0.5);
+  assert(byName.get("theil_sen_slope")!.votes(dn)[79] === -1, "a clean fall votes short");
+  // one spike inside an otherwise flat tape: the median slope ignores it
+  const flat = mk(0, 80);
+  flat[75] = { ...flat[75], c: 130, h: 130 };
+  assert(byName.get("theil_sen_slope")!.votes(flat)[79] === 0, "a single spike leaves the median slope flat and votes nothing");
+}
+
+// ---- 70. ribbon_stress: a stacked, unstretched six-EMA ribbon is the side
+{
+  const ramp = (step: number, n = 300): Candle[] => {
+    const out: Candle[] = [];
+    let c = 100;
+    for (let i = 0; i < n; i++) {
+      const o = c;
+      c = o + step;
+      out.push({ t: i * 3600000, o, h: Math.max(o, c) + 0.2, l: Math.min(o, c) - 0.2, c, v: 100 });
+    }
+    return out;
+  };
+  assert(byName.get("ribbon_stress")!.votes(ramp(0.03))[299] === 1, "a calm stacked-up ribbon votes long");
+  assert(byName.get("ribbon_stress")!.votes(ramp(-0.03))[299] === -1, "a calm stacked-down ribbon votes short");
+  // a violent climb stretches the ribbon past six ATR and stands the read down
+  assert(byName.get("ribbon_stress")!.votes(ramp(2))[299] === 0, "a ribbon stretched past six ATR takes no side");
+}
+
+// ---- 71. di_spread_accel: a DI spread that is opening is the early side
+{
+  const bars: Candle[] = [];
+  for (let i = 0; i < 100; i++) bars.push({ t: i * 3600000, o: 100, h: 100.5, l: 99.5, c: 100, v: 100 });
+  let c = 100;
+  for (let i = 100; i < 120; i++) {
+    const o = c;
+    c = o + 1;
+    bars.push({ t: i * 3600000, o, h: c + 0.2, l: o - 0.2, c, v: 100 });
+  }
+  assert(byName.get("di_spread_accel")!.votes(bars)[119] === 1, "a positive DI spread that is widening votes long");
+  const mirror = bars.map((b) => ({ ...b, o: 200 - b.o, h: 200 - b.l, l: 200 - b.h, c: 200 - b.c }));
+  assert(byName.get("di_spread_accel")!.votes(mirror)[119] === -1, "the mirrored tape votes short");
+}
+
+// ---- 72. edge_fade_rank: the top of the twenty-bar range is the short edge
+{
+  const flat: Candle[] = Array.from({ length: 30 }, (_, i) => ({
+    t: i * 3600000, o: 100, h: 101, l: 99, c: 100, v: 100,
+  }));
+  const top = flat.concat([{ t: 30 * 3600000, o: 100, h: 101, l: 99, c: 100.95, v: 100 }]);
+  assert(byName.get("edge_fade_rank")!.votes(top)[30] === -1, "the top of the range is the short edge");
+  const bottom = flat.concat([{ t: 30 * 3600000, o: 100, h: 101, l: 99, c: 99.05, v: 100 }]);
+  assert(byName.get("edge_fade_rank")!.votes(bottom)[30] === 1, "the bottom of the range is the long edge");
+  assert(byName.get("edge_fade_rank")!.votes(flat)[29] === 0, "the middle of the range has no edge");
 }
 
 console.log("tv selftest passed");
