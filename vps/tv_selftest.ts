@@ -62,6 +62,8 @@ const NEW = [
   "aft_cci", "knn_reversion", "kas_vwap_revert",
   // batch 20: the trend-analysis category, page 2
   "dir_occupancy", "cold_ribbon_structure", "tvp_trend",
+  // batch 21: the mean-reversion category, page 7
+  "ibs_revert", "dmmo_fade", "vwapz_fade",
 ];
 
 // ---- 1. the names are in the pool
@@ -1170,6 +1172,52 @@ for (const name of NEW) {
     t: i * 3600000, o: 100, h: 100.1, l: 99.9, c: 100, v: 10,
   }));
   assert(byName.get("tvp_trend")!.votes(flat)[79] === 0, "a flat tape has no trend");
+}
+
+// ---- 66. ibs_revert: the cross back out of the bar-range extreme is the signal
+{
+  const flat: Candle[] = Array.from({ length: 30 }, (_, i) => ({
+    t: i * 3600000, o: 100, h: 100.5, l: 99.5, c: 100, v: 10,
+  }));
+  const up = flat.concat([
+    { t: 30 * 3600000, o: 100, h: 100, l: 99.5, c: 99.6, v: 10 },
+    { t: 31 * 3600000, o: 99.6, h: 100.5, l: 99.5, c: 100, v: 10 },
+  ]);
+  assert(byName.get("ibs_revert")!.votes(up)[31] === 1, "an IBS cross back above 0.3 votes long");
+  const dn = flat.concat([
+    { t: 30 * 3600000, o: 100, h: 100.5, l: 100, c: 100.4, v: 10 },
+    { t: 31 * 3600000, o: 100.4, h: 100.5, l: 99.5, c: 100, v: 10 },
+  ]);
+  assert(byName.get("ibs_revert")!.votes(dn)[31] === -1, "an IBS cross back below 0.7 votes short");
+}
+
+// ---- 67. dmmo_fade: the median-distance oscillator coming back inside ±300 is the reversion
+{
+  const flat: Candle[] = Array.from({ length: 60 }, (_, i) => ({
+    t: i * 3600000, o: 100, h: 100.5, l: 99.5, c: 100, v: 10,
+  }));
+  const up = flat.concat([
+    { t: 60 * 3600000, o: 100, h: 106.2, l: 100, c: 106, v: 10 },
+    { t: 61 * 3600000, o: 106, h: 106.1, l: 100.2, c: 100.4, v: 10 },
+  ]);
+  assert(byName.get("dmmo_fade")!.votes(up)[61] === -1, "an oscillator falling back inside +300 votes short");
+  const dn = flat.concat([
+    { t: 60 * 3600000, o: 100, h: 100, l: 93.8, c: 94, v: 10 },
+    { t: 61 * 3600000, o: 94, h: 99.7, l: 93.9, c: 99.6, v: 10 },
+  ]);
+  assert(byName.get("dmmo_fade")!.votes(dn)[61] === 1, "an oscillator rising back inside -300 votes long");
+}
+
+// ---- 68. vwapz_fade: a stretched bar on exhausted volume closing against its own move is the fade
+{
+  const base: Candle[] = Array.from({ length: 40 }, (_, i) => {
+    const c = i % 2 ? 99.5 : 100.5;
+    return { t: i * 3600000, o: c, h: c + 0.2, l: c - 0.2, c, v: 100 };
+  });
+  const up = base.concat([{ t: 40 * 3600000, o: 100, h: 106, l: 100, c: 102.5, v: 50 }]);
+  assert(byName.get("vwapz_fade")!.votes(up)[40] === -1, "a stretched bar on exhausted volume that closes low in its range votes short");
+  const dn = base.concat([{ t: 40 * 3600000, o: 100, h: 100, l: 94, c: 97.5, v: 50 }]);
+  assert(byName.get("vwapz_fade")!.votes(dn)[40] === 1, "a stretched bar on exhausted volume that closes high in its range votes long");
 }
 
 console.log("tv selftest passed");

@@ -3939,4 +3939,87 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // mean reversion page 7 (2026-12-22): IBS Internal Bar Strength [imhurtin]
+  // — IBS = (close − low) / (high − low); the bounce is the cross back above
+  // 0.3, the fade the cross back below 0.7.
+  { name: "ibs_revert", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const OS = 0.3, OB = 0.7;
+    const ibs = new Array<number>(cs.length).fill(NaN);
+    for (let i = 0; i < cs.length; i++) {
+      const r = cs[i].h - cs[i].l;
+      if (r > 0) ibs[i] = (cs[i].c - cs[i].l) / r;
+    }
+    for (let i = 1; i < cs.length; i++) {
+      const a = ibs[i - 1], b = ibs[i];
+      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+      if (a < OS && b >= OS) out[i] = 1;
+      else if (a > OB && b <= OB) out[i] = -1;
+    }
+    return out;
+  }},
+  // Dynamic Median Momentum Oscillator [AlgoAlpha] — price's distance from
+  // the rolling median of HLC3 (20 bars), in units of the EMA(14) of the
+  // bar range and scaled to 100; the reversion marker is the oscillator
+  // coming back inside ±300.
+  { name: "dmmo_fade", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const BASIS = 20, RANGE = 14, UP = 300, DN = -300;
+    const hlc3 = cs.map((c) => (c.h + c.l + c.c) / 3);
+    const rangeEma = emaSeries(cs.map((c) => c.h - c.l), RANGE);
+    const med = new Array<number>(cs.length).fill(NaN);
+    for (let i = BASIS - 1; i < cs.length; i++) {
+      const w: number[] = [];
+      for (let k = i - BASIS + 1; k <= i; k++) w.push(hlc3[k]);
+      w.sort((a, b) => a - b);
+      med[i] = BASIS % 2 ? w[(BASIS - 1) / 2] : (w[BASIS / 2 - 1] + w[BASIS / 2]) / 2;
+    }
+    const osc = new Array<number>(cs.length).fill(NaN);
+    for (let i = 0; i < cs.length; i++) {
+      if (!Number.isFinite(med[i]) || rangeEma[i] == null || !(rangeEma[i]! > 0)) continue;
+      osc[i] = ((cs[i].c - med[i]) / rangeEma[i]!) * 100;
+    }
+    for (let i = 1; i < cs.length; i++) {
+      const a = osc[i - 1], b = osc[i];
+      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+      if (a > UP && b <= UP) out[i] = -1;
+      else if (a < DN && b >= DN) out[i] = 1;
+    }
+    return out;
+  }},
+  // VWAP Z-Score & Exhaustion Matrix [AlgoPoint] — the close's z-score
+  // against the rolling VWAP (20 bars) using the volume-weighted standard
+  // deviation; a fade short is z above 2.5 with the bar's volume under its
+  // 20-bar average and the bar's delta proxy negative (close in the lower
+  // part of the range); a fade long is the mirror.
+  { name: "vwapz_fade", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const VW = 20, VOL_MA = 20, TH = 2.5;
+    const vwap = vwapSeries(cs, VW);
+    const volMa = smaSeries(cs.map((c) => c.v || 0), VOL_MA);
+    for (let i = VW - 1; i < cs.length; i++) {
+      const vw = vwap[i];
+      if (!Number.isFinite(vw)) continue;
+      let num = 0, den = 0;
+      for (let w = i - VW + 1; w <= i; w++) {
+        const v = cs[w].v || 0;
+        const tp = (cs[w].h + cs[w].l + cs[w].c) / 3;
+        num += v * (tp - vw) ** 2;
+        den += v;
+      }
+      if (!(den > 0)) continue;
+      const sd = Math.sqrt(num / den);
+      if (!(sd > 0)) continue;
+      const z = (cs[i].c - vw) / sd;
+      const exhausted = volMa[i] != null && (cs[i].v || 0) < volMa[i]!;
+      const range = cs[i].h - cs[i].l;
+      if (!(range > 0) || !exhausted) continue;
+      const upVol = (cs[i].v || 0) * (cs[i].c - cs[i].l) / range;
+      const dnVol = (cs[i].v || 0) * (cs[i].h - cs[i].c) / range;
+      const delta = upVol - dnVol;
+      if (z > TH && delta < 0) out[i] = -1;
+      else if (z < -TH && delta > 0) out[i] = 1;
+    }
+    return out;
+  }},
 ];
