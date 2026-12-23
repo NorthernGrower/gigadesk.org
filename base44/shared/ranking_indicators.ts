@@ -4108,4 +4108,84 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // Trend Identifier [spacekadet17] — the four-stage cycle read off the first
+  // are recursive rather than volatility-scaled: the upper line sits at the
+  // window's high and DECAYS by one increment a bar (increment = (highest −
+  // lowest) / length) until a new high resets it, the lower line mirrored. A
+  // close at the upper line is the long side, at the lower the short one.
+  { name: "recursive_bands", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const L = 20;
+    let upper = NaN, lower = NaN, state = 0;
+    for (let i = L - 1; i < cs.length; i++) {
+      const inc = (highestHigh(cs, i, L) - lowestLow(cs, i, L)) / L;
+      if (!Number.isFinite(inc)) continue;
+      if (!Number.isFinite(upper) || !Number.isFinite(lower)) {
+        upper = highestHigh(cs, i, L);
+        lower = lowestLow(cs, i, L);
+        continue;
+      }
+      upper = Math.max(upper - inc, cs[i].h);
+      lower = Math.min(lower + inc, cs[i].l);
+      if (cs[i].c >= upper) state = 1;
+      else if (cs[i].c <= lower) state = -1;
+      out[i] = state;
+    }
+    return out;
+  }},
+  // Trend Identifier [spacekadet17] — the four-stage cycle read off the first
+  // and second derivative of a regression baseline: rising and accelerating is
+  // the bull leg (long), falling and accelerating the bear leg (short), and the
+  // two turning stages — distribution and accumulation — vote nothing.
+  { name: "trend_phase_curve", family: "trend", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const P = 20;
+    const closes = cs.map((c) => c.c);
+    const base = new Array<number>(cs.length).fill(NaN);
+    for (let i = P - 1; i < cs.length; i++) {
+      let sx = 0, sy = 0, sxx = 0, sxy = 0;
+      for (let k = 0; k < P; k++) {
+        const y = closes[i - P + 1 + k];
+        sx += k; sy += y; sxx += k * k; sxy += k * y;
+      }
+      const b = (P * sxy - sx * sy) / (P * sxx - sx * sx);
+      base[i] = (sy - b * sx) / P + b * (P - 1);
+    }
+    for (let i = P + 1; i < cs.length; i++) {
+      const d1 = base[i] - base[i - 1];
+      const prev1 = base[i - 1] - base[i - 2];
+      if (!Number.isFinite(d1) || !Number.isFinite(prev1)) continue;
+      const d2 = d1 - prev1;
+  // Crab Harmonic Pattern [TradingFinder] — the five-point XA-BC-D structure
+  // with the book's ratios: B retraces 0.382–0.618 of XA, C extends 0.382–0.886
+  // of AB, and D overshoots X to 1.618–3.618 of XA, which is what makes the Crab
+  // the deep-reversal pattern rather than a plain Gartley. Confirmed three bars
+  // after D, so it is causal.
+  { name: "crab_harmonic", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const K = 3;
+    const piv: { i: number; p: number; high: boolean }[] = [];
+    for (let i = 0; i < cs.length; i++) {
+      const p = i - K;
+      if (p < K) continue;
+      const pv = pivotAt(cs, p, K);
+      if (pv.high) piv.push({ i: p, p: cs[p].h, high: true });
+      else if (pv.low) piv.push({ i: p, p: cs[p].l, high: false });
+      if (piv.length > 6) piv.shift();
+      if (piv.length < 5) continue;
+      const [X, A, B, C, D] = piv.slice(-5);
+      if (X.high === A.high || A.high === B.high || B.high === C.high || C.high === D.high) continue;
+      if (D.i !== p) continue;
+      const dir = D.high ? -1 : 1;
+      const xa = dir * (A.p - X.p);
+      if (!(xa > 0)) continue;
+      const rAB = (dir * (A.p - B.p)) / xa;
+      const rBC = (dir * (C.p - B.p)) / (dir * (A.p - B.p));
+      const rXD = (dir * (A.p - D.p)) / xa;
+      if (rAB >= 0.382 && rAB <= 0.618 && rBC >= 0.382 && rBC <= 0.886 && rXD >= 1.618 && rXD <= 3.618) {
+        out[i] = dir;
+      }
+    }
+    return out;
+  }},
 ];

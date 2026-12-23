@@ -66,6 +66,8 @@ const NEW = [
   "ibs_revert", "dmmo_fade", "vwapz_fade",
   // batch 22: the trend-analysis category, page 3
   "theil_sen_slope", "ribbon_stress", "di_spread_accel", "edge_fade_rank",
+  // batch 23: the trend-analysis category, page 4
+  "recursive_bands", "trend_phase_curve", "crab_harmonic",
 ];
 
 // ---- 1. the names are in the pool
@@ -1287,6 +1289,67 @@ for (const name of NEW) {
   const bottom = flat.concat([{ t: 30 * 3600000, o: 100, h: 101, l: 99, c: 99.05, v: 100 }]);
   assert(byName.get("edge_fade_rank")!.votes(bottom)[30] === 1, "the bottom of the range is the long edge");
   assert(byName.get("edge_fade_rank")!.votes(flat)[29] === 0, "the middle of the range has no edge");
+}
+
+// ---- 73. recursive_bands: the decaying envelope is the side
+{
+  const flat: Candle[] = Array.from({ length: 60 }, (_, i) => ({
+    t: i * 3600000, o: 100, h: 100.5, l: 99.5, c: 100, v: 100,
+  }));
+  assert(byName.get("recursive_bands")!.votes(flat)[59] === 0, "a tape that never touches its envelope votes nothing");
+  // a high above the decaying upper line takes the long side
+  const up = flat.concat([{ t: 60 * 3600000, o: 100, h: 104, l: 99.8, c: 103.9, v: 100 }]);
+  assert(byName.get("recursive_bands")!.votes(up)[60] === 1, "a new high at the upper line votes long");
+  const dn = flat.concat([{ t: 60 * 3600000, o: 100, h: 100.2, l: 96, c: 96.1, v: 100 }]);
+  assert(byName.get("recursive_bands")!.votes(dn)[60] === -1, "a new low at the lower line votes short");
+}
+
+// ---- 74. trend_phase_curve: rising and accelerating is the bull leg, turning is not
+{
+  const bars: Candle[] = [];
+  let c = 100;
+  for (let i = 0; i < 60; i++) {
+    const o = c;
+    c = o - 0.5;                                    // a fall first, so the baseline turns up
+    bars.push({ t: i * 3600000, o, h: Math.max(o, c) + 0.2, l: Math.min(o, c) - 0.2, c, v: 100 });
+  }
+  const accel = bars.slice();
+  let px = c;
+  for (let i = 60; i < 90; i++) {
+    const o = px;
+    px = o + 0.6 * (i - 59);                       // a climb that keeps accelerating
+    accel.push({ t: i * 3600000, o, h: Math.max(o, px) + 0.2, l: Math.min(o, px) - 0.2, c: px, v: 100 });
+  }
+  assert(byName.get("trend_phase_curve")!.votes(accel)[89] === 1, "a rising, accelerating baseline votes long");
+  const mirror = accel.map((b) => ({ ...b, o: 300 - b.o, h: 300 - b.l, l: 300 - b.h, c: 300 - b.c }));
+  assert(byName.get("trend_phase_curve")!.votes(mirror)[89] === -1, "the mirrored tape votes short");
+}
+
+// ---- 75. crab_harmonic: the deep overshoot of XA at the fifth pivot is the vote
+{
+  // X low 90, A high 110 (XA = 20), B low 100 (0.5), C high 106 (0.6 of AB),
+  // D low 70 (D beyond X, XD = 2.0 of XA): a textbook bullish crab
+  const pts = [90, 110, 100, 106, 70];
+  const bars: Candle[] = [];
+  let t = 0;
+  const push = (p: number, n = 6) => {
+    for (let k = 0; k < n; k++) {
+      bars.push({ t: t++ * 3600000, o: p, h: p + 0.05, l: p - 0.05, c: p, v: 100 });
+    }
+  };
+  push(95, 8);
+  for (let n = 0; n < pts.length; n++) {
+    const from = n === 0 ? 95 : pts[n - 1];
+    const to = pts[n];
+    const steps = 6;
+    for (let k = 1; k <= steps; k++) {
+      const p = from + ((to - from) * k) / steps;
+      bars.push({ t: t++ * 3600000, o: p, h: p + 0.05, l: p - 0.05, c: p, v: 100 });
+    }
+  }
+  push(75, 10);
+  const v = [...byName.get("crab_harmonic")!.votes(bars)];
+  assert(v.slice(-12).some((x) => x === 1), "a bullish crab confirms a long at its D point");
 }
 
 console.log("tv selftest passed");
