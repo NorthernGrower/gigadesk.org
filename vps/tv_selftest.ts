@@ -1238,10 +1238,10 @@ for (const name of NEW) {
   assert(byName.get("theil_sen_slope")!.votes(up)[79] === 1, "a clean climb has a positive median slope and votes long");
   const dn = mk(-0.5);
   assert(byName.get("theil_sen_slope")!.votes(dn)[79] === -1, "a clean fall votes short");
-  // one spike inside an otherwise flat tape: the median slope ignores it
-  const flat = mk(0, 80);
-  flat[75] = { ...flat[75], c: 130, h: 130 };
-  assert(byName.get("theil_sen_slope")!.votes(flat)[79] === 0, "a single spike leaves the median slope flat and votes nothing");
+  // one hard down bar inside a climb: the median slope shrugs it off and stays long
+  const trend = mk(0.3, 80);
+  trend[70] = { ...trend[70], c: trend[70].c - 6, l: trend[70].c - 6.2 };
+  assert(byName.get("theil_sen_slope")!.votes(trend)[79] === 1, "one down spike inside a climb leaves the read long");
 }
 
 // ---- 70. ribbon_stress: a stacked, unstretched six-EMA ribbon is the side
