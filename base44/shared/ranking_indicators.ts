@@ -4108,27 +4108,26 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
-  // Trend Identifier [spacekadet17] — the four-stage cycle read off the first
-  // are recursive rather than volatility-scaled: the upper line sits at the
-  // window's high and DECAYS by one increment a bar (increment = (highest −
-  // lowest) / length) until a new high resets it, the lower line mirrored. A
-  // close at the upper line is the long side, at the lower the short one.
+  // Extended Recursive Bands [alexgrover, via Adulari's strategy] — the bands
+  // are recursive rather than volatility scaled: the upper line sits where the
+  // tape last made a high and DECAYS by one increment a bar (increment =
+  // (highest − lowest) / length) until the next high resets it, the lower line
+  // mirrored. The side is which extreme last reset its band: a high is the long
+  // regime, a low the short one, and it holds while neither is taken.
   { name: "recursive_bands", family: "trend", votes: (cs) => {
     const out = new Int8Array(cs.length);
     const L = 20;
     let upper = NaN, lower = NaN, state = 0;
     for (let i = L - 1; i < cs.length; i++) {
       const inc = (highestHigh(cs, i, L) - lowestLow(cs, i, L)) / L;
-      if (!Number.isFinite(inc)) continue;
+      if (!(inc > 0)) continue;
       if (!Number.isFinite(upper) || !Number.isFinite(lower)) {
-        upper = highestHigh(cs, i, L);
-        lower = lowestLow(cs, i, L);
+        upper = cs[i].h;
+        lower = cs[i].l;
         continue;
       }
-      upper = Math.max(upper - inc, cs[i].h);
-      lower = Math.min(lower + inc, cs[i].l);
-      if (cs[i].c >= upper) state = 1;
-      else if (cs[i].c <= lower) state = -1;
+      if (cs[i].h > upper) { upper = cs[i].h; state = 1; } else upper -= inc;
+      if (cs[i].l < lower) { lower = cs[i].l; state = -1; } else lower += inc;
       out[i] = state;
     }
     return out;

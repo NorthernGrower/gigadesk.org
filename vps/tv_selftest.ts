@@ -1291,17 +1291,18 @@ for (const name of NEW) {
   assert(byName.get("edge_fade_rank")!.votes(flat)[29] === 0, "the middle of the range has no edge");
 }
 
-// ---- 73. recursive_bands: the decaying envelope is the side
+// ---- 73. recursive_bands: the band the last extreme reset is the side
 {
-  const flat: Candle[] = Array.from({ length: 60 }, (_, i) => ({
-    t: i * 3600000, o: 100, h: 100.5, l: 99.5, c: 100, v: 100,
-  }));
-  assert(byName.get("recursive_bands")!.votes(flat)[59] === 0, "a tape that never touches its envelope votes nothing");
-  // a high above the decaying upper line takes the long side
-  const up = flat.concat([{ t: 60 * 3600000, o: 100, h: 104, l: 99.8, c: 103.9, v: 100 }]);
-  assert(byName.get("recursive_bands")!.votes(up)[60] === 1, "a new high at the upper line votes long");
-  const dn = flat.concat([{ t: 60 * 3600000, o: 100, h: 100.2, l: 96, c: 96.1, v: 100 }]);
-  assert(byName.get("recursive_bands")!.votes(dn)[60] === -1, "a new low at the lower line votes short");
+  const climb: Candle[] = [];
+  let c = 100;
+  for (let i = 0; i < 60; i++) {
+    const o = c;
+    c = o + 0.5;
+    climb.push({ t: i * 3600000, o, h: c, l: o, c, v: 100 });
+  }
+  assert(byName.get("recursive_bands")!.votes(climb)[59] === 1, "a tape making new highs resets the upper band and votes long");
+  const fall = climb.map((b) => ({ ...b, o: 200 - b.o, h: 200 - b.l, l: 200 - b.h, c: 200 - b.c }));
+  assert(byName.get("recursive_bands")!.votes(fall)[59] === -1, "the mirrored tape votes short");
 }
 
 // ---- 74. trend_phase_curve: rising and accelerating is the bull leg, turning is not
