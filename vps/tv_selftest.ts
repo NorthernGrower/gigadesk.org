@@ -68,6 +68,8 @@ const NEW = [
   "theil_sen_slope", "ribbon_stress", "di_spread_accel", "edge_fade_rank",
   // batch 23: the trend-analysis category, page 4
   "recursive_bands", "trend_phase_curve", "crab_harmonic",
+  // batch 24: the support-and-resistance category, page 2
+  "polarity_hold", "rsi_price_level", "triangle_break",
 ];
 
 // ---- 1. the names are in the pool
@@ -1351,6 +1353,66 @@ for (const name of NEW) {
   push(75, 10);
   const v = [...byName.get("crab_harmonic")!.votes(bars)];
   assert(v.slice(-12).some((x) => x === 1), "a bullish crab confirms a long at its D point");
+}
+
+// ---- 76. polarity_hold: a broken three-touch level holds the side, and giving it back flips it
+{
+  // three pivot highs at ~110 with two dips between them, then a break above,
+  // and (on the second tape) the same level given back
+  const build = (tail: number) => {
+    const bars: Candle[] = [];
+    let t = 0;
+    const seg = (from: number, to: number, n: number) => {
+      for (let k = 1; k <= n; k++) {
+        const p = from + ((to - from) * k) / n;
+        bars.push({ t: t++ * 3600000, o: p, h: p + 0.05, l: p - 0.05, c: p, v: 100 });
+      }
+    };
+    seg(100, 110, 12); seg(110, 100, 8);
+    seg(100, 110.2, 10); seg(110.2, 100, 8);
+    seg(100, 110.1, 10); seg(110.1, 100, 8);
+    seg(100, 114, 6);                       // the break above the level
+    seg(114, tail, 8);                      // hold above it, or give it back
+    return bars;
+  };
+  const held = build(113);
+  assert(byName.get("polarity_hold")!.votes(held)[held.length - 1] === 1, "a close above a three-touch resistance holds it as support");
+  const given = build(106);
+  assert(byName.get("polarity_hold")!.votes(given)[given.length - 1] === -1, "the same level given back flips the read short");
+}
+
+// ---- 77. rsi_price_level: the price that would print RSI 70 is the band
+{
+  const flat: Candle[] = Array.from({ length: 40 }, (_, i) => ({
+    t: i * 3600000, o: 100, h: 100.2, l: 99.8, c: 100, v: 100,
+  }));
+  const jump = flat.concat([{ t: 40 * 3600000, o: 100, h: 112, l: 100, c: 111, v: 100 }]);
+  assert(byName.get("rsi_price_level")!.votes(jump)[40] === -1, "a close above the 70-line price is overbought");
+  const drop = flat.concat([{ t: 40 * 3600000, o: 100, h: 100, l: 88, c: 89, v: 100 }]);
+  assert(byName.get("rsi_price_level")!.votes(drop)[40] === 1, "a close below the 30-line price is oversold");
+  assert(byName.get("rsi_price_level")!.votes(flat)[39] === 0, "a tape sitting inside both bands votes nothing");
+}
+
+// ---- 78. triangle_break: the contracting range is resolved by the close that leaves it
+{
+  const build = (out: number) => {
+    const bars: Candle[] = [];
+    let t = 0;
+    const seg = (from: number, to: number, n: number) => {
+      for (let k = 1; k <= n; k++) {
+        const p = from + ((to - from) * k) / n;
+        bars.push({ t: t++ * 3600000, o: p, h: p + 0.05, l: p - 0.05, c: p, v: 100 });
+      }
+    };
+    seg(100, 112, 12); seg(112, 104, 10);   // first high 112, first low 104
+    seg(104, 111, 10); seg(111, 106, 10);   // lower high 111, higher low 106
+    seg(106, out, 8);                       // resolve out of the top or the bottom
+    return bars;
+  };
+  const up = build(112.5);
+  assert(byName.get("triangle_break")!.votes(up)[up.length - 1] === 1, "a close out of the top of a contracting range votes long");
+  const dn = build(105);
+  assert(byName.get("triangle_break")!.votes(dn)[dn.length - 1] === -1, "a close out of the bottom votes short");
 }
 
 console.log("tv selftest passed");

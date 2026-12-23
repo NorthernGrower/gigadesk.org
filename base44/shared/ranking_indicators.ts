@@ -4192,4 +4192,111 @@ export const INDICATORS: Indicator[] = [
     }
     return out;
   }},
+  // support-and-resistance page 2 (2026-12-23): Adaptive Structure S&R
+  // [william_wq] — the polarity rule. Pivots are merged into zones within half
+  // an ATR, and only a zone the tape has touched three times counts. When the
+  // close breaks such a resistance the level becomes support and the state goes
+  // long; it flips when the close gives the level back by half an ATR. The
+  // mirrored case is a broken support acting as resistance.
+  { name: "polarity_hold", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const K = 2, TOL = 0.5, MIN_TOUCH = 3, FAIL = 0.5;
+    const atr = atrWilder(cs, 14);
+    const zones: { p: number; n: number; hi: boolean }[] = [];
+    let level = NaN, dir = 0, state = 0;
+    for (let i = 1; i < cs.length; i++) {
+      const a = atr[i];
+      if (!(a > 0)) continue;
+      const p = i - K;
+      if (p >= K) {
+        const pv = pivotAt(cs, p, K);
+        if (pv.high || pv.low) {
+          const price = pv.high ? cs[p].h : cs[p].l;
+          let merged = false;
+          for (const z of zones) {
+            if (z.hi === pv.high && Math.abs(z.p - price) <= TOL * a) {
+              z.n++;
+              z.p = pv.high ? Math.max(z.p, price) : Math.min(z.p, price);
+              merged = true;
+              break;
+            }
+          }
+          if (!merged) zones.push({ p: price, n: 1, hi: pv.high });
+          if (zones.length > 16) zones.shift();
+        }
+      }
+      // a close through a strong zone turns it into the opposite role
+      for (const z of zones) {
+        if (z.n < MIN_TOUCH) continue;
+        if (z.hi && cs[i - 1].c <= z.p && cs[i].c > z.p) { level = z.p; dir = 1; }
+        else if (!z.hi && cs[i - 1].c >= z.p && cs[i].c < z.p) { level = z.p; dir = -1; }
+      }
+      if (Number.isFinite(level)) {
+        if (dir === 1) state = cs[i].c >= level - FAIL * a ? 1 : -1;
+        else state = cs[i].c <= level + FAIL * a ? -1 : 1;
+      }
+      out[i] = state;
+    }
+    return out;
+  }},
+  // RSI Levels & Regime Map [Market_Logic_India] — Wilder's averages solved
+  // BACKWARDS for price: the exact next-bar close that would print RSI 70 (and
+  // 30) is a price level, so the read is a price band rather than an oscillator
+  // value. Above yesterday's 70-line the tape is overbought (short side), below
+  // the 30-line oversold (long side), and between them nothing is voted.
+  { name: "rsi_price_level", family: "momentum", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const P = 14, HI = 70, LO = 30;
+    const up = new Array<number>(cs.length).fill(0);
+    const dn = new Array<number>(cs.length).fill(0);
+    for (let i = 1; i < cs.length; i++) {
+      const ch = cs[i].c - cs[i - 1].c;
+      up[i] = ch > 0 ? ch : 0;
+      dn[i] = ch < 0 ? -ch : 0;
+    }
+    const ags = new Array<number>(cs.length).fill(NaN);
+    const als = new Array<number>(cs.length).fill(NaN);
+    let sg = 0, sl = 0;
+    for (let i = 1; i <= P && i < cs.length; i++) { sg += up[i]; sl += dn[i]; }
+    if (cs.length > P + 1) { ags[P] = sg / P; als[P] = sl / P; }
+    for (let i = P + 1; i < cs.length; i++) {
+      ags[i] = (ags[i - 1] * (P - 1) + up[i]) / P;
+      als[i] = (als[i - 1] * (P - 1) + dn[i]) / P;
+    }
+    const kHi = HI / (100 - HI), kLo = LO / (100 - LO);
+    for (let i = P + 2; i < cs.length; i++) {
+      const ag = ags[i - 1], al = als[i - 1], c = cs[i - 1].c;
+      if (!Number.isFinite(ag) || !Number.isFinite(al)) continue;
+      // price above the close that would need a gain: (P-1)ag + (p - c) over (P-1)al
+      const pHi = c + kHi * (P - 1) * al - (P - 1) * ag;
+      // price below the close that would need a loss: (P-1)ag over (P-1)al + (c - p)
+      const pLo = c - ((P - 1) * ag) / kLo + (P - 1) * al;
+      if (cs[i].c > pHi) out[i] = -1;
+      else if (cs[i].c < pLo) out[i] = 1;
+    }
+    return out;
+  }},
+  // Pattern Atlas : Geometric [AxeAlgo] — the contracting structure: two
+  // descending pivot highs and two ascending pivot lows at once, which is a
+  // triangle by definition. The side is taken by the close that resolves it,
+  // out of the last high or the last low.
+  { name: "triangle_break", family: "structure", votes: (cs) => {
+    const out = new Int8Array(cs.length);
+    const K = 3;
+    const highs: number[] = [], lows: number[] = [];
+    for (let i = 0; i < cs.length; i++) {
+      const p = i - K;
+      if (p < K) continue;
+      const pv = pivotAt(cs, p, K);
+      if (pv.high) { highs.push(cs[p].h); if (highs.length > 3) highs.shift(); }
+      if (pv.low) { lows.push(cs[p].l); if (lows.length > 3) lows.shift(); }
+      if (highs.length < 2 || lows.length < 2) continue;
+      const nh = highs[highs.length - 1], ph = highs[highs.length - 2];
+      const nl = lows[lows.length - 1], pl = lows[lows.length - 2];
+      if (!(nh < ph && nl > pl && nh > nl)) continue;
+      if (cs[i].c > nh) out[i] = 1;
+      else if (cs[i].c < nl) out[i] = -1;
+    }
+    return out;
+  }},
 ];
