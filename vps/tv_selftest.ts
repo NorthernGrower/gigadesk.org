@@ -1368,11 +1368,12 @@ for (const name of NEW) {
         bars.push({ t: t++ * 3600000, o: p, h: p + 0.05, l: p - 0.05, c: p, v: 100 });
       }
     };
+    seg(100, 100, 25);                     // a lead-in, so ATR is warm before the first pivot
     seg(100, 110, 12); seg(110, 100, 8);
     seg(100, 110.2, 10); seg(110.2, 100, 8);
     seg(100, 110.1, 10); seg(110.1, 100, 8);
-    seg(100, 114, 6);                       // the break above the level
-    seg(114, tail, 8);                      // hold above it, or give it back
+    seg(100, 114, 6);                      // the break above the level
+    seg(114, tail, 8);                     // hold above it, or give it back
     return bars;
   };
   const held = build(113);
