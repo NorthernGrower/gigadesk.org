@@ -4156,6 +4156,11 @@ export const INDICATORS: Indicator[] = [
       const prev1 = base[i - 1] - base[i - 2];
       if (!Number.isFinite(d1) || !Number.isFinite(prev1)) continue;
       const d2 = d1 - prev1;
+      if (d1 > 0 && d2 > 0) out[i] = 1;
+      else if (d1 < 0 && d2 < 0) out[i] = -1;
+    }
+    return out;
+  }},
   // Crab Harmonic Pattern [TradingFinder] — the five-point XA-BC-D structure
   // with the book's ratios: B retraces 0.382–0.618 of XA, C extends 0.382–0.886
   // of AB, and D overshoots X to 1.618–3.618 of XA, which is what makes the Crab
