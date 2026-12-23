@@ -1396,7 +1396,7 @@ for (const name of NEW) {
 
 // ---- 78. triangle_break: the contracting range is resolved by the close that leaves it
 {
-  const build = (out: number) => {
+  const stem = () => {
     const bars: Candle[] = [];
     let t = 0;
     const seg = (from: number, to: number, n: number) => {
@@ -1407,13 +1407,15 @@ for (const name of NEW) {
     };
     seg(100, 112, 12); seg(112, 104, 10);   // first high 112, first low 104
     seg(104, 111, 10); seg(111, 106, 10);   // lower high 111, higher low 106
-    seg(106, out, 8);                       // resolve out of the top or the bottom
-    return bars;
+    return { bars, seg };
   };
-  const up = build(112.5);
-  assert(byName.get("triangle_break")!.votes(up)[up.length - 1] === 1, "a close out of the top of a contracting range votes long");
-  const dn = build(105);
-  assert(byName.get("triangle_break")!.votes(dn)[dn.length - 1] === -1, "a close out of the bottom votes short");
+  const up = stem();
+  up.seg(106, 112.5, 10);                   // resolve out of the top
+  assert(byName.get("triangle_break")!.votes(up.bars)[up.bars.length - 1] === 1, "a close out of the top of a contracting range votes long");
+  const dn = stem();
+  dn.seg(106, 107.5, 5);                   // a pause off the low, so it can be a pivot
+  dn.seg(107.5, 103, 10);                 // resolve out of the bottom
+  assert(byName.get("triangle_break")!.votes(dn.bars)[dn.bars.length - 1] === -1, "a close out of the bottom votes short");
 }
 
 console.log("tv selftest passed");
