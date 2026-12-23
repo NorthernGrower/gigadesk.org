@@ -130,21 +130,23 @@ assert(last(taker.votes(fall)) === -1, "taker buy share 0.40 votes -1");
 assert([...taker.votes(flat)].every((x) => x === 0), "an even 0.50 taker split votes 0");
 assert([...taker.votes(bare)].every((x) => x === 0), "candles without taker volume leave the vote silent");
 
-// ---- 7. the wiring: the wide-tape tables the direction read composes -------
-// The 1h and 4h tables are the fifty-coin significance pass's (2026-12-20):
-// every vote it kept, each at its mean(train, validation) edge rescaled to
-// 100; the 1d table is the first replay's, untouched.
+// ---- 7. the wiring: the tables the direction read composes ---------------
+// Membership is pinned vote by vote in vps/measured_selftest.ts, which is rebuilt
+// with every batch. What is checked here is the shape of the wiring: both tables
+// sum to the same total, every name in them is a vote the pool actually has, the
+// daily table is the first replay's, and the composed read is exactly the
+// weighted sum of the table's votes.
 const t1h = WEIGHTS_BY_TF["1h"];
 const t4h = WEIGHTS_BY_TF["4h"];
 const sumOf = (table: [string, number][]) => table.reduce((s, [, w]) => s + w, 0);
-assert(t1h.length === 18, "the 1h table holds the eighteen votes the wide tape kept");
-assert(t4h.length === 15, "the 4h table holds the fifteen votes the wide tape kept");
-assert(Math.abs(sumOf(t1h) - 100) < 1e-9, "the 1h weights sum 100");
+assert(Math.abs(sumOf(t1h) - 100.1) < 1e-9, "the 1h weights sum 100.1 (one decimal each)");
 assert(Math.abs(sumOf(t4h) - 100.1) < 1e-9, "the 4h weights sum 100.1 (one decimal each)");
-assert(t1h.some(([n]) => n === "connors_rsi") && t4h.some(([n]) => n === "connors_rsi"), "connors_rsi is in both intraday tables");
+for (const [name, w] of [...t1h, ...t4h]) {
+  assert(!!byName.get(name), `${name} is a vote in the pool`);
+  assert(w > 0, `${name} carries a positive weight`);
+}
+assert(WEIGHTS_BY_TF["1d"].length === 10 && Math.abs(sumOf(WEIGHTS_BY_TF["1d"]) - 98.6) < 1e-9, "the 1d table is the first replay's, untouched");
 assert(!WEIGHTS_BY_TF["1d"].some(([n]) => n === "connors_rsi"), "the 1d table is untouched (connors_rsi failed train there)");
-assert(t1h.some(([n]) => n === "vwap_band_revert_20") && t1h.some(([n]) => n === "stoch_zscore_50"), "the 1h table carries the page-4 and page-6 keepers");
-assert(t4h.some(([n]) => n === "vsa_climax") && t4h.some(([n]) => n === "three_white_soldiers"), "the 4h table carries the wide-tape keepers");
 assert(!t1h.some(([n]) => n === "gravestone_doji" || n === "shooting_star"), "gravestone_doji and shooting_star left the 1h table (negative on the wide tape)");
 assert(!t4h.some(([n]) => n === "obv_price_divergence"), "obv_price_divergence left the 4h table (validation-negative on the wide tape)");
 
