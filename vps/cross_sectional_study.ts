@@ -27,6 +27,7 @@ import { WEIGHTS_BY_TF } from "../base44/shared/direction.ts";
 import { benjaminiHochberg, mean, stdev } from "./significance.ts";
 
 const COST = 0.0068;
+const INTERVAL_MS: Record<string, number> = { "1h": 3600000, "4h": 14400000, "1d": 86400000 };
 
 function argValue(flag: string, fallback: string): string {
   const i = Deno.args.indexOf(flag);
@@ -95,6 +96,19 @@ for (const tf of timeframes) {
   }
   if (tapes.length < 8) { lines.push(`## ${tf}`, "", `only ${tapes.length} coins cached — skipped`, ""); continue; }
 
+  // A cross-section is coins AT THE SAME MOMENT. The tapes do not start together
+  // (BTC at 2018-12, BONK at 2023-12), so indexing them by position would compare
+  // bars from different years. Everything below is indexed by the bar's own
+  // timestamp, and the timeline is the union of every coin's bars.
+  const stepMs = INTERVAL_MS[tf];
+  const at = tapes.map((t) => {
+    const m = new Map<number, number>();
+    t.candles.forEach((c, i) => m.set(c.t, i));
+    return m;
+  });
+  const timeline = [...new Set(tapes.flatMap((t) => t.candles.map((c) => c.t)))].sort((a, b) => a - b);
+  const cutT = timeline[Math.floor(timeline.length * 0.75)];
+
   const cands: Indicator[] = [...INDICATORS];
   if (WEIGHTS_BY_TF[tf]) cands.push(engineIndicator(tf));
   lines.push(`## ${tf}`, "", `${tapes.length} coins · ${cands.length} candidates`, "");
@@ -110,14 +124,19 @@ for (const tf of timeframes) {
     for (const ind of cands) {
       const series = votes.get(ind.name)!;
       const spreads = { fit: [] as number[], hold: [] as number[] };
-      const n = Math.min(...tapes.map((t) => t.closes.length));
-      const cut = Math.floor(n * 0.75);
-      for (let t = 500; t + H < n; t += step) {
+      const WARMUP = 500;
+      for (let k = WARMUP; k < timeline.length; k += step) {
+        const t = timeline[k];
+        const tFwd = t + H * stepMs;
         const longs: number[] = [], shorts: number[] = [];
         for (let ci = 0; ci < tapes.length; ci++) {
-          const v = series[ci][t];
+          const i0 = at[ci].get(t);
+          if (i0 === undefined || i0 < 220) continue;
+          const v = series[ci][i0];
           if (v === 0) continue;
-          const r = tapes[ci].closes[t + H] / tapes[ci].closes[t] - 1;
+          const i1 = at[ci].get(tFwd);
+          if (i1 === undefined) continue;
+          const r = tapes[ci].closes[i1] / tapes[ci].closes[i0] - 1;
           if (v === 1) longs.push(r); else shorts.push(r);
         }
         if (longs.length < MIN_SIDE || shorts.length < MIN_SIDE) continue;
@@ -125,7 +144,7 @@ for (const tf of timeframes) {
         // spread is kept GROSS, because that is the information in the ordering;
         // the cost table below charges it one round trip (the desk trades one
         // leg) and two (a dollar-neutral pair needs both).
-        (t < cut ? spreads.fit : spreads.hold).push(mean(longs) - mean(shorts));
+        (t < cutT ? spreads.fit : spreads.hold).push(mean(longs) - mean(shorts));
       }
       const stat = (xs: number[]) => {
         if (xs.length < 8) return { m: NaN, p: 1, n: xs.length };

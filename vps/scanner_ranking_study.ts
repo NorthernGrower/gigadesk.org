@@ -27,6 +27,7 @@ import { analyzeCoin } from "../base44/shared/strategy.ts";
 
 const COST = 0.0068;
 const BARS_PER_DAY: Record<string, number> = { "1h": 24, "4h": 6, "1d": 1 };
+const INTERVAL_MS: Record<string, number> = { "1h": 3600000, "4h": 14400000, "1d": 86400000 };
 
 function argValue(flag: string, fallback: string): string {
   const i = Deno.args.indexOf(flag);
@@ -96,25 +97,40 @@ for (const tf of timeframes) {
   }
   if (tapes.length < 8) { lines.push(`## ${tf}`, "", `only ${tapes.length} coins cached — skipped`, ""); continue; }
 
-  const n = Math.min(...tapes.map((t) => t.candles.length));
-  const fitEnd = Math.floor(n * 0.75);
-  lines.push(`## ${tf}`, "", `${tapes.length} coins · ${n} bars each (to the shortest) · fitted up to bar ${fitEnd}`, "");
+  // a cross-section is coins AT THE SAME MOMENT. The tapes do not start
+  // together (BTC at 2018-12, BONK at 2023-12), so indexing them by position
+  // would put bars from different years in the same cross-section. Everything
+  // below is indexed by the bar's own timestamp, on the union timeline.
+  const at = tapes.map((t) => {
+    const m = new Map<number, number>();
+    t.candles.forEach((c, i) => m.set(c.t, i));
+    return m;
+  });
+  const timeline = [...new Set(tapes.flatMap((t) => t.candles.map((c) => c.t)))].sort((a, b) => a - b);
+  const cutT = timeline[Math.floor(timeline.length * 0.75)];
+  lines.push(`## ${tf}`, "", `${tapes.length} coins · ${timeline.length} bars on the union timeline · ` +
+    `fitted up to ${new Date(cutT).toISOString().slice(0, 10)}`, "");
 
   for (const H of holds) {
     // one row per (moment, coin): the scanner's score and side at that bar, and
     // what that side would have collected over the next H bars
     const moments: { t: number; score: number[]; signed: number[]; raw: number[]; syms: string[] }[] = [];
-    for (let t = WARM; t + H < n; t += step) {
+    for (let k = WARM; k < timeline.length; k += step) {
+      const t = timeline[k];
       const score: number[] = [], signed: number[] = [], raw: number[] = [], syms: string[] = [];
-      for (const tape of tapes) {
-        const window = tape.candles.slice(0, t);
+      for (let ci = 0; ci < tapes.length; ci++) {
+        const tape = tapes[ci];
+        const i0 = at[ci].get(t);
+        if (i0 === undefined || i0 < WARM) continue;
+        if (i0 + H >= tape.candles.length) continue;
+        const window = tape.candles.slice(0, i0 + 1);
         const coin = { symbol: tape.symbol.replace("USDT", ""), name: tape.symbol, market_cap: 0, change24h: 0, change7d: 0, volume24h: 0 };
         let row: any = null;
         try {
           row = analyzeCoin(coin, window, { barsPerDay: BARS_PER_DAY[tf] || 24, timeframe: tf });
         } catch { row = null; }
         if (!row || !Number.isFinite(row.score) || !row.side) continue;
-        const fwd = tape.candles[t + H].c / tape.candles[t].c - 1;
+        const fwd = tape.candles[i0 + H].c / tape.candles[i0].c - 1;
         score.push(Number(row.score));
         raw.push(fwd);
         signed.push(row.side === "long" ? fwd : -fwd);
@@ -128,7 +144,7 @@ for (const tf of timeframes) {
       const ics: number[] = [], rawIcs: number[] = [];
       let top = 0, topN = 0, bot = 0, botN = 0, all = 0, allN = 0, topWins = 0;
       for (const m of moments) {
-        const inBucket = m.t >= Math.floor(n * from) && m.t < Math.floor(n * to);
+        const inBucket = to <= 0.75 ? m.t < cutT : m.t >= cutT;
         if (!inBucket) continue;
         const ic = spearman(m.score, m.signed);
         if (ic != null) ics.push(ic);
