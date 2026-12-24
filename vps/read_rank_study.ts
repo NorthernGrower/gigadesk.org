@@ -141,6 +141,9 @@ for (const tf of timeframes) {
     { name: "read_conv", pick: (r) => (r.readSide === "none" ? null : { score: r.readConv, side: r.readSide }) },
     // idea 2: rank on the read only when it clears the ±20 direction threshold
     { name: "read_gate20", pick: (r) => (r.readGateSide === "none" ? null : { score: r.readGate, side: r.readGateSide }) },
+    // idea 3: the long side only, strongest read first (vps/BUCKETS: the read ≥ 60
+    // long band is the one band positive on both halves of the 4h tape)
+    { name: "read_long", pick: (r) => (r.readSide === "long" ? { score: r.read, side: "long" } : null) },
   ];
 
   for (const H of holds) {
