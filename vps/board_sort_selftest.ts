@@ -41,9 +41,10 @@ assert(byRead.join(",") === "C,A,E,B,D,F", "the read order is |read| descending 
 // read_rank is the same in both modes: it is a property of the row, not the sort
 const a = orderBoard(rows.map((r) => ({ ...r })), "score");
 const b = orderBoard(rows.map((r) => ({ ...r })), "read");
-const rankA = Object.fromEntries(a.map((r: any) => [r.symbol, r.read_rank]));
-const rankB = Object.fromEntries(b.map((r: any) => [r.symbol, r.read_rank]));
-assert(JSON.stringify(rankA) === JSON.stringify(rankB), "read_rank is identical in both orders");
+const rankA = Object.fromEntries(a.map((r: any) => [r.symbol, r.read_rank])) as Record<string, number>;
+const rankB = Object.fromEntries(b.map((r: any) => [r.symbol, r.read_rank])) as Record<string, number>;
+const same = Object.keys(rankA).sort().every((k) => rankA[k] === rankB[k]);
+assert(same, "read_rank is identical in both orders");
 assert(rankA.C === 1 && rankA.A === 2 && rankA.E === 3 && rankA.B === 4, "read_rank 1 is the strongest read");
 assert(rankA.D === null && rankA.F === null, "a silent read has no rank");
 
