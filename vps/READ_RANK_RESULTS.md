@@ -55,7 +55,38 @@ holds 6/12/24 bars, 68 bps charged. Three sort keys per coin-moment, from one
 Caveat: step 96 leaves 46 holdout moments on 4h — directionally clear (all three
 agree in ordering), but the 24-bar cells are thin.
 
+## Two more ideas tried (same run, same tape)
+
+| 4h holdout | IC 6 / 12 / 24 | top 5 at 6 bars |
+|---|---|---|
+| read | −0.056 / −0.027 / −0.015 | −0.267% |
+| read × conviction | −0.058 / −0.029 / −0.016 | −0.263% |
+| read gated at ±20 | −0.069 / −0.028 / −0.032 | −0.289% |
+
+Neither improves on the plain read: weighting by the read's own conviction is
+identical to the third decimal, and ranking only when the read clears the ±20
+direction threshold is worse at 6 and 24 bars. 1h the same (read +0.011 at 6 bars,
+conviction-weighted +0.011, gated −0.015). The plain read stays the best of the
+five keys tried.
+
+## The switch
+
+`orderBoard(rows, sortBy)` in `shared/scan.ts` is now the one place the board is
+ordered:
+
+- `"score"` (default, and what an unknown value falls back to) — highest score
+  first, byte for byte the order the app had before;
+- `"read"` — strongest |read| first, rows with no read at the end;
+- every row carries **`read_rank`** (1 = the strongest read on the board, null when
+  the read is silent) in both modes, so the two orders can be compared on the same
+  stored board without moving the live one.
+
+The per-desk setting is `board_sort` (`deskRules.ts`, default `"score"`), and
+`runBot` passes it to its own scan and marks the live board stale when the two
+desks' sorts differ. `vps/board_sort_selftest.ts` pins the default order, the read
+order, and that `read_rank` is the same in both.
+
 ## Health check
 
-`vps/measured_selftest.ts`, `vps/rules_selftest.ts` (232 checks) both pass on the
-current tables (4h 51 votes, 1h 54).
+`vps/measured_selftest.ts`, `vps/rules_selftest.ts` (232 checks) and
+`vps/board_sort_selftest.ts` all pass on the current tables (4h 51 votes, 1h 54).
