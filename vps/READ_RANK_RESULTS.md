@@ -57,17 +57,36 @@ agree in ordering), but the 24-bar cells are thin.
 
 ## Two more ideas tried (same run, same tape)
 
-| 4h holdout | IC 6 / 12 / 24 | top 5 at 6 bars |
-|---|---|---|
-| read | −0.056 / −0.027 / −0.015 | −0.267% |
-| read × conviction | −0.058 / −0.029 / −0.016 | −0.263% |
-| read gated at ±20 | −0.069 / −0.028 / −0.032 | −0.289% |
+### 4h holdout (46 moments)
 
-Neither improves on the plain read: weighting by the read's own conviction is
-identical to the third decimal, and ranking only when the read clears the ±20
-direction threshold is worse at 6 and 24 bars. 1h the same (read +0.011 at 6 bars,
-conviction-weighted +0.011, gated −0.015). The plain read stays the best of the
-five keys tried.
+| Key | IC 6 / 12 / 24 | top 5 / trade 6 / 12 / 24 | universe 6 / 12 / 24 |
+| --- | --- | --- | --- |
+| full | −0.093 / −0.059 / −0.058 | −0.692% / −1.308% / −1.626% | −0.202% / −0.775% / −1.002% |
+| desks | −0.092 / −0.046 / −0.036 | −0.605% / −1.155% / −1.390% | same |
+| **read** | **−0.056 / −0.027 / −0.015** | −0.267% / **−0.722%** / **−0.702%** | −0.223% / −0.864% / −1.165% |
+| read × conviction | −0.058 / −0.029 / −0.016 | −0.263% / −0.754% / −0.749% | same |
+| read gated at ±20 | −0.069 / −0.028 / −0.032 | −0.289% / −0.787% / −0.776% | same |
+
+### 1h holdout (184 moments)
+
+| Key | IC 6 / 12 / 24 | top 5 / trade 6 / 12 / 24 | universe 6 / 12 / 24 |
+| --- | --- | --- | --- |
+| full | +0.003 / +0.003 / −0.004 | −0.271% / −0.046% / −0.237% | −0.243% / −0.163% / −0.227% |
+| desks | +0.003 / +0.003 / −0.007 | −0.305% / −0.090% / −0.342% | same |
+| **read** | **+0.011 / −0.007 / −0.020** | **−0.133% / +0.057% / −0.186%** | −0.239% / −0.113% / −0.170% |
+| read × conviction | +0.011 / −0.006 / −0.020 | −0.130% / +0.051% / −0.186% | same |
+| read gated at ±20 | −0.015 / −0.020 / −0.021 | −0.127% / +0.041% / −0.210% | same |
+
+Neither idea improves on the plain read: weighting by the read's own conviction
+lands on the same third decimal, and ranking only when the read clears the ±20
+direction threshold is worse on 4h at every horizon and worse on 1h at 6 and 24
+bars. The plain read stays the best of the five keys tried, on both boards.
+
+Read the absolute numbers with care: every cell is negative because 68 bps is
+charged and the holdout window fell. What the read buys is the **ordering** — at
+12 and 24 bars on 4h its top five lose 0.72% and 0.70% a trade where the live
+score's lose 1.31% and 1.63%, and the universe loses 0.86% and 1.17%.
+
 
 ## The switch
 
