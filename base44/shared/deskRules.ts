@@ -28,12 +28,12 @@ export const LIVE_DEFAULTS = {
   trading_style: "mild",
   timeframe: "1h",
   market_cap_scope: "all",
-  // the order of this book's board: "score" is the live order and the default;
-  // "read" sorts by the measured direction read's own conviction, which the
-  // sorting study measured as better on 4h (vps/READ_RANK_RESULTS.md). Off means
-  // the board is exactly what it was — the two orders are computed on the same
-  // rows, and every row carries read_rank either way so they can be compared.
-  board_sort: "score",
+  // the order of this book's board: "read_long" is the default — the 4h board's
+  // long side ordered by the measured read, the one band that beat the universe
+  // on both halves of the tape (vps/READ_BAND_RESULTS.md). "score" keeps the old
+  // highest-score-first order, and "read" sorts by |read| alone. Every row
+  // carries read_rank either way so the orders can be compared on one board.
+  board_sort: "read_long",
   sentiment_watch: true,
   confluence_v2: true,
   engine_v2: true,

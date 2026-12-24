@@ -1631,7 +1631,7 @@ export default async function (req) {
         ...(listed ? { onlySymbols: listed } : {}),
         confluenceV2: config.confluence_v2 !== false,
         // this desk's own board order: score by default, the read when it asks
-        sortBy: String(config.board_sort || "score"),
+        sortBy: String(config.board_sort || "read_long"),
         feed: scanVenue,
       });
       scannedNow = true;
@@ -1641,7 +1641,7 @@ export default async function (req) {
       const liveScanDiffers =
         String(liveView.timeframe || "1h") !== String(config.timeframe || "1h") ||
         String(liveView.market_cap_scope || "all") !== String(config.market_cap_scope || "all") ||
-        String(liveView.board_sort || "score") !== String(config.board_sort || "score") ||
+        String(liveView.board_sort || "read_long") !== String(config.board_sort || "read_long") ||
         (liveView.confluence_v2 !== false) !== (config.confluence_v2 !== false);
       let liveBoard = board;
       if (live.conn != null && liveVerified && liveScanDiffers) {
@@ -1653,7 +1653,7 @@ export default async function (req) {
           extraSymbols: watch.map((w) => w.symbol),
           ...(listed ? { onlySymbols: listed } : {}),
           confluenceV2: liveView.confluence_v2 !== false,
-          sortBy: String(liveView.board_sort || "score"),
+          sortBy: String(liveView.board_sort || "read_long"),
           feed: scanVenue,
         });
       }
@@ -1684,7 +1684,7 @@ export default async function (req) {
             // nothing is listed: honouring it would blank the whole book
             ...(btcListed && btcListed.size ? { onlySymbols: btcListed } : {}),
             confluenceV2: paperBtcView.confluence_v2 !== false,
-            sortBy: String(paperBtcView.board_sort || "score"),
+            sortBy: String(paperBtcView.board_sort || "read_long"),
             feed: btcFeed,
             quote: "BTC",
             btcUsd: btcUsdNow,
@@ -1716,7 +1716,7 @@ export default async function (req) {
             extraSymbols: [],
             ...(btcListed && btcListed.size ? { onlySymbols: btcListed } : {}),
             confluenceV2: liveBtcView.confluence_v2 !== false,
-            sortBy: String(liveBtcView.board_sort || "score"),
+            sortBy: String(liveBtcView.board_sort || "read_long"),
             feed: btcFeed,
             quote: "BTC",
             btcUsd: btcUsdNow,
