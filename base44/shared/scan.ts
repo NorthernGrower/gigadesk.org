@@ -258,6 +258,41 @@ function summarize(rows, coins) {
 }
 
 /**
+ * The order of the board. "score" is the live order and the default: highest
+ * score first, exactly as before. "read" sorts by the measured direction read's
+ * own conviction instead — the strongest |read| first, rows with no read at the
+ * end — which is the ordering the sorting study measured as better on 4h
+ * (vps/READ_RANK_RESULTS.md: holdout IC −0.056 against the live score's −0.093,
+ * top five −0.27% against −0.69% at 6 bars).
+ *
+ * Every row carries `read_rank` (1 = the strongest read on the board) in BOTH
+ * orders, so the two rankings can be compared on the same board without moving
+ * the live order.
+ */
+export function orderBoard(rows: any[], sortBy: string = "score") {
+  const withRead = rows.filter(
+    (r) => r && r.measured_read && Number.isFinite(r.measured_read.score) && r.measured_read.score !== 0,
+  );
+  const byRead = [...withRead].sort(
+    (a, b) =>
+      Math.abs(b.measured_read.score) - Math.abs(a.measured_read.score) ||
+      (b.score ?? 0) - (a.score ?? 0),
+  );
+  const rankOf = new Map<any, number>();
+  byRead.forEach((r, i) => rankOf.set(r, i + 1));
+  for (const r of rows) r.read_rank = rankOf.get(r) ?? null;
+  if (sortBy === "read") {
+    return [...rows].sort((a, b) => {
+      const ra = a.read_rank ?? Infinity;
+      const rb = b.read_rank ?? Infinity;
+      if (ra !== rb) return ra - rb;
+      return (b.score ?? 0) - (a.score ?? 0);
+    });
+  }
+  return [...rows].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+}
+
+/**
  * The ranked board: loads the whole market, analyses the strongest candidates and
  * returns them sorted by score with entry, target and stop attached.
  */
@@ -273,6 +308,7 @@ export async function scanBoard({
   db = null,
   quote = "USD",
   btcUsd = 0,
+  sortBy = "score",
 } = {}) {
   const safeScope = SCOPES.has(scope) ? scope : "all";
   const { coins, source, medianChange24h } = await loadUniverse(db, feed, quote, btcUsd);
@@ -309,10 +345,10 @@ export async function scanBoard({
       if (row) rows.push(row);
     });
   }
-  rows.sort((a, b) => b.score - a.score);
+  const ranked = orderBoard(rows, sortBy);
 
   return {
-    rows,
+    rows: ranked,
     universeCount: coins.length,
     scannedCount: rows.length,
     capsApplied: hasCaps,

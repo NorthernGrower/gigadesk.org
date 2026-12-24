@@ -28,6 +28,12 @@ export const LIVE_DEFAULTS = {
   trading_style: "mild",
   timeframe: "1h",
   market_cap_scope: "all",
+  // the order of this book's board: "score" is the live order and the default;
+  // "read" sorts by the measured direction read's own conviction, which the
+  // sorting study measured as better on 4h (vps/READ_RANK_RESULTS.md). Off means
+  // the board is exactly what it was — the two orders are computed on the same
+  // rows, and every row carries read_rank either way so they can be compared.
+  board_sort: "score",
   sentiment_watch: true,
   confluence_v2: true,
   engine_v2: true,

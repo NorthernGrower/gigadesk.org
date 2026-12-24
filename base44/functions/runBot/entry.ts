@@ -1630,6 +1630,8 @@ export default async function (req) {
         extraSymbols: watch.map((w) => w.symbol),
         ...(listed ? { onlySymbols: listed } : {}),
         confluenceV2: config.confluence_v2 !== false,
+        // this desk's own board order: score by default, the read when it asks
+        sortBy: config.board_sort === "read" ? "read" : "score",
         feed: scanVenue,
       });
       scannedNow = true;
@@ -1639,6 +1641,7 @@ export default async function (req) {
       const liveScanDiffers =
         String(liveView.timeframe || "1h") !== String(config.timeframe || "1h") ||
         String(liveView.market_cap_scope || "all") !== String(config.market_cap_scope || "all") ||
+        String(liveView.board_sort || "score") !== String(config.board_sort || "score") ||
         (liveView.confluence_v2 !== false) !== (config.confluence_v2 !== false);
       let liveBoard = board;
       if (live.conn != null && liveVerified && liveScanDiffers) {
@@ -1650,6 +1653,7 @@ export default async function (req) {
           extraSymbols: watch.map((w) => w.symbol),
           ...(listed ? { onlySymbols: listed } : {}),
           confluenceV2: liveView.confluence_v2 !== false,
+          sortBy: liveView.board_sort === "read" ? "read" : "score",
           feed: scanVenue,
         });
       }
@@ -1680,6 +1684,7 @@ export default async function (req) {
             // nothing is listed: honouring it would blank the whole book
             ...(btcListed && btcListed.size ? { onlySymbols: btcListed } : {}),
             confluenceV2: paperBtcView.confluence_v2 !== false,
+            sortBy: paperBtcView.board_sort === "read" ? "read" : "score",
             feed: btcFeed,
             quote: "BTC",
             btcUsd: btcUsdNow,
@@ -1711,6 +1716,7 @@ export default async function (req) {
             extraSymbols: [],
             ...(btcListed && btcListed.size ? { onlySymbols: btcListed } : {}),
             confluenceV2: liveBtcView.confluence_v2 !== false,
+            sortBy: liveBtcView.board_sort === "read" ? "read" : "score",
             feed: btcFeed,
             quote: "BTC",
             btcUsd: btcUsdNow,
