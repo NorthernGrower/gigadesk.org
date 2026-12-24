@@ -55,14 +55,16 @@ and the scanner now reads them on those two timeframes (Live today).
 **Every cross-sectional number below is superseded (2026-12-24).** The screen
 compared coins by bar position, and the tapes start in different years, so each
 "moment" mixed bars from different years. `vps/SECTION_ALIGNMENT.md` records the
-fix (timestamp alignment, union timeline, a twenty-coin floor) and the first
-corrected run: the composed read of the table that run selected is being verified
-now, `triangle_break`'s +221.5 bps is an artefact (negative out of sample in the
-pooled event test), `polarity_hold` still passes both boards, and the tables were
-rebuilt on the corrected ruler — drop only what is measured and negative, keep
-members that fire too rarely to price. `conditional_score_study.ts`,
-`table_size_study.ts` and `market_timing_study.ts` carry the same indexing bug and
-their conclusions must be re-run before they are quoted again.
+fix (timestamp alignment, union timeline, a twenty-coin floor) and the corrected
+runs: the composed read of the rebuilt tables is +50.0 / +10.9 bps on 4h and
++14.5 / +8.1 on 1h (gross); `polarity_hold` passes both boards; `triangle_break`'s
++221.5 bps is an artefact (negative out of sample in the pooled event test); the
+market-timing study, the table-size study and the conditional-score model all lose
+their positive holdouts; and the scanner's own ranking now reads **IC −0.048
+holdout on 4h with the top five losing 1.28% a trade against 0.84% for the
+universe** — the board is sorted backwards out of sample. The tables were rebuilt
+on the corrected ruler — drop only what is measured and negative, keep members
+that fire too rarely to price.
 
 **The 1h and 4h reads did not rank, and now barely do.** Measured three ways on the
 wide tape and all agreeing: the scanner's score had a cross-sectional IC of ~0

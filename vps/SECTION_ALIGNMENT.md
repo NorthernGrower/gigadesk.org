@@ -134,9 +134,33 @@ rebuilt tables, +50.0 / +10.9 bps on 4h and +14.5 / +8.1 on 1h, gross, before
 cost), `polarity_hold` on both boards, and the per-coin hit-rate study — which
 never had a cross-sectional alignment to get wrong.
 
-The scanner's ranking study is re-running on the aligned tape now; it takes far
-longer than it did because the union timeline is three times longer than the
-clipped one it used before.
+## The scanner's ranking, re-run on the aligned tape
+
+`scanner_ranking_study.ts`, 50 coins, step 24, fitted to 2024-12-17, holdout after
+it, cost 68 bps, score = the live `analyzeCoin` score with the measured read as
+its sixth category:
+
+| Board | hold | IC fitted | IC holdout | top 5 / trade (holdout) | universe / trade (holdout) |
+|---|---|---|---|---|---|
+| 4h | 6 | +0.009 | **−0.048** | −0.950% | −0.840% |
+| 4h | 12 | −0.003 | **−0.039** | −1.411% | −1.069% |
+| 4h | 24 | +0.004 | **−0.030** | −1.279% | −0.843% |
+| 1h | 6 | −0.032 | −0.017 | −0.666% | −0.620% |
+| 1h | 12 | −0.024 | −0.019 | −0.650% | −0.664% |
+| 1h | 24 | −0.010 | −0.012 | −0.674% | −0.695% |
+
+The earlier reading of this study — "+0.008 / +0.004 / +0.023 on the holdout, top
+five +1.304% against +0.064%" — was the misalignment too. On aligned tapes the
+4h board is sorted the **wrong way up** out of sample: taking the top five rows
+loses 1.28% a trade where taking every coin loses 0.84%. 1h is flat to slightly
+negative.
+
+Note the tension that matters for the desk: the measured read **on its own** is
+positive on both halves (+50.0 / +10.9 bps on 4h), while the full score that
+contains it plus the five desks ranks backwards out of sample. The composition is
+still what damages the ordering — but now on a ruler that can be trusted, and it
+is a specific, testable claim: sort on the read alone and compare.
+
 
 ## Files
 
