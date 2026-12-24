@@ -1631,7 +1631,7 @@ export default async function (req) {
         ...(listed ? { onlySymbols: listed } : {}),
         confluenceV2: config.confluence_v2 !== false,
         // this desk's own board order: score by default, the read when it asks
-        sortBy: config.board_sort === "read" ? "read" : "score",
+        sortBy: String(config.board_sort || "score"),
         feed: scanVenue,
       });
       scannedNow = true;
@@ -1653,7 +1653,7 @@ export default async function (req) {
           extraSymbols: watch.map((w) => w.symbol),
           ...(listed ? { onlySymbols: listed } : {}),
           confluenceV2: liveView.confluence_v2 !== false,
-          sortBy: liveView.board_sort === "read" ? "read" : "score",
+          sortBy: String(liveView.board_sort || "score"),
           feed: scanVenue,
         });
       }
@@ -1684,7 +1684,7 @@ export default async function (req) {
             // nothing is listed: honouring it would blank the whole book
             ...(btcListed && btcListed.size ? { onlySymbols: btcListed } : {}),
             confluenceV2: paperBtcView.confluence_v2 !== false,
-            sortBy: paperBtcView.board_sort === "read" ? "read" : "score",
+            sortBy: String(paperBtcView.board_sort || "score"),
             feed: btcFeed,
             quote: "BTC",
             btcUsd: btcUsdNow,
@@ -1716,7 +1716,7 @@ export default async function (req) {
             extraSymbols: [],
             ...(btcListed && btcListed.size ? { onlySymbols: btcListed } : {}),
             confluenceV2: liveBtcView.confluence_v2 !== false,
-            sortBy: liveBtcView.board_sort === "read" ? "read" : "score",
+            sortBy: String(liveBtcView.board_sort || "score"),
             feed: btcFeed,
             quote: "BTC",
             btcUsd: btcUsdNow,

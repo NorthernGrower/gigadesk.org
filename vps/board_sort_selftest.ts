@@ -51,4 +51,10 @@ assert(rankA.D === null && rankA.F === null, "a silent read has no rank");
 // an unknown value never reorders anything
 assert(orderBoard(rows.map((r) => ({ ...r })), "nonsense").map((r: any) => r.symbol).join(",") === byScore.join(","), "an unknown sort falls back to score");
 
+// read_long: the long side first by its read (strongest first), then the rest by score
+const byReadLong = orderBoard(rows.map((r) => ({ ...r })), "read_long").map((r: any) => r.symbol);
+// longs: A(40), B(10), F(0 read → long by default); shorts C(−70), E(−25); silent read D
+// longs order by read desc: A(40), B(10), F(0); then the rest by score: D(79), C(64), E(55)
+assert(byReadLong.join(",") === "A,B,F,D,C,E", "read_long puts the long side first by read, then the rest by score");
+
 console.log("board-sort selftest passed");
