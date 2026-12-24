@@ -105,6 +105,39 @@ spread", "table size is not the cause", "a conditional score ranks at IC 0.047")
 were computed on the broken cross-section and must be re-run before they are
 quoted again. `vps/UPGRADE_LEDGER.md` carries a warning to that effect.
 
+## The other three studies, re-run on aligned tapes
+
+All three had the same position indexing. They now align every tape at its END
+(the last closed bar is the same for every coin), so index *t* is the same
+calendar bar for all of them, and the panel is the coins with at least 3,000 bars.
+
+| Study | Before (position-indexed) | After (aligned) |
+|---|---|---|
+| market timing, 4h | fitted IC **+0.117** / holdout **+0.068**; "the read is a market-timing signal" | fitted **−0.100** / holdout **−0.081**; basket falls after a positive read (−0.63% vs −0.30%) |
+| table size, 4h | holdout IC **+0.015 to +0.025** at every size | holdout IC **−0.033 to −0.049** at every size |
+| conditional score, 4h, 18 bars | fitted 0.014 / holdout **0.047**, top 5 **+1.530%** against a +0.055% universe | fitted 0.053 / holdout **−0.041**, top 5 −0.577% against a −0.714% universe |
+| conditional score, 4h, 6 bars | fitted −0.010 / holdout 0.009, top 5 +0.921% | fitted 0.022 / holdout **−0.029**, top 5 −0.845% |
+
+So the three results that had been carrying weight in the ledger —
+
+- "the read is a market-timing signal" (IC 0.117 / 0.068),
+- "the conditional score ranks on the holdout" (IC 0.047, top five +1.53%),
+- "table size is not the cause and every size lands at +0.02 holdout IC" —
+
+**were all artefacts of comparing bars from different years.** None of them
+survives the alignment fix. The conditional model still has the best fitted IC of
+anything tried (0.053 at 18 bars), which is exactly what a fitted artefact looks
+like.
+
+What does survive: the corrected cross-sectional screen (the composed read of the
+rebuilt tables, +50.0 / +10.9 bps on 4h and +14.5 / +8.1 on 1h, gross, before
+cost), `polarity_hold` on both boards, and the per-coin hit-rate study — which
+never had a cross-sectional alignment to get wrong.
+
+The scanner's ranking study is re-running on the aligned tape now; it takes far
+longer than it did because the union timeline is three times longer than the
+clipped one it used before.
+
 ## Files
 
 - `vps/cross_sectional_study.ts` — timestamp alignment, union timeline, 20-coin floor

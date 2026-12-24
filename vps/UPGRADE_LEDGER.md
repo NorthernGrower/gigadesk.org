@@ -87,7 +87,16 @@ mixed (holdout IC −0.015 / +0.015 / −0.015), and the numbers move with every
 rebuild because every batch re-picks the membership. The desk's daily V3 gates and
 the 1d table are untouched by all of this.
 
-**A model that does rank, on this tape.** Scoring each coin by what the votes firing
+**A model that claimed to rank does not survive the alignment fix (2026-12-24).**
+The paragraph below was written on position-indexed cross-sections. Re-run on
+aligned tapes the conditional score reads fitted IC 0.053 / **holdout −0.041**
+(18-bar 4h) and fitted 0.022 / holdout −0.029 (6-bar), with the top five behind
+the universe on the holdout — the same fitted-artefact shape as everything else
+that looked positive before the fix. The market-timing study (was IC +0.117 /
++0.068) now reads −0.100 / −0.081, and the table-size study (was +0.02 holdout IC)
+now reads −0.03 to −0.05. `vps/SECTION_ALIGNMENT.md` has the before/after table.
+
+**A model that does rank, on this tape** (superseded — see the note above). Scoring each coin by what the votes firing
 on it have earned cross-sectionally — no fixed weights, no dilution by silent votes,
 trailing estimate from closed moments only — is the only construction here that has
 passed four checks: it beats the universe (top 5 +1.530% against +0.055% at an
