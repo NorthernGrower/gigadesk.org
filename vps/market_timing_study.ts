@@ -61,6 +61,12 @@ for (const s of symbols) {
 if (loaded.length < 8) { console.error(`only ${loaded.length} coins cached`); Deno.exit(1); }
 
 const n = Math.min(...closes.map((c) => c.length));
+// the tapes start in different years: align them at the END, so index t is the
+// same calendar bar for every coin (they all end on the latest closed bar)
+for (let ci = 0; ci < closes.length; ci++) {
+  const off = closes[ci].length - n;
+  if (off > 0) { closes[ci] = closes[ci].slice(off); reads[ci] = reads[ci].slice(off); }
+}
 const cut = Math.floor(n * 0.75);
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
 

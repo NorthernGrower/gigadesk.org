@@ -96,10 +96,16 @@ const bars: Candle[][] = [];
 for (const tape of tapes) {
   bars.push(JSON.parse(await Deno.readTextFile(`vps/output/cache/${tape.symbol}_${tf}.json`)));
 }
+// the tapes start in different years: align them at the END, so index t is the
+// same calendar bar for every coin (they all end on the latest closed bar)
+const n = Math.min(...tapes.map((t) => t.closes.length));
+for (let ci = 0; ci < bars.length; ci++) {
+  const off = bars[ci].length - n;
+  if (off > 0) { bars[ci] = bars[ci].slice(off); tapes[ci].closes = tapes[ci].closes.slice(off); }
+}
 const voteSeries = new Map<string, Int8Array[]>();
 for (const ind of cands) voteSeries.set(ind.name, bars.map((b) => ind.votes(b)));
 
-const n = Math.min(...tapes.map((t) => t.closes.length));
 const cut = Math.floor(n * 0.75);
 const moments: number[] = [];
 for (let t = 500; t + HOLD < n; t += STEP) moments.push(t);

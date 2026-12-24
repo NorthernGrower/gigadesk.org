@@ -82,6 +82,14 @@ for (const s of symbols) {
 }
 if (tapes.length < 8) { console.error(`only ${tapes.length} coins cached`); Deno.exit(1); }
 
+// the tapes start in different years: align them at the END, so index t is the
+// same calendar bar for every coin (they all end on the latest closed bar)
+const n = Math.min(...tapes.map((t) => t.closes.length));
+for (const t of tapes) {
+  const off = t.closes.length - n;
+  if (off > 0) { t.closes = t.closes.slice(off); t.candles = t.candles.slice(off); }
+}
+
 const series = new Map<string, Int8Array[]>();
 for (const r of scored) {
   const ind = INDICATORS.find((i) => i.name === r.name);
@@ -89,7 +97,6 @@ for (const r of scored) {
   series.set(r.name, tapes.map((t) => ind.votes(t.candles)));
 }
 
-const n = Math.min(...tapes.map((t) => t.closes.length));
 const cut = Math.floor(n * 0.75);
 const lines: string[] = [
   `# How many votes should the ${tf} table hold?`,
