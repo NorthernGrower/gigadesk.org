@@ -43,6 +43,7 @@ const timeframes = hasFlag("--timeframes")
 const step = Number(argValue("--step", "48")) || 48;
 const holds = argValue("--holds", "12,24").split(",").map((s) => Number(s.trim())).filter((n) => n > 0);
 const WARM = 400;
+const MAX_WINDOW = 800;
 
 interface Candle { t: number; o: number; h: number; l: number; c: number; v: number; }
 
@@ -123,7 +124,10 @@ for (const tf of timeframes) {
         const i0 = at[ci].get(t);
         if (i0 === undefined || i0 < WARM) continue;
         if (i0 + H >= tape.candles.length) continue;
-        const window = tape.candles.slice(0, i0 + 1);
+        // analyzeCoin reads the array it is given; 800 bars is more than the
+        // longest lookback in the scanner and keeps a 70k-bar 1h tape from being
+        // re-read on every moment
+        const window = tape.candles.slice(Math.max(0, i0 + 1 - MAX_WINDOW), i0 + 1);
         const coin = { symbol: tape.symbol.replace("USDT", ""), name: tape.symbol, market_cap: 0, change24h: 0, change7d: 0, volume24h: 0 };
         let row: any = null;
         try {
