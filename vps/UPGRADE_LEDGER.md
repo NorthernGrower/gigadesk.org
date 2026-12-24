@@ -52,6 +52,18 @@ were rebuilt from that run too. The
 the direction engine were rebuilt from that wide-tape board (`shared/direction.ts`),
 and the scanner now reads them on those two timeframes (Live today).
 
+**Every cross-sectional number below is superseded (2026-12-24).** The screen
+compared coins by bar position, and the tapes start in different years, so each
+"moment" mixed bars from different years. `vps/SECTION_ALIGNMENT.md` records the
+fix (timestamp alignment, union timeline, a twenty-coin floor) and the first
+corrected run: the composed read of the table that run selected is being verified
+now, `triangle_break`'s +221.5 bps is an artefact (negative out of sample in the
+pooled event test), `polarity_hold` still passes both boards, and the tables were
+rebuilt on the corrected ruler — drop only what is measured and negative, keep
+members that fire too rarely to price. `conditional_score_study.ts`,
+`table_size_study.ts` and `market_timing_study.ts` carry the same indexing bug and
+their conclusions must be re-run before they are quoted again.
+
 **The 1h and 4h reads did not rank, and now barely do.** Measured three ways on the
 wide tape and all agreeing: the scanner's score had a cross-sectional IC of ~0
 against forward return (`SCANNER_RANKING_RESULTS.md`); the composed read's
