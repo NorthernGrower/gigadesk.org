@@ -43,6 +43,7 @@ const timeframes = hasFlag("--timeframes")
 const step = Number(argValue("--step", "6")) || 6;
 const HORIZONS = argValue("--hold", "6").split(",").map((s) => Number(s.trim())).filter((n) => n > 0);
 const MIN_SIDE = 3;
+const MIN_COINS = 20;
 const MIN_BARS = 3000;
 const FDR_Q = 0.1;
 
@@ -129,16 +130,21 @@ for (const tf of timeframes) {
         const t = timeline[k];
         const tFwd = t + H * stepMs;
         const longs: number[] = [], shorts: number[] = [];
+        let avail = 0;
         for (let ci = 0; ci < tapes.length; ci++) {
           const i0 = at[ci].get(t);
           if (i0 === undefined || i0 < 220) continue;
-          const v = series[ci][i0];
-          if (v === 0) continue;
           const i1 = at[ci].get(tFwd);
           if (i1 === undefined) continue;
+          avail++;
+          const v = series[ci][i0];
+          if (v === 0) continue;
           const r = tapes[ci].closes[i1] / tapes[ci].closes[i0] - 1;
           if (v === 1) longs.push(r); else shorts.push(r);
         }
+        // a cross-section of six coins in 2019 is not the board we rank: the
+        // screen only counts moments with at least twenty coins in the panel
+        if (avail < MIN_COINS) continue;
         if (longs.length < MIN_SIDE || shorts.length < MIN_SIDE) continue;
         // a ranking built on this vote goes long the +1s and short the -1s. The
         // spread is kept GROSS, because that is the information in the ordering;
