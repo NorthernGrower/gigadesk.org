@@ -96,6 +96,7 @@ for (const tf of timeframes) {
     t: number; full: number; fullSide: string;
     desks: number; desksSide: string;
     read: number; readSide: string;
+    readConv: number; readGate: number; readGateSide: string;
     fwd: Map<number, number>;
   }
   const rows: Row[] = [];
@@ -114,12 +115,17 @@ for (const tf of timeframes) {
       const mr = row.measured_read;
       const read = mr && Number.isFinite(mr.score) ? Number(mr.score) : 0;
       const readSide = read > 0 ? "long" : read < 0 ? "short" : "none";
+      const conviction = mr && Number.isFinite(mr.conviction) ? Number(mr.conviction) : 0;
       const fwd = new Map<number, number>();
       for (const H of holds) {
         const i1 = tape.at.get(t + H * stepMs);
         if (i1 !== undefined) fwd.set(H, tape.candles[i1].c / tape.candles[i0].c - 1);
       }
-      rows.push({ t, full: Number(row.score), fullSide: row.side, desks, desksSide, read: Math.abs(read), readSide, fwd });
+      rows.push({
+        t, full: Number(row.score), fullSide: row.side, desks, desksSide, read: Math.abs(read), readSide,
+        readConv: Math.abs(read) * (conviction / 100), readGate: Math.abs(read), readGateSide: Math.abs(read) >= 20 ? readSide : "none",
+        fwd,
+      });
     }
   }
   lines.push(`rows: ${rows.length} coin-moments`, "");
@@ -131,6 +137,10 @@ for (const tf of timeframes) {
     { name: "full", pick: (r) => ({ score: r.full, side: r.fullSide }) },
     { name: "desks", pick: (r) => ({ score: r.desks, side: r.desksSide }) },
     { name: "read", pick: (r) => (r.readSide === "none" ? null : { score: r.read, side: r.readSide }) },
+    // idea 1: weight the read by its own conviction
+    { name: "read_conv", pick: (r) => (r.readSide === "none" ? null : { score: r.readConv, side: r.readSide }) },
+    // idea 2: rank on the read only when it clears the ±20 direction threshold
+    { name: "read_gate20", pick: (r) => (r.readGateSide === "none" ? null : { score: r.readGate, side: r.readGateSide }) },
   ];
 
   for (const H of holds) {
