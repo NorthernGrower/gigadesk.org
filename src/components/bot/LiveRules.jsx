@@ -76,7 +76,7 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       failed_exit_bars: lr.failed_exit_bars ?? 2,
       pick_exit: lr.pick_exit !== false,
       pick_stop_cap_pct: lr.pick_stop_cap_pct ?? 5,
-      pick_max_hold_hours: lr.pick_max_hold_hours ?? 48,
+      pick_max_hold_hours: lr.pick_max_hold_hours ?? 96,
       harmonics: lr.harmonics === true,
       dominance: lr.dominance ?? true,
       // the owner's own notes, saved with the rules so a setting's intent and

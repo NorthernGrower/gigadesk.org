@@ -71,7 +71,7 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcRate = 0,
       failed_exit_bars: view.failed_exit_bars ?? 2,
       pick_exit: view.pick_exit !== false,
       pick_stop_cap_pct: view.pick_stop_cap_pct ?? 5,
-      pick_max_hold_hours: view.pick_max_hold_hours ?? 48,
+      pick_max_hold_hours: view.pick_max_hold_hours ?? 96,
       harmonics: view.harmonics === true,
       dominance: view.dominance ?? true,
     };

@@ -53,10 +53,11 @@ export const BEST_RULES = {
   always_take_top: false,
   always_take_count: 5,
   // top picks' own exit: the scan's stop capped at 5% from the entry, and a
-  // 48-hour hold timer that closes a pick whose profit lock has not armed
+  // 96-hour hold timer that closes a pick whose profit lock has not armed
+  // (vps/PICKHOLD_RESULTS.md: the measured window)
   pick_exit: true,
   pick_stop_cap_pct: 5,
-  pick_max_hold_hours: 48,
+  pick_max_hold_hours: 96,
   dominance: true,
   // the live Bitcoin book's own spending limits: use the whole BTC holding,
   // with no hard cap. Neither reads or changes the dollar book's cash.

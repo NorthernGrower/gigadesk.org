@@ -370,7 +370,7 @@ export function exitFields(form, setNum, setV) {
             label="Hold timer (hours)"
             hint="How long a pick may be held before the timer closes it unless the profit lock has armed. 0 turns the timer off."
           >
-            <Input className="num" inputMode="numeric" value={form.pick_max_hold_hours ?? 48} onChange={setNum('pick_max_hold_hours')} />
+            <Input className="num" inputMode="numeric" value={form.pick_max_hold_hours ?? 96} onChange={setNum('pick_max_hold_hours')} />
           </Field>
         </div>
       ) : null}

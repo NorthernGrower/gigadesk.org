@@ -136,7 +136,7 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   always_take_count: 5,
   pick_exit: true,
   pick_stop_cap_pct: 5,
-  pick_max_hold_hours: 48,
+  pick_max_hold_hours: 96,
   giveback_pct: 50,
 };
 

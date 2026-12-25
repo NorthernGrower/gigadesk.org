@@ -16,7 +16,7 @@ function check(name: string, cond: boolean, detail = "") {
 
 // settings: defaults when unset, off when false
 const d = pickExitSettings({});
-check("defaults", d.on === true && d.stopCapPct === 5 && d.maxHoldHours === 48, JSON.stringify(d));
+check("defaults", d.on === true && d.stopCapPct === 5 && d.maxHoldHours === 96, JSON.stringify(d));
 const off = pickExitSettings({ pick_exit: false });
 check("off", off.on === false);
 const custom = pickExitSettings({ pick_stop_cap_pct: 0, pick_max_hold_hours: 0 });
@@ -36,7 +36,7 @@ const now = Date.parse("2026-01-01T00:00:00.000Z");
 const plan = pickPlanFields(row, {}, 100, now)!;
 check("plan stop capped", plan.pick_stop === 95 && plan.pick_stop_pct === 5, JSON.stringify(plan));
 check("plan target recorded", plan.pick_target === 110 && plan.pick_expected_pct === 10);
-check("plan deadline", plan.pick_deadline_at === new Date(now + 48 * 3600000).toISOString());
+check("plan deadline", plan.pick_deadline_at === new Date(now + 96 * 3600000).toISOString());
 check("plan keeps scan fields empty", plan.stop_price === 0 && plan.target_price === null && plan.target_r === 0);
 check("not a pick is null", pickPlanFields({ symbol: "X" }, {}, 100, now) === null);
 const planOff = pickPlanFields(row, { pick_exit: false }, 100, now)!;
@@ -44,7 +44,7 @@ check("off plan is base", planOff.pick_stop === undefined && planOff.pick_deadli
 
 // pickExitFor: saved stop wins; a legacy row derives one from the cap
 const saved = pickExitFor({ side: "long", entry_price: 100, pick_stop: 96 }, {});
-check("saved stop", saved.stop === 96 && saved.derivedStop === 0 && saved.maxHoldHours === 48, JSON.stringify(saved));
+check("saved stop", saved.stop === 96 && saved.derivedStop === 0 && saved.maxHoldHours === 96, JSON.stringify(saved));
 const legacy = pickExitFor({ side: "long", entry_price: 100 }, {});
 check("legacy derives cap stop", legacy.stop === 95 && legacy.derivedStop === 95, JSON.stringify(legacy));
 const exitOff = pickExitFor({ side: "long", entry_price: 100, pick_stop: 96 }, { pick_exit: false });

@@ -37,9 +37,9 @@ const LOCK_DEFAULTS = { profit_lock: false, lock_arm_pct: 2, lock_keep_pct: 80 }
 const FAILED_KEYS = ['failed_exit', 'failed_exit_r', 'failed_exit_bars'];
 const FAILED_DEFAULTS = { failed_exit: false, failed_exit_r: 0.25, failed_exit_bars: 2 };
 // the top pick exit is each book's own, with its own defaults: on, 5% stop cap,
-// 48h hold timer
+// 96h hold timer (the measured window, vps/PICKHOLD_RESULTS.md)
 const PICK_KEYS = ['pick_exit', 'pick_stop_cap_pct', 'pick_max_hold_hours'];
-const PICK_DEFAULTS = { pick_exit: true, pick_stop_cap_pct: 5, pick_max_hold_hours: 48 };
+const PICK_DEFAULTS = { pick_exit: true, pick_stop_cap_pct: 5, pick_max_hold_hours: 96 };
 // the top-pick mode and its count are the desk's rules, read the same on every
 // book: the panel shows one switch and one number for the desk, and a Bitcoin
 // book follows them rather than a copy of its own — that copy is what stood the

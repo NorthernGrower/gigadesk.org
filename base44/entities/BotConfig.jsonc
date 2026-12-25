@@ -256,8 +256,8 @@
     },
     "pick_max_hold_hours": {
       "type": "number",
-      "default": 48,
-      "description": "How long a top pick may be held before the timer closes it, in hours, unless the profit lock has armed and taken it over. 0 turns the timer off"
+      "default": 96,
+      "description": "How long a top pick may be held before the timer closes it, in hours, unless the profit lock has armed and taken it over. 0 turns the timer off. 96 is the measured window (vps/PICKHOLD_RESULTS.md)"
     },
     "active_book": {
       "type": "string",

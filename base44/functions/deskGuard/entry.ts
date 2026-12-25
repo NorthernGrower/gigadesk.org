@@ -265,7 +265,7 @@ export default async function (req) {
               timeframe: liveRule(LR, "timeframe", "1h"),
               pick_exit: liveRule(LR, "pick_exit", true),
               pick_stop_cap_pct: liveRule(LR, "pick_stop_cap_pct", 5),
-              pick_max_hold_hours: liveRule(LR, "pick_max_hold_hours", 48),
+              pick_max_hold_hours: liveRule(LR, "pick_max_hold_hours", 96),
               ...lockSettings(LR),
             };
 

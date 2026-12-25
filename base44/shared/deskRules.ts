@@ -61,7 +61,8 @@ export const LIVE_DEFAULTS = {
   // closed — so a pick that drifts into the red cannot sit for days
   pick_exit: true,
   pick_stop_cap_pct: 5,
-  pick_max_hold_hours: 48,
+  // 96h: the measured hold window (vps/PICKHOLD_RESULTS.md)
+  pick_max_hold_hours: 96,
   // Bitcoin's share of the board as a score weight on alt entries
   dominance: true,
   // BTC-quoted markets: a second, fully separate book on the desk. Each desk

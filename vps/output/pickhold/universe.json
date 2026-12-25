@@ -1,0 +1,102 @@
+[
+  {
+    "symbol": "BTCUSDT",
+    "bars": 2397,
+    "vol": 20461113
+  },
+  {
+    "symbol": "ETHUSDT",
+    "bars": 2397,
+    "vol": 2695684
+  },
+  {
+    "symbol": "ZECUSDT",
+    "bars": 2397,
+    "vol": 2484232
+  },
+  {
+    "symbol": "XRPUSDT",
+    "bars": 2397,
+    "vol": 1363483
+  },
+  {
+    "symbol": "SOLUSDT",
+    "bars": 2397,
+    "vol": 1167334
+  },
+  {
+    "symbol": "ADAUSDT",
+    "bars": 2397,
+    "vol": 231600
+  },
+  {
+    "symbol": "DOGEUSDT",
+    "bars": 2397,
+    "vol": 123399
+  },
+  {
+    "symbol": "LTCUSDT",
+    "bars": 2397,
+    "vol": 99119
+  },
+  {
+    "symbol": "PUMPUSDT",
+    "bars": 2397,
+    "vol": 97116
+  },
+  {
+    "symbol": "LINKUSDT",
+    "bars": 2397,
+    "vol": 55691
+  },
+  {
+    "symbol": "HBARUSDT",
+    "bars": 2397,
+    "vol": 40565
+  },
+  {
+    "symbol": "NEARUSDT",
+    "bars": 2397,
+    "vol": 22200
+  },
+  {
+    "symbol": "SUIUSDT",
+    "bars": 2397,
+    "vol": 15814
+  },
+  {
+    "symbol": "VETUSDT",
+    "bars": 2397,
+    "vol": 14605
+  },
+  {
+    "symbol": "BNBUSDT",
+    "bars": 2397,
+    "vol": 12944
+  },
+  {
+    "symbol": "ALGOUSDT",
+    "bars": 2397,
+    "vol": 12426
+  },
+  {
+    "symbol": "FLOKIUSDT",
+    "bars": 2397,
+    "vol": 10500
+  },
+  {
+    "symbol": "ONTUSDT",
+    "bars": 2397,
+    "vol": 9589
+  },
+  {
+    "symbol": "RVNUSDT",
+    "bars": 2352,
+    "vol": 9510
+  },
+  {
+    "symbol": "DASHUSDT",
+    "bars": 2397,
+    "vol": 8507
+  }
+]

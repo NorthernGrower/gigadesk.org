@@ -25,8 +25,12 @@ export const PICK_EXIT_DEFAULTS = {
   // own stop is used when it is closer. 0 uses the scan's stop as it is
   pick_stop_cap_pct: 5,
   // how long a pick may be held before the timer closes it unless the profit
-  // lock has armed. 0 turns the timer off
-  pick_max_hold_hours: 48,
+  // lock has armed. 0 turns the timer off.
+  // 96h (4 days) is the measured window (vps/PICKHOLD_RESULTS.md): on a year of
+  // the 4h board's top picks it was the only window that beat the timer off in
+  // both halves of the tape, and shorter windows churned (6h: 2,108 trades a
+  // year against 899) without paying
+  pick_max_hold_hours: 96,
 };
 
 const r8 = (v: number) => Math.round(v * 1e8) / 1e8;
