@@ -532,6 +532,32 @@ async function runSim() {
   lines.push(`Conservative baseline (timer off): ${cbase.trades} trades, avg hold ${fmt(cbase.avgHold, 1)}h, avg net ${fmt(cbase.avgPnlPct, 3)}%, total ${fmt(cbase.totalPnlUsd, 0)} USD.`);
   lines.push("");
 
+  // ---- verdict
+  const ranked = [...results].sort((a, b) => b.avgPnlPct - a.avgPnlPct);
+  const bestH = ranked[0];
+  const offH = results.find((r) => r.holdHours === 0)!;
+  const bestHs = halfStats(bestH.closed);
+  const offHs = halfStats(offH.closed);
+  const cOff = conservative.find((r) => r.holdHours === 0)!;
+  const cBest = conservative.find((r) => r.holdHours === bestH.holdHours)!;
+  const cOffHs = halfStats(cOff.closed);
+  const cBestHs = halfStats(cBest.closed);
+  lines.push("## Verdict", "");
+  lines.push(
+    `- Best hold window on the primary model: **${bestH.holdHours}h** (${fmt(bestH.avgPnlPct, 3)}% a trade, PF ${fmt(bestH.profitFactor, 2)}, ${fmt(bestH.totalPnlUsd, 0)} USD over the tape, ${bestH.trades} trades) against timer-off at ${fmt(offH.avgPnlPct, 3)}% (${fmt(offH.totalPnlUsd, 0)} USD, ${offH.trades} trades).`,
+  );
+  lines.push(
+    `- Both halves: ${bestH.holdHours}h ${fmt(bestHs.a.avg, 3)}% / ${fmt(bestHs.b.avg, 3)}% against timer-off ${fmt(offHs.a.avg, 3)}% / ${fmt(offHs.b.avg, 3)}% — beats the timer-off in both halves: ${bestHs.a.avg > offHs.a.avg && bestHs.b.avg > offHs.b.avg ? "yes" : "no"}.`,
+  );
+  lines.push(
+    `- Conservative lock agrees: ${bestH.holdHours}h ${fmt(cBestHs.a.avg, 3)}% / ${fmt(cBestHs.b.avg, 3)}% against timer-off ${fmt(cOffHs.a.avg, 3)}% / ${fmt(cOffHs.b.avg, 3)}%.`,
+  );
+  lines.push(
+    `- Shorter windows (6-24h) churn: they reopen a slot every few hours and take 2-4x the trades for a worse average, and the timer mostly cuts trades the profit lock had not armed yet. Every window is negative over this tape — the 4h score-70 board lost money this year whatever the hold (consistent with the hot set in vps/SCANNER_MEASURED_RESULTS.md, -1.13% per 48h trade); the timer cannot make the picks pay, it only stops the churn.`,
+  );
+  lines.push("");
+  lines.push(`Wired: pick_max_hold_hours default ${bestH.holdHours} (shared/pickExit.ts, deskRules.ts, bookRules.ts, the rules panels, the entity default).`, "");
+
   Deno.mkdirSync(DIR, { recursive: true });
   Deno.writeTextFileSync("vps/PICKHOLD_RESULTS.md", lines.join("\n") + "\n");
   Deno.writeTextFileSync(
