@@ -473,16 +473,18 @@ export function singleExit(input: {
    * exactly as they do on any trade.
    */
   pick?: boolean;
+  /** a top pick's hold window in hours: when it ends unlocked, the pick closes */
+  pickMaxHoldHours?: any;
 }) {
   const side = String((input && input.side) || "long") === "short" ? "short" : "long";
   const up = side === "long";
   const pick = !!(input && input.pick);
   const e = Number(input && input.entry) || 0;
-  // a top pick carries no stop: the scan's stop is never its exit
-  const s = pick ? 0 : Number(input && input.stop) || 0;
+  // a top pick's stop is its own plan's (pickExit.ts), passed by the caller
+  const s = Number(input && input.stop) || 0;
   const px = Number(input && input.price) || 0;
-  // a top pick has no horizon: the measured 30-bar hold was V3's, never a pick's
-  const openedMs = !pick && input && input.openedAt ? Date.parse(input.openedAt) : 0;
+  // a top pick's clock is its hold window in hours, never the bar horizon
+  const openedMs = input && input.openedAt ? Date.parse(input.openedAt) : 0;
   const nowMs = Number(input && input.nowMs) || Date.now();
   const barMs = Number(input && input.barMs) > 0 ? Number(input.barMs) : 3600000;
   const horizon = Math.max(1, Number(input && input.horizonBars) || EXIT_HORIZON_BARS);
@@ -564,7 +566,14 @@ export function singleExit(input: {
   // did. Stop and loss cap above still protect the position at every moment.
   // ... and a trade still inside the round trip is not timed out either: closing
   // it books nothing but the fees, so it is left to develop.
-  if (openedMs && barsHeld >= horizon && !locked && worthClosing({ side, entry: e, price: px })) {
+  // a top pick's timer: after its hold window in hours, and with the profit lock
+  // not armed, the pick is closed — unless it sits inside the round trip, where
+  // closing books nothing but the fees (worthClosing above).
+  const pickHours = Math.max(0, Number(input && input.pickMaxHoldHours) || 0);
+  if (pick && openedMs && pickHours > 0 && nowMs - openedMs >= pickHours * 3600000 && !locked && worthClosing({ side, entry: e, price: px })) {
+    return { exit: true, reason: "time", price: px, bars_held: barsHeld, lock_stop: lockStop };
+  }
+  if (!pick && openedMs && barsHeld >= horizon && !locked && worthClosing({ side, entry: e, price: px })) {
     return { exit: true, reason: "time", price: px, bars_held: barsHeld, lock_stop: lockStop };
   }
   return { exit: false, reason: null, price: px, bars_held: barsHeld, lock_stop: lockStop };

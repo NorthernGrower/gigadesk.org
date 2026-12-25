@@ -52,8 +52,9 @@ export function sourceOfRow(row: any): SourceName {
  * Whether a trade is a top pick: the rule that opened it is recorded on the
  * row itself (entry_source). A trade the scored gates, V3, the harmonic tool or
  * the V2 engine opened is never one — and an older row with no source at all is
- * read as the gates, never as a pick. A pick is no V3 entry: its exit is the
- * profit lock on the way up and the desk's per-trade loss cap on the way down.
+ * read as the gates, never as a pick. A pick is no V3 entry: its exit is its
+ * own plan (pickExit.ts) — the capped stop, the hold timer, the profit lock
+ * on the way up and the desk's per-trade loss cap on the way down.
  */
 export function isTopPick(trade: any): boolean {
   return String((trade && trade.entry_source) || "") === "top_pick";

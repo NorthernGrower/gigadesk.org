@@ -56,6 +56,12 @@ export const LIVE_DEFAULTS = {
   failed_exit_bars: 2,
   always_take_top: false,
   always_take_count: 5,
+  // top picks' own exit: the scan's stop capped from the entry, and a hold
+  // window in hours after which a pick that has not armed the profit lock is
+  // closed — so a pick that drifts into the red cannot sit for days
+  pick_exit: true,
+  pick_stop_cap_pct: 5,
+  pick_max_hold_hours: 48,
   // Bitcoin's share of the board as a score weight on alt entries
   dominance: true,
   // BTC-quoted markets: a second, fully separate book on the desk. Each desk

@@ -11,12 +11,20 @@ import { fmtPct, fmtPrice, fmtUsd } from '@/lib/format';
 // What a position is aiming at, as its row prints it. A V3 position has no fixed
 // target — it exits on its own 2xATR stop or at its 30-bar horizon — so it shows
 // that plan rather than an empty target, which read as a broken figure. A top
-// pick has neither a target nor a stop: its exit is the profit lock on the way
-// up and the desk's per-trade loss cap on the way down.
+// pick exits on its own plan (pickExit.ts): the scan's stop capped from the
+// entry, a hold timer, and the profit lock once it arms.
 function exitLine(p) {
   const target = Number(p.target_price);
   if (target > 0) return `target ${fmtPrice(target)}`;
-  if (p.entry_source === 'top_pick') return 'profit lock';
+  if (p.entry_source === 'top_pick') {
+    const hours = Number(p.pick_max_hold_hours) || 0;
+    const due = p.pick_deadline_at ? new Date(p.pick_deadline_at) : null;
+    const when =
+      due && Number.isFinite(due.getTime())
+        ? due.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+        : '';
+    return hours > 0 ? `hold timer ${hours}h${when ? ` · by ${when}` : ''}` : 'profit lock';
+  }
   if (p.v3) {
     const bars = Number(p.v3_horizon_bars) || 30;
     const day = Number(p.v3_days_held);
@@ -151,14 +159,14 @@ export default function PositionsPanel({
                       Number(p.target_price) > 0
                         ? undefined
                         : p.entry_source === 'top_pick'
-                          ? 'A top pick exits on the profit lock when up and the desk\'s per-trade loss cap when down — it carries no stop and no target'
+                          ? 'A top pick exits on its own plan: the scan\'s stop capped from the entry, a hold timer that closes it unless the profit lock has armed, the profit lock when up and the per-trade loss cap when down'
                           : p.v3
                             ? 'V3 exits on its own plan: the 2xATR stop, or the 30-bar horizon — it takes no fixed target'
                             : 'This position has no fixed target'
                     }
                   >
                     {p.entry_source === 'top_pick'
-                      ? `max loss ${Number(p.max_loss_pct) > 0 ? `${Number(p.max_loss_pct)}%` : 'off'}`
+                      ? `${Number(p.pick_stop) > 0 ? `stop ${fmtPrice(p.pick_stop)}` : 'max loss'}${Number(p.pick_stop) > 0 && Number(p.max_loss_pct) > 0 ? ` · max loss ${Number(p.max_loss_pct)}%` : ''}`
                       : `stop ${fmtPrice(p.stop_price)}`}
                     {Number(p.lock_price) > 0 ? ` · lock ${fmtPrice(p.lock_price)}` : ''} · {exitLine(p)}
                     {p.quote_asset === 'BTC' ? ' (BTC)' : ''}
