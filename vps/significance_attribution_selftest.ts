@@ -123,21 +123,30 @@ function split(closes: number[], votes: Int8Array, H: number) {
   assert(s.net > 0.012, `and it still pays after cost (${(s.net * 100).toFixed(3)}%)`);
 }
 
-// ---- 6. the tilt is the multiplier: halving the long share halves the drift -
+// ---- 6. the tilt is the multiplier: doubling the short share halves the drift -
 {
+  const H = 5;
   const closes: number[] = [100];
-  for (let i = 1; i < 2000; i++) closes.push(closes[i - 1] * (1 + (i % 3 ? 0.004 : -0.003)));
-  const half = new Int8Array(2000);
-  for (let i = 0; i < 2000; i++) half[i] = i % 2 === 0 ? 1 : 0; // long on half the bars
-  const all = new Int8Array(2000).fill(1);
-  const sHalf = split(closes, half, 5);
-  const sAll = split(closes, all, 5);
-  assert(near(sHalf.tilt, 0.5, 1e-12), `a half-long vote has tilt 0.5 (${sHalf.tilt})`);
-  assert(near(sAll.tilt, 1, 1e-12), "and the full one has 1");
-  // the same market, so the per-trade mean return is close and the drift scales with
-  // the tilt: at half the tilt the drift is about half
-  assert(Math.abs(sHalf.drift) < Math.abs(sAll.drift),
-    `halving the tilt shrinks the drift (${sHalf.drift.toFixed(6)} vs ${sAll.drift.toFixed(6)})`);
+  for (let i = 1; i < 2005; i++) closes.push(closes[i - 1] * (1 + (i % 3 ? 0.004 : -0.003)));
+  // every fifth bar fires, so both arms take the identical trades. The second arm
+  // makes every fourth one a short: three longs to one short is a tilt of 0.5.
+  const full = new Int8Array(2005);
+  const mixed = new Int8Array(2005);
+  let k = 0;
+  for (let i = 0; i < 2005; i += H) {
+    full[i] = 1;
+    mixed[i] = k % 4 === 3 ? -1 : 1;
+    k++;
+  }
+  const sFull = split(closes, full, H);
+  const sMixed = split(closes, mixed, H);
+  assert(sFull.trades === sMixed.trades && sFull.trades > 100,
+    `both arms take the same trades (${sFull.trades} and ${sMixed.trades})`);
+  assert(near(sFull.tilt, 1, 1e-12), `the all-long arm has tilt 1 (${sFull.tilt})`);
+  assert(near(sMixed.tilt, 0.5, 1e-12), `three longs to one short has tilt 0.5 (${sMixed.tilt})`);
+  assert(near(sMixed.drift, sFull.drift / 2, 1e-12),
+    `and exactly half the drift (${sMixed.drift.toFixed(8)} vs ${sFull.drift.toFixed(8)})`);
+  assert(near(sMixed.net, sMixed.alpha + sMixed.drift, 1e-12), "with net still alpha + drift");
 }
 
 console.log(`\nsignificance attribution selftest: ${passed} passed, ${failures.length} failed`);
