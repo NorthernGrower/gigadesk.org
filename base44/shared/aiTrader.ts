@@ -122,6 +122,14 @@ export function historySummary(closed: any[]) {
   };
 }
 
+/** Appends one action's explanation to a trade's agent reasoning log, so the
+ *  journal reads the whole story of the position in the trader's own words. */
+export function appendReasoning(existing: any, label: string, text: any) {
+  const line = `${label}: ${String(text || "").trim()}`.trim();
+  const prior = String(existing || "").trim();
+  return (prior ? `${prior}\n\n${line}` : line).slice(0, 2000);
+}
+
 const r2 = (v: any) => Math.round((Number(v) || 0) * 100) / 100;
 
 /** The whole picture one review is made from. Pure: every number arrives from
@@ -178,10 +186,11 @@ How a professional works:
 - You cannot touch the bot's positions, and you cannot sell coins the desk did not buy. Your positions are yours alone: the bot's exits never touch them, so nothing closes a loser for you — you are the exit. The only backstop is the desk's hard loss cap.
 - One position per coin, longs only, spot, no leverage.
 
-Your tools:
-- open_long(symbol, usd, stop_price, target_price?, thesis) buys at market on the connected exchange.
-- close_position(trade_id, reason) sells a position you opened.
-- move_stop(trade_id, stop_price, reason) changes the stop on a position you opened.
+Your tools — every one logs your reasoning onto the trade, so always fill it in:
+- open_long(symbol, usd, stop_price, target_price?, thesis, reasoning) buys at market on the connected exchange.
+- close_position(trade_id, reason, reasoning) sells a position you opened.
+- move_stop(trade_id, stop_price, reason, reasoning) changes the stop on a position you opened.
+- reasoning is your explanation for the journal, in your own voice, for the person whose money it is: what you saw, why you acted, what would have changed your mind. One or two plain sentences, written the way you would say it. thesis and reason are the terse one-liners; reasoning is the full explanation the journal keeps beside the fill.
 - If a tool refuses (budget, minimum size, exchange refusal), read the reason and adapt; do not repeat the same call.
 
 End every review with a short journal entry in your own voice: what you read on the tape, what you did and why, and what you are watching next. Write it for the person whose money it is. If you did nothing, say what you saw and why you waited. Keep it to a few plain sentences, no headings.`;

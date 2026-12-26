@@ -372,6 +372,12 @@ export default function TradeCallCard() {
             ) : (
               <p className="mt-3 text-sm text-muted-foreground">No rationale was recorded with this trade.</p>
             )}
+            {trade.agent_reasoning ? (
+              <div className="mt-3 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2.5">
+                <p className="text-[10px] uppercase tracking-[0.14em] text-primary">AI trader reasoning</p>
+                <p className="mt-1 whitespace-pre-line text-[13px] leading-relaxed">{trade.agent_reasoning}</p>
+              </div>
+            ) : null}
             {trade.notes ? (
               <p className="mt-3 border-t border-border/60 pt-3 text-[13px] leading-relaxed text-muted-foreground">Your notes: {trade.notes}</p>
             ) : null}

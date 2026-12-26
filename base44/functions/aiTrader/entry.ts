@@ -16,6 +16,7 @@ import {
   AI_TRADER_INSTRUCTIONS,
   aiTraderBrief,
   aiTraderSettings,
+  appendReasoning,
   boardRowsFor,
 } from "../../shared/aiTrader.ts";
 
@@ -233,8 +234,11 @@ export default async function (req) {
             stop_price: z.number().describe("The price at which the idea is dead — below the market"),
             target_price: z.number().optional().describe("The price you expect it to reach, if you have one"),
             thesis: z.string().describe("Why this trade, why now, what would prove it wrong"),
+            reasoning: z
+              .string()
+              .describe("Your journal explanation of this trade, in your own voice, for the person whose money it is"),
           }),
-          execute: async ({ symbol, usd, stop_price, target_price, thesis }: any) => {
+          execute: async ({ symbol, usd, stop_price, target_price, thesis, reasoning }: any) => {
             if (dry) return { ok: false, message: "Dry run: no orders are placed." };
             const sym = String(symbol || "").toUpperCase().replace(/\/.*$/, "").replace(/(USDT|USD)$/, "");
             const row = board.rows.find((r: any) => String(r.symbol).toUpperCase() === sym);
@@ -317,6 +321,7 @@ export default async function (req) {
               exchange: state.exchange,
               exchange_order_id: res.order_id || "",
               rationale: String(thesis || "").slice(0, 600),
+              agent_reasoning: appendReasoning("", "Opened", reasoning || thesis),
               opened_at: new Date().toISOString(),
             });
             state.deployed += want;
@@ -340,9 +345,12 @@ export default async function (req) {
           description: "Sell a position you opened, at market, with a one-line reason.",
           inputSchema: z.object({
             trade_id: z.string().describe("The trade_id of one of your open positions"),
-            reason: z.string().describe("Why you are closing it"),
+            reason: z.string().describe("Why you are closing it, in one line"),
+            reasoning: z
+              .string()
+              .describe("Your journal explanation of the close, in your own voice, for the person whose money it is"),
           }),
-          execute: async ({ trade_id, reason }: any) => {
+          execute: async ({ trade_id, reason, reasoning }: any) => {
             if (dry) return { ok: false, message: "Dry run: no orders are placed." };
             const t: any = openLive.find((x: any) => x.id === trade_id);
             if (!t) return { ok: false, message: "No open position with that trade_id" };
@@ -396,6 +404,11 @@ export default async function (req) {
               pnl_pct: round(pnlPct, 2),
               ...(ride ? { mfe_price: round(ride.mfe, 8), mae_price: round(ride.mae, 8) } : {}),
               ...outcomeFields(t, pnlPct),
+              agent_reasoning: appendReasoning(
+                t.agent_reasoning,
+                `Closed at ${round(exitPrice, 8)} · ${round(pnlPct, 2)}%`,
+                reasoning || reason,
+              ),
               closed_at: new Date().toISOString(),
               exit_reason: "ai_trader",
               notes: String(reason || "").slice(0, 400),
@@ -420,9 +433,12 @@ export default async function (req) {
           inputSchema: z.object({
             trade_id: z.string().describe("The trade_id of one of your open positions"),
             stop_price: z.number().describe("The new stop price — below the market"),
-            reason: z.string().describe("Why the stop is moving"),
+            reason: z.string().describe("Why the stop is moving, in one line"),
+            reasoning: z
+              .string()
+              .describe("Your journal explanation of the stop move, in your own voice, for the person whose money it is"),
           }),
-          execute: async ({ trade_id, stop_price, reason }: any) => {
+          execute: async ({ trade_id, stop_price, reason, reasoning }: any) => {
             if (dry) return { ok: false, message: "Dry run: no orders are placed." };
             const t: any = openLive.find((x: any) => x.id === trade_id);
             if (!t) return { ok: false, message: "No open position with that trade_id" };
@@ -431,7 +447,10 @@ export default async function (req) {
             const px = priceOf(t.symbol) || Number(t.entry_price) || 0;
             if (!(stop > 0)) return { ok: false, message: "Give a stop price above zero" };
             if (stop >= px) return { ok: false, message: `A stop at ${stop} is at or above the market (${px}) — use close_position to exit now` };
-            await base44.entities.Trade.update(t.id, { stop_price: round(stop, 8) });
+            await base44.entities.Trade.update(t.id, {
+              stop_price: round(stop, 8),
+              agent_reasoning: appendReasoning(t.agent_reasoning, `Stop moved to ${round(stop, 8)}`, reasoning || reason),
+            });
             actions.push({ type: "stop", symbol: t.symbol, trade_id: t.id, stop: round(stop, 8), ok: true, reason: String(reason || "").slice(0, 200) });
             return { ok: true, trade_id: t.id, stop_price: round(stop, 8) };
           },
