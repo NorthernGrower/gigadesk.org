@@ -298,10 +298,13 @@ export function orderBoard(rows: any[], sortBy: string = "score") {
   // "read_long": the long side only, strongest read first, then the rest by
   // score. The read-band study (vps/READ_BAND_RESULTS.md) finds the read ≥ 60
   // long band the one band that beats the universe on both halves of the 4h
-  // tape, and the short side of the read losing on both halves there.
+  // tape, and no band that works on 1h — so the read order is applied to the
+  // 4h board only, and every other board keeps the score order.
   if (sortBy === "read_long") {
     const readOf = (r: any) =>
-      r.measured_read && Number.isFinite(r.measured_read.score) ? r.measured_read.score : -Infinity;
+      r.measured_read && r.measured_read.timeframe === "4h" && Number.isFinite(r.measured_read.score)
+        ? r.measured_read.score
+        : -Infinity;
     return [...rows].sort((a, b) => {
       const la = a.side === "long" ? readOf(a) : -Infinity;
       const lb = b.side === "long" ? readOf(b) : -Infinity;

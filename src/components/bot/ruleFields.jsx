@@ -267,7 +267,7 @@ export function entryFields(form, setNum, setV) {
       <ScoreBarField form={form} setNum={setNum} />
       <Toggle
         label="Always take the top picks"
-        hint={`Buys only this book's ${Number(form.always_take_count) || 5} highest scoring coins, on the cycle it is switched on — no waiting for price to pull back to its average. Only coins at or over the entry score bar above are bought; if none clears the bar, nothing opens. That number is the total this desk and book keep open, not one per cycle: with that many open nothing more is taken until one closes. Every other buy signal — the scored gates, the V3 plan and the harmonic tool — is overridden for that pass. A pick is no V3 entry, so its exit is the profit lock on the way up and the per-trade loss cap on the way down — no stop and no target of the scan's; risk sizing is unchanged.`}
+        hint={`Buys only this book's ${Number(form.always_take_count) || 5} highest scoring coins, on the cycle it is switched on — no waiting for price to pull back to its average. Only coins at or over the entry score bar above are bought; if none clears the bar, nothing opens. That number is the total this desk and book keep open, not one per cycle: with that many open nothing more is taken until one closes. Every other buy signal — the scored gates, the V3 plan and the harmonic tool — is overridden for that pass. A pick is no V3 entry: its exit is the top pick exit under Exits — the scan's stop capped from the entry, a hold timer, the profit lock on the way up and the per-trade loss cap on the way down; risk sizing is unchanged.`}
         checked={form.always_take_top === true}
         onChange={setV('always_take_top')}
       />
@@ -349,6 +349,28 @@ export function exitFields(form, setNum, setV) {
             hint="How many daily bars a V3 trade gets to show a gain before the rule can close it. 2 measured best; 3 and 4 also beat the control."
           >
             <Input className="num" inputMode="numeric" value={form.failed_exit_bars} onChange={setNum('failed_exit_bars')} />
+          </Field>
+        </div>
+      ) : null}
+      <Toggle
+        label="Top pick exit"
+        hint="On by default. Every top pick gets the scan's own stop, capped at the distance below so a wide stop cannot risk too much, and a hold timer: once the hours below have passed and the profit lock has not armed, the pick is closed at market — so a losing pick cannot sit for days holding a slot. The per-trade loss cap above still applies on top, and the desk guard runs the same rule while the app is closed."
+        checked={form.pick_exit !== false}
+        onChange={setV('pick_exit')}
+      />
+      {form.pick_exit !== false ? (
+        <div className="grid grid-cols-2 gap-3">
+          <Field
+            label="Pick stop cap %"
+            hint="The furthest a pick's stop may sit from its entry. The scan's own stop is used when it is closer; 0 uses the scan stop as it is."
+          >
+            <Input className="num" inputMode="decimal" value={form.pick_stop_cap_pct ?? 5} onChange={setNum('pick_stop_cap_pct')} />
+          </Field>
+          <Field
+            label="Hold timer (hours)"
+            hint="How long a pick may be held before the timer closes it unless the profit lock has armed. 0 turns the timer off."
+          >
+            <Input className="num" inputMode="numeric" value={form.pick_max_hold_hours ?? 96} onChange={setNum('pick_max_hold_hours')} />
           </Field>
         </div>
       ) : null}
@@ -499,4 +521,3 @@ export function marginFields(form, setNum, setV) {
     </>
   );
 }
-

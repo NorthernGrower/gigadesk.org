@@ -1,0 +1,444 @@
+{
+  "high": [
+    {
+      "holdHours": 0,
+      "trades": 835,
+      "perMonth": 62.67723102585487,
+      "winRate": 54.73053892215569,
+      "avgPnlPct": -0.4231866334163822,
+      "profitFactor": 0.8123355185261469,
+      "totalPnlUsd": -3533.608389026738,
+      "equity": 6466.391610973262,
+      "maxDD": 37.892111073827465,
+      "avgHold": 27.324550898203594,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 455,
+        "stop": 375,
+        "max_loss": 2,
+        "end": 3
+      }
+    },
+    {
+      "holdHours": 6,
+      "trades": 2108,
+      "perMonth": 158.231859883236,
+      "winRate": 48.861480075901326,
+      "avgPnlPct": -0.5908599524475882,
+      "profitFactor": 0.6229915586061641,
+      "totalPnlUsd": -12455.32779759513,
+      "equity": -2455.32779759513,
+      "maxDD": 125.01875510039007,
+      "avgHold": 9.81214421252372,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 462,
+        "time": 1342,
+        "max_loss": 2,
+        "stop": 299,
+        "end": 3
+      }
+    },
+    {
+      "holdHours": 12,
+      "trades": 1624,
+      "perMonth": 121.90158465387823,
+      "winRate": 49.44581280788177,
+      "avgPnlPct": -0.5791940752564779,
+      "profitFactor": 0.658537337514637,
+      "totalPnlUsd": -9406.111782165197,
+      "equity": 593.8882178348025,
+      "maxDD": 94.28727868181849,
+      "avgHold": 12.118226600985222,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 457,
+        "time": 852,
+        "stop": 309,
+        "max_loss": 3,
+        "end": 3
+      }
+    },
+    {
+      "holdHours": 24,
+      "trades": 1321,
+      "perMonth": 99.15763135946622,
+      "winRate": 51.47615442846328,
+      "avgPnlPct": -0.46632775316954783,
+      "profitFactor": 0.7539276410150628,
+      "totalPnlUsd": -6160.1896193696975,
+      "equity": 3839.810380630302,
+      "maxDD": 63.0979543297441,
+      "avgHold": 16.59348978046934,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 514,
+        "time": 406,
+        "stop": 396,
+        "max_loss": 2,
+        "end": 3
+      }
+    },
+    {
+      "holdHours": 36,
+      "trades": 1101,
+      "perMonth": 82.64386989157632,
+      "winRate": 51.49863760217984,
+      "avgPnlPct": -0.4933917265923879,
+      "profitFactor": 0.7571794793306496,
+      "totalPnlUsd": -5432.242909782157,
+      "equity": 4567.757090217843,
+      "maxDD": 57.20164023864683,
+      "avgHold": 19.669391462306994,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 495,
+        "stop": 379,
+        "time": 222,
+        "max_loss": 2,
+        "end": 3
+      }
+    },
+    {
+      "holdHours": 48,
+      "trades": 1026,
+      "perMonth": 77.01417848206839,
+      "winRate": 52.63157894736842,
+      "avgPnlPct": -0.45746276715855927,
+      "profitFactor": 0.7803344916686568,
+      "totalPnlUsd": -4693.567991046784,
+      "equity": 5306.432008953216,
+      "maxDD": 48.831605994846015,
+      "avgHold": 21.785575048732944,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 496,
+        "stop": 391,
+        "time": 133,
+        "max_loss": 3,
+        "end": 3
+      }
+    },
+    {
+      "holdHours": 72,
+      "trades": 951,
+      "perMonth": 71.38448707256046,
+      "winRate": 54.4689800210305,
+      "avgPnlPct": -0.3454379353276609,
+      "profitFactor": 0.8356199008729049,
+      "totalPnlUsd": -3285.1147649659742,
+      "equity": 6714.885235034026,
+      "maxDD": 36.89480395047563,
+      "avgHold": 23.764458464773924,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 493,
+        "stop": 376,
+        "time": 76,
+        "max_loss": 3,
+        "end": 3
+      }
+    },
+    {
+      "holdHours": 96,
+      "trades": 899,
+      "perMonth": 67.4812343619683,
+      "winRate": 54.83870967741935,
+      "avgPnlPct": -0.33053851986822896,
+      "profitFactor": 0.8475624726203969,
+      "totalPnlUsd": -2971.541293615286,
+      "equity": 7028.458706384714,
+      "maxDD": 33.26179952626598,
+      "avgHold": 25.22358175750834,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 480,
+        "stop": 377,
+        "time": 37,
+        "max_loss": 2,
+        "end": 3
+      }
+    },
+    {
+      "holdHours": 120,
+      "trades": 875,
+      "perMonth": 65.67973311092577,
+      "winRate": 54.85714285714286,
+      "avgPnlPct": -0.3830358973090795,
+      "profitFactor": 0.8268987147105249,
+      "totalPnlUsd": -3351.564101454377,
+      "equity": 6648.435898545623,
+      "maxDD": 36.143626436274445,
+      "avgHold": 25.984,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 473,
+        "stop": 378,
+        "max_loss": 3,
+        "time": 18,
+        "end": 3
+      }
+    },
+    {
+      "holdHours": 168,
+      "trades": 839,
+      "perMonth": 62.97748123436197,
+      "winRate": 54.70798569725864,
+      "avgPnlPct": -0.42684304207962975,
+      "profitFactor": 0.8101923765080185,
+      "totalPnlUsd": -3581.2131230480436,
+      "equity": 6418.786876951956,
+      "maxDD": 38.34934127435196,
+      "avgHold": 27.175208581644814,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 453,
+        "stop": 374,
+        "max_loss": 1,
+        "time": 8,
+        "end": 3
+      }
+    },
+    {
+      "holdHours": 240,
+      "trades": 838,
+      "perMonth": 62.902418682235194,
+      "winRate": 55.011933174224346,
+      "avgPnlPct": -0.3992784199973966,
+      "profitFactor": 0.8216913806636076,
+      "totalPnlUsd": -3345.9531595781245,
+      "equity": 6654.0468404218755,
+      "maxDD": 36.0897349035949,
+      "avgHold": 27.217183770883054,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 458,
+        "stop": 373,
+        "max_loss": 2,
+        "time": 2,
+        "end": 3
+      }
+    }
+  ],
+  "close": [
+    {
+      "holdHours": 0,
+      "trades": 605,
+      "perMonth": 45.412844036697244,
+      "winRate": 47.43801652892562,
+      "avgPnlPct": -0.8875922086460252,
+      "profitFactor": 0.6616030419300165,
+      "totalPnlUsd": -5369.932862308425,
+      "equity": 4630.067137691575,
+      "maxDD": 55.85768864792661,
+      "avgHold": 38.98842975206612,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 291,
+        "stop": 309,
+        "max_loss": 4,
+        "end": 1
+      }
+    },
+    {
+      "holdHours": 6,
+      "trades": 1921,
+      "perMonth": 144.1951626355296,
+      "winRate": 46.902654867256636,
+      "avgPnlPct": -0.7802033544308152,
+      "profitFactor": 0.5122526688782824,
+      "totalPnlUsd": -14987.706438615907,
+      "equity": -4987.706438615907,
+      "maxDD": 150.09725681690637,
+      "avgHold": 10.981780322748568,
+      "maxOpen": 3,
+      "reasons": {
+        "time": 1373,
+        "trailing": 265,
+        "max_loss": 2,
+        "stop": 278,
+        "end": 3
+      }
+    },
+    {
+      "holdHours": 12,
+      "trades": 1451,
+      "perMonth": 108.91576313594662,
+      "winRate": 47.41557546519642,
+      "avgPnlPct": -0.7609976988382027,
+      "profitFactor": 0.5601960494321271,
+      "totalPnlUsd": -11042.076610142314,
+      "equity": -1042.0766101423133,
+      "maxDD": 111.92647655391971,
+      "avgHold": 13.96278428669883,
+      "maxOpen": 3,
+      "reasons": {
+        "time": 896,
+        "trailing": 270,
+        "max_loss": 2,
+        "stop": 282,
+        "end": 1
+      }
+    },
+    {
+      "holdHours": 24,
+      "trades": 1097,
+      "perMonth": 82.34361968306922,
+      "winRate": 45.94348222424795,
+      "avgPnlPct": -0.8192228425591641,
+      "profitFactor": 0.5972297162813645,
+      "totalPnlUsd": -8986.874582874012,
+      "equity": 1013.1254171259886,
+      "maxDD": 90.5165612851836,
+      "avgHold": 20.656335460346398,
+      "maxOpen": 3,
+      "reasons": {
+        "time": 439,
+        "trailing": 306,
+        "stop": 350,
+        "max_loss": 1,
+        "end": 1
+      }
+    },
+    {
+      "holdHours": 36,
+      "trades": 899,
+      "perMonth": 67.4812343619683,
+      "winRate": 45.60622914349277,
+      "avgPnlPct": -0.8088959585002033,
+      "profitFactor": 0.6342481144194736,
+      "totalPnlUsd": -7271.974666916813,
+      "equity": 2728.0253330831874,
+      "maxDD": 74.50740723480925,
+      "avgHold": 24.778642936596217,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 309,
+        "stop": 330,
+        "time": 256,
+        "max_loss": 3,
+        "end": 1
+      }
+    },
+    {
+      "holdHours": 48,
+      "trades": 817,
+      "perMonth": 61.32610508757298,
+      "winRate": 46.14443084455324,
+      "avgPnlPct": -0.9158921416624076,
+      "profitFactor": 0.605013431064807,
+      "totalPnlUsd": -7482.83879738187,
+      "equity": 2517.1612026181297,
+      "maxDD": 76.32374407471126,
+      "avgHold": 28.318237454100366,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 305,
+        "stop": 336,
+        "time": 173,
+        "max_loss": 2,
+        "end": 1
+      }
+    },
+    {
+      "holdHours": 72,
+      "trades": 728,
+      "perMonth": 54.64553794829024,
+      "winRate": 47.39010989010989,
+      "avgPnlPct": -0.905055893163841,
+      "profitFactor": 0.6271086398858505,
+      "totalPnlUsd": -6588.806902232744,
+      "equity": 3411.193097767256,
+      "maxDD": 67.46881163008699,
+      "avgHold": 32.09340659340659,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 306,
+        "stop": 324,
+        "time": 95,
+        "max_loss": 2,
+        "end": 1
+      }
+    },
+    {
+      "holdHours": 96,
+      "trades": 680,
+      "perMonth": 51.04253544620517,
+      "winRate": 47.647058823529406,
+      "avgPnlPct": -0.8039738054653407,
+      "profitFactor": 0.6769236811557386,
+      "totalPnlUsd": -5467.021877164292,
+      "equity": 4532.978122835708,
+      "maxDD": 57.016590122669186,
+      "avgHold": 34.48823529411764,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 311,
+        "stop": 319,
+        "time": 45,
+        "max_loss": 4,
+        "end": 1
+      }
+    },
+    {
+      "holdHours": 120,
+      "trades": 642,
+      "perMonth": 48.19015846538782,
+      "winRate": 46.26168224299065,
+      "avgPnlPct": -0.9805690699768056,
+      "profitFactor": 0.6272989235829514,
+      "totalPnlUsd": -6295.253429251068,
+      "equity": 3704.7465707489314,
+      "maxDD": 64.92775398007115,
+      "avgHold": 36.716510903426794,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 289,
+        "stop": 318,
+        "time": 30,
+        "max_loss": 4,
+        "end": 1
+      }
+    },
+    {
+      "holdHours": 168,
+      "trades": 623,
+      "perMonth": 46.76396997497915,
+      "winRate": 47.512038523274484,
+      "avgPnlPct": -0.8903228619868497,
+      "profitFactor": 0.6603368229407731,
+      "totalPnlUsd": -5546.711430178047,
+      "equity": 4453.288569821953,
+      "maxDD": 57.59048614231085,
+      "avgHold": 37.81701444622793,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 294,
+        "stop": 314,
+        "max_loss": 3,
+        "time": 11,
+        "end": 1
+      }
+    },
+    {
+      "holdHours": 240,
+      "trades": 609,
+      "perMonth": 45.71309424520433,
+      "winRate": 47.61904761904761,
+      "avgPnlPct": -0.8796198229273805,
+      "profitFactor": 0.6625546925075514,
+      "totalPnlUsd": -5356.884721627721,
+      "equity": 4643.115278372279,
+      "maxDD": 55.729789741682644,
+      "avgHold": 38.73891625615764,
+      "maxOpen": 3,
+      "reasons": {
+        "trailing": 293,
+        "stop": 309,
+        "max_loss": 4,
+        "time": 2,
+        "end": 1
+      }
+    }
+  ]
+}

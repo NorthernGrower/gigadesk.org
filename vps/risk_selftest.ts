@@ -338,24 +338,28 @@ assert(lockArmed({ side: "long", entry: 100, peak: lockPeak({ peak_price: 103 },
 const pickBase = {
   side: "long",
   entry: 100,
-  stop: 94,
+  stop: 0,
   price: 96,
   openedAt: new Date(Date.now() - 40 * 3600000).toISOString(),
   barMs: 3600000,
   horizonBars: 15,
+  // the hold timer is its own setting (pickMaxHoldHours); 0 here keeps these
+  // cases on the old no-clock path — vps/pickexit_selftest.ts covers the timer
+  pickMaxHoldHours: 0,
   maxLossPct: 20,
   lockArmPct: 2,
   lockKeepPct: 80,
   pick: true,
 };
-// a trade that is not a pick still closes on its own stop, so the flag is what
-// turns the stop off and never a missing stop of its own
-const plainRow = singleExit({ ...pickBase, pick: false, price: 93.9, nowMs: Date.now() });
+// a trade that is not a pick still closes on its own stop
+const plainRow = singleExit({ ...pickBase, pick: false, stop: 94, price: 93.9, nowMs: Date.now() });
 assert(plainRow.exit === true && plainRow.reason === "stop", "a trade that is not a pick still closes on its own stop");
-// the scan's stop is 6% away and the price is under it: a pick is not closed
-// by it — the cap (20%) is the only floor under a pick
+// a top pick's stop is its own plan's (pickExit.ts), passed by the caller: one
+// passed closes it, and none passed leaves the cap as the only floor
+const pickStopHit = singleExit({ ...pickBase, stop: 94, price: 93.9, nowMs: Date.now() });
+assert(pickStopHit.exit === true && pickStopHit.reason === "stop", "a top pick's own plan stop closes it");
 const underStop = singleExit({ ...pickBase, price: 95, nowMs: Date.now() });
-assert(!underStop.exit, "a top pick is never closed by the scan's stop");
+assert(!underStop.exit, "a pick with no stop is left to develop until its cap");
 // the desk's per-trade loss cap closes the pick going down
 const overCap = singleExit({ ...pickBase, price: 79, nowMs: Date.now() });
 assert(overCap.exit === true && overCap.reason === "max_loss", "the desk's per-trade loss cap closes a top pick going down");
@@ -381,7 +385,12 @@ assert(
   "the cycle hands the one rule the pick's own exit",
 );
 assert(/if \(\(row \|\| \{\}\)\.top_pick\) return null;/.test(runBot), "the measured V3 exit never books a top pick");
-assert(/const pickPlanFor = \(row\) => \(row && row\.top_pick === true/.test(runBot), "a pick opens with no stop and no target");
+assert(
+  /const pickPlanFor = \(row, view, entryPx\) => pickPlanFields\(row, view, entryPx\);/.test(runBot),
+  "a pick's plan is recorded at open (pickExit.ts)",
+);
+assert(/pickMaxHoldHours: pickX \? pickX\.maxHoldHours : 0,/.test(runBot), "the cycle hands the rule the pick's hold timer");
+assert(/const pickX = pick \? pickExitFor\(t, deskCfg\) : null;/.test(runBot), "the cycle reads the pick's own plan on every pass");
 assert(/if \(isTopPick\(t\)\) continue;/.test(runBot), "a chart flip never closes a top pick");
 const guardSrc = Deno.readTextFileSync(new URL("../base44/functions/deskGuard/entry.ts", import.meta.url));
 assert(guardSrc.includes("isTopPick("), "the five-minute guard reads a pick's own exit too");

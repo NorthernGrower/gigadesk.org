@@ -26,6 +26,7 @@ import { sendWithIntent } from "../../shared/intents.ts";
 // the correlation cap: eight positions that move together are one wager
 import { correlationCap } from "../../shared/correlation.ts";
 import { pickTopPicks, topPickRoom, topPickSlots } from "../../shared/topPicks.ts";
+import { pickPlanFields, pickExitFor, pickExitSettings } from "../../shared/pickExit.ts";
 import { mergeCandidates, openSymbolsFor, isDollarBtcTrade, isTopPick } from "../../shared/sources.ts";
 // whose coins a close may sell: each trade sells only what it bought, and a book
 // never reaches into the other book's holding of the same coin
@@ -416,14 +417,10 @@ export default async function (req) {
         v3_atr: round(atr, 8),
       };
     };
-    // A top pick's own plan on the row it opens: no stop and no target — the
-    // scan's levels are not its exit, and V3's exit never was — so neither is
-    // recorded on it, nor a V3 plan. Its exit is the profit lock on the way up
-    // and the desk's per-trade loss cap on the way down (singleExit's pick).
-    // Null on every other trade: their stop and target are their own.
-    const pickPlanFor = (row) => (row && row.top_pick === true
-      ? { stop_price: 0, target_price: null, target_r: 0 }
-      : null);
+    // A top pick's own plan on the row it opens (shared/pickExit.ts): the scan's
+    // stop capped from the entry, its target and expected move, and the hold
+    // deadline. Null on every other trade: their stop and target are their own.
+    const pickPlanFor = (row, view, entryPx) => pickPlanFields(row, view, entryPx);
     // live budget: how much exchange money the bot may put to work in total,
     // minus what its open real positions already hold — once the budget is
     // gone, qualifying setups stay paper instead of breaching the cap
@@ -907,13 +904,11 @@ export default async function (req) {
         continue;
       }
 
-      // a top pick is no V3 trade: the V3 booking the old measured exit wrote
-      // on it — v3_algo, the 2xATR stop, the 30-bar horizon — and the scan's
-      // own stop and target are lifted from the row, and its own exit takes it
-      // from here: the profit lock on the way up and the desk's per-trade loss
-      // cap on the way down (singleExit's pick). One write, once, on the rows
-      // that still carry the old booking; a pick opened today carries none.
+      // a top pick is no V3 trade: the old V3 booking and the scan's stop and
+      // target are lifted from the row, and its own plan takes it from here —
+      // the stop from pickExit.ts, the profit lock up, the hold timer, the cap
       const pick = isTopPick(t);
+      const pickX = pick ? pickExitFor(t, deskCfg) : null;
       let pickCleared: Record<string, any> | null = null;
       if (pick && (t.v3_algo === true || Number(t.stop_price) > 0 || Number(t.target_price) > 0)) {
         pickCleared = { v3_algo: false, v3_stop: 0, stop_price: 0, target_price: 0, target_r: 0 };
@@ -1092,7 +1087,7 @@ export default async function (req) {
       let peak = prevPeak;
       // the old V3 booking lifted off a top pick above lands on the row with
       // its first mark, so the desk reads the plan its exit actually runs
-      const updates = pickCleared ? { ...pickCleared } : {};
+      const updates = { ...(pickCleared || {}), ...(pickX && pickX.derivedStop > 0 ? { pick_stop: round(pickX.derivedStop, 8) } : {}) };
       // the excursion the position has covered: its best and worst price since
       // it opened, carried on from the row. Written only when it moves, so a
       // position that has not made a new extreme costs no write.
@@ -1118,7 +1113,7 @@ export default async function (req) {
       const decision = singleExit({
         side,
         entry,
-        stop,
+        stop: pickX ? pickX.stop : stop,
         price,
         openedAt: t.opened_at,
         peak: deskPeak,
@@ -1127,9 +1122,10 @@ export default async function (req) {
         barMs: barMsFor(deskCfg.timeframe),
         horizonBars: EXIT_HORIZON_BARS,
         maxLossPct: Number(deskCfg.max_trade_loss_pct) || 0,
-        // a top pick's own exit: the profit lock up, the per-trade loss cap
-        // down — the scan's stop is never its exit and it has no horizon
+        // a top pick's own exit: its plan's stop and hold timer, the profit
+        // lock up, the per-trade loss cap down (pickExit.ts)
         pick,
+        pickMaxHoldHours: pickX ? pickX.maxHoldHours : 0,
         ...deskLock,
       });
       // the level the lock is following, on the row the desk reads: a locked run
@@ -1316,13 +1312,13 @@ export default async function (req) {
           // the position's own quote, as above: a BTC-market position reads in
           // bitcoin, a dollar one in dollars
           current_price: round(price, 8),
-          // a top pick carries no stop: its floor is the desk's per-trade loss
-          // cap, shown with the row below rather than as a stop it never had
+          // a top pick's stop is its own plan's (pickExit.ts), shown beside the
+          // per-trade loss cap below rather than in the scan's stop_price
           stop_price: pick ? 0 : round(stop, 8),
           target_price: target,
           // the floor a top pick's exit runs to: the desk's per-trade loss cap
           // (singleExit's pick), never a stop level. Copied for the card
-          ...(pick ? { max_loss_pct: Number(deskCfg.max_trade_loss_pct) || 0 } : {}),
+          ...(pick ? { max_loss_pct: Number(deskCfg.max_trade_loss_pct) || 0, pick_stop: pickX ? round(pickX.stop, 8) : 0, pick_target: Number(t.pick_target) || null, pick_deadline_at: t.pick_deadline_at || null, pick_max_hold_hours: pickX ? pickX.maxHoldHours : 0 } : {}),
           // the level the profit lock is holding on a top pick, so its card names
           // the exit that owns it
           ...(pick && decision.lock_stop > 0 ? { lock_price: round(decision.lock_stop, 8) } : {}),
@@ -1604,7 +1600,7 @@ export default async function (req) {
         extraSymbols: watch.map((w) => w.symbol),
         confluenceV2: config.confluence_v2 !== false,
         // this desk's own board order: score by default, the read when it asks
-        sortBy: String(config.board_sort || "score"),
+        sortBy: String(config.board_sort || "read_long"),
         feed: scanVenue,
       });
       scannedNow = true;
@@ -1614,7 +1610,7 @@ export default async function (req) {
       const liveScanDiffers =
         String(liveView.timeframe || "1h") !== String(config.timeframe || "1h") ||
         String(liveView.market_cap_scope || "all") !== String(config.market_cap_scope || "all") ||
-        String(liveView.board_sort || "score") !== String(config.board_sort || "score") ||
+        String(liveView.board_sort || "read_long") !== String(config.board_sort || "read_long") ||
         (liveView.confluence_v2 !== false) !== (config.confluence_v2 !== false);
       let liveBoard = board;
       if (live.conn != null && liveVerified && liveScanDiffers) {
@@ -1624,7 +1620,7 @@ export default async function (req) {
           dailyTargetPct: Number(lrVal("daily_target_pct", 2)) || 2,
           extraSymbols: watch.map((w) => w.symbol),
           confluenceV2: liveView.confluence_v2 !== false,
-          sortBy: String(liveView.board_sort || "score"),
+          sortBy: String(liveView.board_sort || "read_long"),
           feed: scanVenue,
         });
       }
@@ -1647,7 +1643,7 @@ export default async function (req) {
             // a watchlist coin without a BTC pair must never widen this board
             extraSymbols: [],
             confluenceV2: paperBtcView.confluence_v2 !== false,
-            sortBy: String(paperBtcView.board_sort || "score"),
+            sortBy: String(paperBtcView.board_sort || "read_long"),
             feed: btcFeed,
             quote: "BTC",
             btcUsd: btcUsdNow,
@@ -1677,7 +1673,7 @@ export default async function (req) {
             dailyTargetPct: Number(liveBtcView.daily_target_pct) || 2,
             extraSymbols: [],
             confluenceV2: liveBtcView.confluence_v2 !== false,
-            sortBy: String(liveBtcView.board_sort || "score"),
+            sortBy: String(liveBtcView.board_sort || "read_long"),
             feed: btcFeed,
             quote: "BTC",
             btcUsd: btcUsdNow,
@@ -2934,7 +2930,7 @@ export default async function (req) {
             size_usd: round(realSizeUsd),
             // a top pick carries no stop and no target: its exit is the profit
             // lock up and the desk's per-trade loss cap down (singleExit's pick)
-            ...(pickPlanFor(r) || {
+            ...(pickPlanFor(r, view, real.avg_price || rl.entry) || {
               stop_price: measured ? measured.v3_stop : r.stop,
               // a harmonic entry keeps the target its own pattern set, and its own
               // R, so the desk's exits manage it exactly as the pattern planned
@@ -3028,7 +3024,7 @@ export default async function (req) {
           size_usd: round(sizeUsd),
           // a top pick carries no stop and no target: its exit is the profit
           // lock up and the desk's per-trade loss cap down (singleExit's pick)
-          ...(pickPlanFor(r) || {
+          ...(pickPlanFor(r, view, r.entry) || {
             stop_price: measured ? measured.v3_stop : r.stop,
             // a harmonic entry keeps the pattern's own target and R (see above)
             target_price: measured || r.v3 ? null : r.harmonic ? r.target : paperUseEngine ? paperEngineTarget(r) : r.target,
@@ -3212,7 +3208,7 @@ export default async function (req) {
             size_usd: round(btcSizeUsd),
             // a top pick carries no stop and no target: its exit is the profit
             // lock up and the Bitcoin book's per-trade loss cap down
-            ...(pickPlanFor(btcRow) || {
+            ...(pickPlanFor(btcRow, paperBtcView, btcRow.entry) || {
               stop_price: btcMeasured ? btcMeasured.v3_stop : round(btcRow.stop, 8),
               target_price: btcMeasured || btcTarget == null ? null : round(btcTarget, 8),
               target_r: btcMeasured || btcRow.v3 ? 0 : btcRow.harmonic ? btcRow.risk_reward : paperBtcEngine.targetR,
@@ -3653,7 +3649,7 @@ export default async function (req) {
                 size_usd: sizeBtcUsd,
                 // a top pick carries no stop and no target: its exit is the
                 // profit lock up and the book's per-trade loss cap down
-                ...(pickPlanFor(btcLiveRow) || {
+                ...(pickPlanFor(btcLiveRow, liveBtcView, btcLiveRow.entry) || {
                   stop_price: btcLiveMeasured ? btcLiveMeasured.v3_stop : round(btcLiveRow.stop, 8),
                   target_price: btcLiveMeasured || btcTargetLive == null ? null : round(btcTargetLive, 8),
                   target_r: btcLiveMeasured || btcLiveRow.v3 ? 0 : btcLiveRow.harmonic ? btcLiveRow.risk_reward : liveEngine.targetR,
@@ -3774,7 +3770,7 @@ export default async function (req) {
               size_usd: sizeBtcUsd,
               // a top pick carries no stop and no target: its exit is the
               // profit lock up and the book's per-trade loss cap down
-              ...(pickPlanFor(btcLiveRow) || {
+              ...(pickPlanFor(btcLiveRow, liveBtcView, fillPx) || {
                 stop_price: btcLiveMeasured ? btcLiveMeasured.v3_stop : round(btcLiveRow.stop, 8),
                 target_price: btcLiveMeasured || btcTargetLive == null ? null : round(btcTargetLive, 8),
                 target_r: btcLiveMeasured || btcLiveRow.v3 ? 0 : btcLiveRow.harmonic ? btcLiveRow.risk_reward : liveEngine.targetR,
@@ -4012,6 +4008,10 @@ export default async function (req) {
           ? {
               max_loss_pct: Number((posQuote === "BTC" ? liveBtcView : liveView).max_trade_loss_pct) || 0,
               lock_price: Number(t.lock_price) || 0,
+              pick_stop: Number(t.pick_stop) || 0,
+              pick_target: Number(t.pick_target) || null,
+              pick_deadline_at: t.pick_deadline_at || null,
+              pick_max_hold_hours: pickExitSettings(posQuote === "BTC" ? liveBtcView : liveView).maxHoldHours,
             }
           : {}),
         manual: t.manual === true,

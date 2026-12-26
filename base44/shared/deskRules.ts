@@ -28,12 +28,12 @@ export const LIVE_DEFAULTS = {
   trading_style: "mild",
   timeframe: "1h",
   market_cap_scope: "all",
-  // the order of this book's board: "score" is the live order and the default;
-  // "read" sorts by the measured direction read's own conviction, which the
-  // sorting study measured as better on 4h (vps/READ_RANK_RESULTS.md). Off means
-  // the board is exactly what it was — the two orders are computed on the same
-  // rows, and every row carries read_rank either way so they can be compared.
-  board_sort: "score",
+  // the order of this book's board: "read_long" is the default — the 4h board's
+  // long side ordered by the measured read, the one band that beat the universe
+  // on both halves of the tape (vps/READ_BAND_RESULTS.md). "score" keeps the old
+  // highest-score-first order, and "read" sorts by |read| alone. Every row
+  // carries read_rank either way so the orders can be compared on one board.
+  board_sort: "read_long",
   sentiment_watch: true,
   confluence_v2: true,
   engine_v2: true,
@@ -56,6 +56,13 @@ export const LIVE_DEFAULTS = {
   failed_exit_bars: 2,
   always_take_top: false,
   always_take_count: 5,
+  // top picks' own exit: the scan's stop capped from the entry, and a hold
+  // window in hours after which a pick that has not armed the profit lock is
+  // closed — so a pick that drifts into the red cannot sit for days
+  pick_exit: true,
+  pick_stop_cap_pct: 5,
+  // 96h: the measured hold window (vps/PICKHOLD_RESULTS.md)
+  pick_max_hold_hours: 96,
   // Bitcoin's share of the board as a score weight on alt entries
   dominance: true,
   // BTC-quoted markets: a second, fully separate book on the desk. Each desk

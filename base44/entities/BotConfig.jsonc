@@ -78,7 +78,7 @@
     "analyst_on": {
       "type": "boolean",
       "default": false,
-      "description": "The paper desk's read-only analyst: once a day it writes a short note under the desk panels, from this desk's own closed trades, open positions, rules, recent alerts, the scanner's setups, BTC's tape and the watchlist, plus what each entry source is doing against the backtest that set its expectation. Top picks are never held to a backtest. Read-only by construction — no order path, it cannot open, close, size or approve a trade. Off by default, and off means no read and no call at all; the live desk keeps its own switch in live_rules.analyst_on"
+      "description": "The paper desk's read-only analyst: once a day it writes a short note under the desk panels, from this desk's own closed trades, open positions, rules, recent alerts, the scanner's setups, BTC's tape and the watchlist, plus what each entry source is doing against the backtest that set its expectation. Top picks are never held to a backtest. Read-only by construction \u2014 no order path, it cannot open, close, size or approve a trade. Off by default, and off means no read and no call at all; the live desk keeps its own switch in live_rules.analyst_on"
     },
     "margin_leverage": {
       "type": "number",
@@ -88,7 +88,7 @@
     "pyramid": {
       "type": "boolean",
       "default": false,
-      "description": "Pyramiding: winners earn size — when a trade is up by the baked-in 1.5% trigger, another leg of half the opening size joins at market, up to position max (twice the opening size, two add legs)"
+      "description": "Pyramiding: winners earn size \u2014 when a trade is up by the baked-in 1.5% trigger, another leg of half the opening size joins at market, up to position max (twice the opening size, two add legs)"
     },
     "starting_balance": {
       "type": "number",
@@ -107,7 +107,7 @@
     "btc_cash_balance": {
       "type": "number",
       "default": 10000,
-      "description": "The paper Bitcoin book's live cash. Re-anchored every cycle from its own trades — this balance plus what they booked, minus what they hold — so it can never drift or borrow from the dollar balance"
+      "description": "The paper Bitcoin book's live cash. Re-anchored every cycle from its own trades \u2014 this balance plus what they booked, minus what they hold \u2014 so it can never drift or borrow from the dollar balance"
     },
     "cash_balance": {
       "type": "number",
@@ -141,7 +141,7 @@
     "correlation_cap_pct": {
       "type": "number",
       "default": 40,
-      "description": "Correlation cap: the cluster of open positions whose daily chart moves with a new entry may take at most this share of the book. Eight positions that move together are one wager, however many slots they fill. It only ever refuses a new entry — no open position is closed, resized or touched by it — and a chart the desk cannot read never blocks a trade. 0 = off"
+      "description": "Correlation cap: the cluster of open positions whose daily chart moves with a new entry may take at most this share of the book. Eight positions that move together are one wager, however many slots they fill. It only ever refuses a new entry \u2014 no open position is closed, resized or touched by it \u2014 and a chart the desk cannot read never blocks a trade. 0 = off"
     },
     "correlation_threshold": {
       "type": "number",
@@ -151,12 +151,12 @@
     "profit_lock": {
       "type": "boolean",
       "default": false,
-      "description": "The owner's profit lock, OFF unless switched on. When on, a trade that runs is chased up: once it is up by lock_arm_pct, its stop moves up to keep lock_keep_pct of the best gain, and nothing else may close that trade while the lock holds — not the sentiment flip, not the 15-bar horizon. The five-minute desk guard runs the same rule so it holds while the app is closed. The stop and the per-trade loss cap still apply. Measured on pretend trades over eleven Kraken daily pairs: arm 6% keeping all of the peak, +3.04% a trade at 0.70% a day against +2.71% at 0.31% with it off; arm 3% keeping all of it, +3.90% at 1.24% a day"
+      "description": "The owner's profit lock, OFF unless switched on. When on, a trade that runs is chased up: once it is up by lock_arm_pct, its stop moves up to keep lock_keep_pct of the best gain, and nothing else may close that trade while the lock holds \u2014 not the sentiment flip, not the 15-bar horizon. The five-minute desk guard runs the same rule so it holds while the app is closed. The stop and the per-trade loss cap still apply. Measured on pretend trades over eleven Kraken daily pairs: arm 6% keeping all of the peak, +3.04% a trade at 0.70% a day against +2.71% at 0.31% with it off; arm 3% keeping all of it, +3.90% at 1.24% a day"
     },
     "lock_arm_pct": {
       "type": "number",
       "default": 2,
-      "description": "How far in profit a trade must be before the profit lock takes over its stop, as a percent of the entry. The figure you set is the figure that runs, exactly as typed; 0 means the lock never arms. Under 1.5% — a little over twice the 0.68% round trip — the lock arms inside the fees and books a 'profit' the exit eats, which the panel warns about but never changes. 2% is the 1h number (about 3x the round trip); the measured best on daily was 3-6%"
+      "description": "How far in profit a trade must be before the profit lock takes over its stop, as a percent of the entry. The figure you set is the figure that runs, exactly as typed; 0 means the lock never arms. Under 1.5% \u2014 a little over twice the 0.68% round trip \u2014 the lock arms inside the fees and books a 'profit' the exit eats, which the panel warns about but never changes. 2% is the 1h number (about 3x the round trip); the measured best on daily was 3-6%"
     },
     "lock_keep_pct": {
       "type": "number",
@@ -193,7 +193,7 @@
     "trail_distance_r": {
       "type": "number",
       "default": 1.5,
-      "description": "How far behind the best price the trailing stop sits, in R. Used in place of trailing_distance_pct whenever the trade's R can be read — a fixed 1.5% is three quarters of one R on a 2% stop and under a third of it on a 5% one"
+      "description": "How far behind the best price the trailing stop sits, in R. Used in place of trailing_distance_pct whenever the trade's R can be read \u2014 a fixed 1.5% is three quarters of one R on a 2% stop and under a third of it on a 5% one"
     },
     "allow_shorts": {
       "type": "boolean",
@@ -227,7 +227,7 @@
     "v3_exit": {
       "type": "boolean",
       "default": false,
-      "description": "Runs the measured exit on this desk's own entries: the exit study replayed V3's entries under 21 exit rules, and holding to the horizon with the 2xATR stop earned +7.18%, +7.76% and +1.62% per trade out of sample (net of the per-pair cost model) against the current fixed target's +1.35%, +2.40% and -0.48% — the fixed target was the single largest drag. A trade opened with this on is booked with that exit instead: a 2xATR stop from the entry bar, no target, and a 30-bar horizon, so the bot holds through a normal pullback rather than stopping out of a move that is still going. The target, break-even, scale-out, trailing and sentiment exits are then skipped for it, exactly as V3's own exits are. Off by default; the live desk keeps its own switch in live_rules.v3_exit"
+      "description": "Runs the measured exit on this desk's own entries: the exit study replayed V3's entries under 21 exit rules, and holding to the horizon with the 2xATR stop earned +7.18%, +7.76% and +1.62% per trade out of sample (net of the per-pair cost model) against the current fixed target's +1.35%, +2.40% and -0.48% \u2014 the fixed target was the single largest drag. A trade opened with this on is booked with that exit instead: a 2xATR stop from the entry bar, no target, and a 30-bar horizon, so the bot holds through a normal pullback rather than stopping out of a move that is still going. The target, break-even, scale-out, trailing and sentiment exits are then skipped for it, exactly as V3's own exits are. Off by default; the live desk keeps its own switch in live_rules.v3_exit"
     },
     "harmonic_algo": {
       "type": "boolean",
@@ -237,12 +237,27 @@
     "always_take_top": {
       "type": "boolean",
       "default": false,
-      "description": "When on, this book buys only its top picks: the highest scoring coins its own rules select, and nothing else — the scored gates, the V3 plan and the harmonic tool are overridden for that pass, so no other signal can add a coin or take a pick's place. Exits, stops, sizing and every other bot rule still apply"
+      "description": "When on, this book buys only its top picks: the highest scoring coins its own rules select, and nothing else \u2014 the scored gates, the V3 plan and the harmonic tool are overridden for that pass, so no other signal can add a coin or take a pick's place. Exits, stops, sizing and every other bot rule still apply"
     },
     "always_take_count": {
       "type": "number",
       "default": 5,
-      "description": "How many top picks the book buys, 1 to 10 — the total this desk and book keep open, still limited by free slots and risk brakes"
+      "description": "How many top picks the book buys, 1 to 10 \u2014 the total this desk and book keep open, still limited by free slots and risk brakes"
+    },
+    "pick_exit": {
+      "type": "boolean",
+      "default": true,
+      "description": "Top pick exit, ON by default. Every top pick gets the scan's own stop, capped at pick_stop_cap_pct from the entry, and a hold timer: once pick_max_hold_hours have passed and the profit lock has not armed, the pick is closed at market \u2014 so a losing pick cannot sit for days holding a slot. The per-trade loss cap still applies on top. Runs in the bot cycle and the five-minute desk guard, so it holds with the app closed; each book keeps its own values"
+    },
+    "pick_stop_cap_pct": {
+      "type": "number",
+      "default": 5,
+      "description": "The furthest a top pick's stop may sit from its entry, as a percent of the entry. The scan's own stop is used when it is closer; 0 uses the scan's stop as it is"
+    },
+    "pick_max_hold_hours": {
+      "type": "number",
+      "default": 96,
+      "description": "How long a top pick may be held before the timer closes it, in hours, unless the profit lock has armed and taken it over. 0 turns the timer off. 96 is the measured window (vps/PICKHOLD_RESULTS.md)"
     },
     "active_book": {
       "type": "string",
@@ -252,14 +267,16 @@
         "PERP"
       ],
       "default": "USD",
-      "description": "Which book the desk page is showing: the dollar market or the Bitcoin market. The two are separate books — their own bankroll, positions, cooldowns, brakes, stats and scan — so switching the page changes every figure on it. Saved with the desk (active_desk), so a reload comes back to the same view"
+      "description": "Which book the desk page is showing: the dollar market or the Bitcoin market. The two are separate books \u2014 their own bankroll, positions, cooldowns, brakes, stats and scan \u2014 so switching the page changes every figure on it. Saved with the desk (active_desk), so a reload comes back to the same view"
     },
-    "btc_markets": {      "type": "boolean",
+    "btc_markets": {
+      "type": "boolean",
       "default": false,
       "description": "Also trade Kraken's BTC-quoted markets as a second, fully separate book on this desk. The Bitcoin market is scanned by the same engine and traded by the same rules, but it has its own bankroll (btc_starting_balance), its own cash, its own slots, its own cooldowns, its own risk brakes and its own lessons \u2014 a dollar position never takes a Bitcoin slot and a dollar drawdown never stops a Bitcoin entry, or the other way round. Prices on those trades are in BTC with the dollar rate recorded when they opened, so their P&L still reads in USD. Off by default; the live desk keeps its own switch in live_rules.btc_markets. The live book sizes from the account's Bitcoin spot balance and takes longs only \u2014 a Bitcoin short would need margin on a market this book has not been measured on"
     },
     "timeframe": {
-      "type": "string",      "enum": [
+      "type": "string",
+      "enum": [
         "15m",
         "1h",
         "4h",
@@ -369,7 +386,7 @@
     },
     "live_trading_start_usd": {
       "type": "number",
-      "description": "The live dollar book's own trading balance — its cash plus what its open positions were worth — the first time the desk read it. Written once and never moved, so the desk can say what it started with, not only what it is"
+      "description": "The live dollar book's own trading balance \u2014 its cash plus what its open positions were worth \u2014 the first time the desk read it. Written once and never moved, so the desk can say what it started with, not only what it is"
     },
     "live_risk_since": {
       "type": "string",
@@ -377,7 +394,7 @@
     },
     "live_btc_start_usd": {
       "type": "number",
-      "description": "The live Bitcoin book's own starting equity in USD — the spendable Bitcoin plus what its open positions cost — written once, so its drawdown brake measures the same way the dollar book's does"
+      "description": "The live Bitcoin book's own starting equity in USD \u2014 the spendable Bitcoin plus what its open positions cost \u2014 written once, so its drawdown brake measures the same way the dollar book's does"
     },
     "live_btc_risk_since": {
       "type": "string",

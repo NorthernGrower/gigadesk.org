@@ -47,7 +47,10 @@ export default function ProposedTrades({ trades = [], onAction, busyId }) {
                     <p className="num mt-0.5 text-[11px] text-muted-foreground">
                       {fmtUsd(trade.size_usd)} @ {fmtPrice(trade.entry_price)} ·{' '}
                       {trade.entry_source === 'top_pick' ? (
-                        'profit lock up, max loss down'
+                        <>
+                          pick stop {Number(trade.pick_stop) > 0 ? fmtPrice(trade.pick_stop) : '—'} · hold timer{' '}
+                          {Number(trade.pick_max_hold_hours) > 0 ? `${trade.pick_max_hold_hours}h` : 'off'}
+                        </>
                       ) : (
                         <>
                           {trade.v3_algo ? 'no target (V3)' : `target ${fmtPrice(trade.target_price)}`} · stop{' '}

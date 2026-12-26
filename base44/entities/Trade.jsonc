@@ -54,7 +54,28 @@
     },
     "lock_price": {
       "type": "number",
-      "description": "The level the owner's profit lock is holding on this open position: the best run's kept share, written every pass while it is armed. The lock is the exit then — it overrides the horizon and every other exit — so the desk shows this level beside the opening stop rather than leaving a followed run looking untouched"
+      "description": "The level the owner's profit lock is holding on this open position: the best run's kept share, written every pass while it is armed. The lock is the exit then \u2014 it overrides the horizon and every other exit \u2014 so the desk shows this level beside the opening stop rather than leaving a followed run looking untouched"
+    },
+    "pick_stop": {
+      "type": "number",
+      "description": "A top pick's own stop, fixed at open: the scan's stop, or the cap distance from the entry when the scan's stop sat further away (see pickExit.ts). Its close reads stop"
+    },
+    "pick_stop_pct": {
+      "type": "number",
+      "description": "How far a top pick's stop sits from its entry, in percent, kept for the card"
+    },
+    "pick_target": {
+      "type": "number",
+      "description": "The target the scan gave a top pick when it opened, recorded so the card can show what the pick was for \u2014 never an exit the pick trades to"
+    },
+    "pick_expected_pct": {
+      "type": "number",
+      "description": "The move the scan expected a top pick to make at open, in percent"
+    },
+    "pick_deadline_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When a top pick's hold timer ends: opened_at plus the book's pick_max_hold_hours. After it, a pick whose profit lock has not armed is closed at market"
     },
     "risk_pct": {
       "type": "number",
@@ -86,11 +107,11 @@
     },
     "mfe_price": {
       "type": "number",
-      "description": "The best price the position reached while it was open — its highest on a long, its lowest on a short. With mae_price it separates a trade that ran straight to its target from one that was deep underwater before it turned: two results the close alone reads the same"
+      "description": "The best price the position reached while it was open \u2014 its highest on a long, its lowest on a short. With mae_price it separates a trade that ran straight to its target from one that was deep underwater before it turned: two results the close alone reads the same"
     },
     "mae_price": {
       "type": "number",
-      "description": "The worst price the position reached while it was open — its lowest on a long, its highest on a short. Seeded from the entry, so a position that never went against its side keeps its entry here"
+      "description": "The worst price the position reached while it was open \u2014 its lowest on a long, its highest on a short. Seeded from the entry, so a position that never went against its side keeps its entry here"
     },
     "pnl_usd": {
       "type": "number"
@@ -116,7 +137,8 @@
       "type": "string",
       "description": "The side and cap tier the bot traded, e.g. long/small; drives its self-learning"
     },
-    "entry_source": {      "type": "string",
+    "entry_source": {
+      "type": "string",
       "enum": [
         "gated",
         "v3",
@@ -134,7 +156,7 @@
     "entry_context": {
       "type": "object",
       "additionalProperties": true,
-      "description": "What the algorithm was looking at when it took the setup: the score and how it was built, the risk-to-reward and the room the level left, and the indicators, structure and pattern read on that bar — with BTC's move and the board's median move at the time. Two trades on the same coin under the same rules can be very different setups, and only this copy says which one was taken"
+      "description": "What the algorithm was looking at when it took the setup: the score and how it was built, the risk-to-reward and the room the level left, and the indicators, structure and pattern read on that bar \u2014 with BTC's move and the board's median move at the time. Two trades on the same coin under the same rules can be very different setups, and only this copy says which one was taken"
     },
     "manual": {
       "type": "boolean",
@@ -214,7 +236,7 @@
         "scale",
         "synced"
       ],
-      "description": "How the trade closed. manual is a close you made (from the desk or the call card); synced is the wallet sync closing a position the exchange no longer holds — sold or moved outside the app, which is never your hand on the desk"
+      "description": "How the trade closed. manual is a close you made (from the desk or the call card); synced is the wallet sync closing a position the exchange no longer holds \u2014 sold or moved outside the app, which is never your hand on the desk"
     },
     "quote_asset": {
       "type": "string",
@@ -232,11 +254,11 @@
         "BTC",
         "USDC"
       ],
-      "description": "The book whose cash paid for this trade: the dollar book's dollars, or the Bitcoin book's bitcoin. Its close returns the money there, and it may only sell the quantity this trade bought — the same coin can be open in the other book at the same time, and those coins are not this trade's to sell. Rows written before this was recorded read their book from quote_asset. USDC is the perp book's: a Hyperliquid position's book is read from this field alone, because a perp coin (BTC, ETH, SOL) is named exactly like a spot one and the wallets are separate"
+      "description": "The book whose cash paid for this trade: the dollar book's dollars, or the Bitcoin book's bitcoin. Its close returns the money there, and it may only sell the quantity this trade bought \u2014 the same coin can be open in the other book at the same time, and those coins are not this trade's to sell. Rows written before this was recorded read their book from quote_asset. USDC is the perp book's: a Hyperliquid position's book is read from this field alone, because a perp coin (BTC, ETH, SOL) is named exactly like a spot one and the wallets are separate"
     },
     "fx_usd": {
       "type": "number",
-      "description": "The USD value of one unit of quote_asset when the trade opened — 1 for USD trades, BTC's dollar price for BTC-quoted ones"
+      "description": "The USD value of one unit of quote_asset when the trade opened \u2014 1 for USD trades, BTC's dollar price for BTC-quoted ones"
     },
     "exit_fx_usd": {
       "type": "number",

@@ -240,26 +240,39 @@ export default function TradeCallCard() {
 
       <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
         <Stat label="Entry" value={fmtPrice(trade.entry_price)} />
-        {/* a top pick carries no stop and no target: its exit is the profit
-            lock on the way up and the desk's per-trade loss cap on the way
-            down, so the card says that rather than a stop it never had */}
+        {/* a top pick's own plan (pickExit.ts): the scan's stop capped from the
+            entry and a hold timer — after it, a pick whose profit lock has not
+            armed is closed at market; the per-trade loss cap stays on top */}
         {trade.entry_source === 'top_pick' ? (
           <>
             <Stat
-              label="Exit up"
-              value="Profit lock"
-              tone="text-primary"
-              hint="trails the best gain, and only ever raises its stop"
+              label="Stop"
+              value={Number(trade.pick_stop) > 0 ? fmtPrice(trade.pick_stop) : '—'}
+              tone="text-destructive"
+              hint={
+                Number(trade.pick_stop_pct) > 0
+                  ? `${trade.pick_stop_pct}% from entry · the scan's stop, capped · per-trade loss cap ${
+                      Number((trade.rules_snapshot || {}).max_trade_loss_pct) > 0
+                        ? `${(trade.rules_snapshot || {}).max_trade_loss_pct}%`
+                        : 'off'
+                    }`
+                  : 'no stop on this pick — the per-trade loss cap is its floor'
+              }
             />
             <Stat
-              label="Exit down"
+              label="Hold timer"
               value={
-                Number((trade.rules_snapshot || {}).max_trade_loss_pct) > 0
-                  ? `${(trade.rules_snapshot || {}).max_trade_loss_pct}%`
+                trade.pick_deadline_at
+                  ? new Date(trade.pick_deadline_at).toLocaleString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
                   : '—'
               }
-              tone="text-destructive"
-              hint="the desk's per-trade loss cap closes it at market"
+              tone="text-primary"
+              hint="closes at market if the profit lock has not armed by then — the lock owns it once it arms"
             />
           </>
         ) : (

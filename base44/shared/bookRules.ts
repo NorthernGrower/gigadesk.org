@@ -61,6 +61,10 @@ export const BOOK_RULE_KEYS = [
   "dominance",
   "always_take_top",
   "always_take_count",
+  // top picks' own exit: a stop from the pick's plan and a hold window in hours
+  "pick_exit",
+  "pick_stop_cap_pct",
+  "pick_max_hold_hours",
   // the old percent-give-back lock, kept only so a saved value still loads
   "giveback_pct",
 ];
@@ -130,6 +134,9 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   dominance: true,
   always_take_top: false,
   always_take_count: 5,
+  pick_exit: true,
+  pick_stop_cap_pct: 5,
+  pick_max_hold_hours: 96,
   giveback_pct: 50,
 };
 
@@ -178,6 +185,9 @@ export function btcBookView(base: any, saved: any): any {
     "failed_exit",
     "failed_exit_r",
     "failed_exit_bars",
+    "pick_exit",
+    "pick_stop_cap_pct",
+    "pick_max_hold_hours",
     "v2_engine",
   ]) {
     rules[key] = saved && saved[key] != null ? saved[key] : BOOK_RULE_DEFAULTS[key];
