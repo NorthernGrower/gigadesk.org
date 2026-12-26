@@ -143,10 +143,11 @@
         "gated",
         "v3",
         "top_pick",
-        "harmonic"
+        "harmonic",
+        "ai_trader"
       ],
       "default": "gated",
-      "description": "Which rule opened the trade: the scored entry gates, the V3 algorithm, the always-take top-picks option or the harmonic pattern tool. Kept so the journal can measure each source separately and the desk can name the rule beside the trade"
+      "description": "Which rule opened the trade: the scored entry gates, the V3 algorithm, the always-take top-picks option, the harmonic pattern tool or the desk's AI trader. Kept so the journal can measure each source separately and the desk can name the rule beside the trade"
     },
     "rules_snapshot": {
       "type": "object",
@@ -162,6 +163,11 @@
       "type": "boolean",
       "default": false,
       "description": "A buy the user placed by hand from the scanner, outside the bot's scan and entry gates; manual buys trade the sell logic only"
+    },
+    "ai_trader": {
+      "type": "boolean",
+      "default": false,
+      "description": "Opened and managed by the desk's AI trader: a discretionary position on the live dollar book, outside the bot's scan gates. It carries bot_handling:false, so the bot's fixed exits (stop, target, trailing, profit lock, horizon, sentiment) leave it alone \u2014 the AI trader is its exit, and the desk's hard per-trade loss cap is the only backstop"
     },
     "v3_algo": {
       "type": "boolean",
@@ -234,9 +240,10 @@
         "weakened",
         "max_loss",
         "scale",
-        "synced"
+        "synced",
+        "ai_trader"
       ],
-      "description": "How the trade closed. manual is a close you made (from the desk or the call card); synced is the wallet sync closing a position the exchange no longer holds \u2014 sold or moved outside the app, which is never your hand on the desk"
+      "description": "How the trade closed. manual is a close you made (from the desk or the call card); synced is the wallet sync closing a position the exchange no longer holds \u2014 sold or moved outside the app, which is never your hand on the desk; ai_trader is the AI trader closing a position it opened"
     },
     "quote_asset": {
       "type": "string",

@@ -1,0 +1,44 @@
+{
+  "name": "AI Trader",
+  "description": "Every 20 minutes, with the app closed: the desk's AI trader reviews the live desk against everything the desk knows \u2014 its rules, every open position, its own and the bot's closed record, the learned lessons, the scanned board, BTC's regime, the measured findings and its own last journal entries \u2014 and may open, close or move the stop on its own live positions, inside the position count and cash slice the live rules give it. Off unless 'AI trader' is switched on in the live rules, and off means no model call at all.",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "8-59/20 * * * *",
+      "one_time_date": null,
+      "timezone": "America/Edmonton",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "ai_trader",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "review": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "aiTrader"
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "AI trader review",
+            "description": "Reads the desk's full picture and may open, close or move the stop on its own live positions"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -7,6 +7,7 @@ import RiskSettings from '@/components/bot/RiskSettings';
 import LearnedPanel from '@/components/bot/LearnedPanel';
 import LiveVsPaper from '@/components/bot/LiveVsPaper';
 import AnalystPanel from '@/components/bot/AnalystPanel';
+import AiTraderPanel from '@/components/bot/AiTraderPanel';
 import { ErrorNotice, LoadingBlock } from '@/components/common/States';
 import { bookRuleSet } from '@/lib/bookRules';
 import { useToast } from '@/components/ui/use-toast';
@@ -353,6 +354,7 @@ export default function Bot() {
         <div className="space-y-4">
           <LearnedPanel />
           <AnalystPanel desk={desk} config={config} />
+          {desk === 'live' && !isBtc ? <AiTraderPanel config={config} /> : null}
           <div id="risk-rules">
             <RiskSettings
               config={config}

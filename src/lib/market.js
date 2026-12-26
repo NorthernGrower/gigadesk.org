@@ -353,6 +353,17 @@ export async function deskAnalyst(desk = 'paper', force = false) {
   }
 }
 
+/** The desk's discretionary AI trader: one review now (or the last one, if it
+ *  is fresh). It may place real orders inside its own slice of the live book. */
+export async function aiTrader(force = false) {
+  try {
+    return unwrap(await base44.functions.invoke('aiTrader', { force }));
+  } catch (err) {
+    const reason = err?.response?.data?.error || err?.data?.error;
+    throw new Error(reason || err.message || 'Could not run the AI trader.');
+  }
+}
+
 /** A manual buy from the scanner: a real market order, opened in manual mode. */
 export async function manualBuy({ symbol, usd }) {
   return unwrap(await base44.functions.invoke('manualBuy', { symbol, usd }));
