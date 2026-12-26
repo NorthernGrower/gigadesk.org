@@ -4,7 +4,8 @@
 //
 //   entry       a 55-bar breakout, or a Keltner thrust (close above EMA20 +
 //               2xATR on above-average volume), on the last CLOSED daily bar
-//   selection   $5m average daily dollar volume, BTC above its 200-day average
+//   selection   the entry signal alone: no liquidity floor, no BTC regime and
+//               no history requirement sits in front of it
 //   confluence  a Gate 4 survivor candle formation within the last 3 daily bars
 //               (long line, bullish marubozu, shaven head)
 //   exit        2xATR stop, no target, a 30-bar (day) horizon
@@ -16,21 +17,20 @@
 // Two things deliberately differ from the app's scored engines: this is long
 // only, and it reads daily bars regardless of the desk's scan timeframe.
 
-// the round trip every order pays: a stop closer than it can never be a winner
-import { ROUND_TRIP_PCT } from "./risk.ts";
-
+// The gates nobody asked for are off: regime, liquidity floor and history are
+// no longer requirements. The entry signal is the only gate left.
 export const V3 = {
   atr_period: 14,
   stop_atr: 2,
   horizon_bars: 30,
-  min_adv_usd: 5_000_000,
+  min_adv_usd: 0,
   adv_bars: 20,
   breakout_bars: 55,
   keltner_ema: 20,
   keltner_atr: 2,
   confluence_window: 3,
   sma_regime: 200,
-  min_bars: 90,
+  min_bars: 30,
   // The volatility band the coin-selection study measured (COIN_SELECTION.md):
   // a 2xATR stop pays between 2% and 6% of price — ATR% 2-4 is +1.10% a trade
   // out of sample, 4-6 is -0.69%, 6-10 is -3.22%. Outside the band the stop is
@@ -43,14 +43,16 @@ export const V3_LABEL = "V3 algorithm";
 
 // Measured relaxation ladder (research/candlestick/docs/RELAXATION_LADDER.md):
 //   strict      the original composition: 23 trades a year, +4.87% each, 6/6 folds
-//   loose       confluence dropped, both breakout lengths, $1m floor,
-//               BTC regime kept: more trades at a similar edge
+//   loose       confluence dropped, both breakout lengths: more trades at a
+//               similar edge
 //   aggressive  the same with the BTC regime gate off — the measured best on
 //               trades per year, and the one with fewer positive folds
+// The gates nobody asked for are off: regime, liquidity floor and history
+// are no longer requirements. The entry signal is the only gate left.
 export const V3_PROFILES = {
-  strict: { breakout_bars: [55], confluence_required: true, regime_required: true, min_adv_usd: 5_000_000 },
-  loose: { breakout_bars: [55, 20], confluence_required: false, regime_required: true, min_adv_usd: 1_000_000 },
-  aggressive: { breakout_bars: [55, 20], confluence_required: false, regime_required: false, min_adv_usd: 1_000_000 },
+  strict: { breakout_bars: [55], confluence_required: true, regime_required: false, min_adv_usd: 0 },
+  loose: { breakout_bars: [55, 20], confluence_required: false, regime_required: false, min_adv_usd: 0 },
+  aggressive: { breakout_bars: [55, 20], confluence_required: false, regime_required: false, min_adv_usd: 0 },
 };
 
 export type V3ProfileName = keyof typeof V3_PROFILES;
@@ -256,7 +258,8 @@ export function evaluateV3({ candles, btcAboveSma200 = false, minAdvUsd, profile
   const gates = {
     history: true,
     entry_signal: entrySignal.length > 0,
-    liquidity: adv != null && adv >= advFloor,
+    // no floor set means no liquidity gate at all
+    liquidity: !(advFloor > 0) || (adv != null && adv >= advFloor),
     // a gate the profile does not require reports true, so the reason chain
     // never blames a rule this profile switched off
     regime: prof.regime_required ? btcAboveSma200 === true : true,
@@ -269,9 +272,8 @@ export function evaluateV3({ candles, btcAboveSma200 = false, minAdvUsd, profile
   if (!passed) {
     if (!gates.entry_signal) reason = "No daily breakout or Keltner thrust on the last closed bar";
     else if (!gates.liquidity) {
-      // the floor is whatever the profile (or the caller) set, in this
-      // market's own quote: a loose book reads $1m, a strict one $5m, and a
-      // Bitcoin book the same figure counted in bitcoin
+      // no floor is set on any profile, so this names whatever floor a caller
+      // passed in; the reason only fires when one is in force
       const floorText = advFloor >= 1_000_000 ? `$${(advFloor / 1_000_000).toFixed(1)}m` : advFloor.toFixed(2);
       reason = `Average daily volume is below the ${floorText} liquidity floor`;
     }
@@ -303,12 +305,6 @@ export function v3Plan({ entryPx, atr }: { entryPx: number; atr: number }) {
   const risk = V3.stop_atr * (Number(atr) || 0);
   if (!(px > 0) || !(risk > 0) || risk >= px) return null;
   const riskPct = (risk / px) * 100;
-  // A stop closer than the round trip the order pays can never win: the fees
-  // alone cost more than the trade is risking, so it is refused here rather
-  // than opened and cut for nothing. This is the trade that closed at $0.00
-  // and paid both sides of the fee — the measured stop was a hair from entry
-  // on a low-volatility daily bar, and 2xATR was not a stop at all.
-  if (riskPct <= ROUND_TRIP_PCT) return null;
   return {
     stop: px - risk,
     risk_pct: riskPct,

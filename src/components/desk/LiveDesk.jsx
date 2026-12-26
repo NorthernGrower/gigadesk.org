@@ -83,6 +83,10 @@ export default function LiveDesk({
   const btcBook = btc.book || {};
   const btcBoard = btc.board || {};
   const btcMode = book === 'BTC';
+  // the gate that kept this book from an order: the dollar book's own
+  // entry_blocked is about USD cash, so the Bitcoin book reads its own reason
+  // and never the dollar message beside its Bitcoin balance
+  const blockedReason = btcMode ? btc.blocked_reason : live.entry_blocked;
   const staleScan = bot?.updated_at ? Date.now() - Date.parse(bot.updated_at) > 10 * 60000 : true;
   const connectionId = bot?.config?.real_connection_id || connection?.id || null;
   // a saved balance the desk keeps on the connection, refreshed every minute
@@ -373,10 +377,14 @@ export default function LiveDesk({
       ) : null}
 
       {/* why a qualifying setup can't become an order: the account gate in the
-          way is named here, never left as a hidden reason a pick vanished for */}
-      {live.entry_blocked && !live.paused ? (
+          way is named here, never left as a hidden reason a pick vanished for.
+          Each book has its own gate — the Bitcoin book's reason is the cycle's
+          own Bitcoin reason, never the dollar desk's: "no spendable quote
+          currency" is a statement about USD cash and is not true of a book that
+          spends the account's Bitcoin. */}
+      {blockedReason && !live.paused ? (
         <p className="rounded-xl border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-[11px] leading-snug text-amber-300">
-          {live.entry_blocked}
+          {blockedReason}
         </p>
       ) : null}
 

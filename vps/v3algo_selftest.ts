@@ -28,14 +28,15 @@ const withForming = [...candles, { t: now, o: price, h: price + 1, l: price - 1,
 assert(closedBars(withForming).length === candles.length, "closedBars drops the forming bar");
 assert(closedBars(candles).length === candles.length, "closedBars keeps a closed series");
 
-// 2. evaluateV3: the synthetic breakout + formation + liquidity + regime passes
+// 2. evaluateV3: the synthetic breakout + formation passes on its own — the
+// liquidity, regime and history gates are no longer requirements
 // (the volatility band is held open here: these bars move ~0.15% a day, far
 // below the 2-6% the 2xATR stop is measured in, and section 9 tests the band)
 const OPEN_BAND = [0, 100];
 const ev = evaluateV3({ candles, btcAboveSma200: true, atrBand: OPEN_BAND });
 assert(ev.state === "entry", "evaluateV3 returns entry for the synthetic setup");
 assert(ev.gates.entry_signal && ev.gates.liquidity && ev.gates.regime && ev.gates.confluence,
-  "all four original V3 gates pass");
+  "the gates report true: the entry signal is the only one required");
 assert(ev.formations.length > 0, "a survivor formation is named");
 assert(ev.atr > 0, "ATR is positive");
 const atrNow = Number(ev.atr);
@@ -57,13 +58,18 @@ assert(defaulted.gates.volatility === true,
   "with no band passed the gate is open, so no desk is silently filtered");
 assert(defaulted.state === "entry", "and the same setup is a trade again");
 
-// 3. regime gate fails closed
+// 3. the regime gate is off: a BTC tape under its 200-day average no longer
+// refuses the setup, on any profile
 const off = evaluateV3({ candles, btcAboveSma200: false, atrBand: OPEN_BAND });
-assert(off.state === "none" && off.gates.regime === false, "regime gate fails closed");
+assert(off.state === "entry" && off.gates.regime === true, "the BTC regime gate no longer stands a setup down");
 
-// 4. liquidity gate
+// 4. liquidity: a floor is only there when a caller or profile sets one
 const thin = evaluateV3({ candles, btcAboveSma200: true, minAdvUsd: 1e12, atrBand: OPEN_BAND });
-assert(thin.state === "none" && thin.gates.liquidity === false, "liquidity floor rejects thin pairs");
+assert(thin.state === "none" && thin.gates.liquidity === false, "an explicit liquidity floor still rejects thin pairs");
+const noFloor = evaluateV3({ candles, btcAboveSma200: true, minAdvUsd: 0, atrBand: OPEN_BAND });
+assert(noFloor.state === "entry" && noFloor.gates.liquidity === true, "with no floor set nothing is refused for liquidity");
+const strictFloor = evaluateV3({ candles, btcAboveSma200: true, profile: "strict", atrBand: OPEN_BAND });
+assert(strictFloor.gates.liquidity === true, "and the strict profile sets no liquidity floor either");
 
 // 5. the plan: a 2xATR stop below entry, no target
 const plan = v3Plan({ entryPx: 104, atr: atrNow });
@@ -91,11 +97,13 @@ const timedOut = v3ExitDue({
 });
 assert(timedOut.exit && timedOut.reason === "time" && timedOut.price === 120, "horizon exits at the live price");
 
-// 7. profiles: the loose default trades with the regime gate, the aggressive
-// profile ignores it, and strict still demands a survivor formation
+// 7. profiles: no profile gates on the BTC regime; strict still demands a
+// survivor formation, the other two do not
 const aggressive = evaluateV3({ candles, btcAboveSma200: false, profile: "aggressive", atrBand: OPEN_BAND });
-assert(aggressive.state === "entry", "aggressive profile trades without the BTC trend gate");
+assert(aggressive.state === "entry", "the aggressive profile trades without the BTC trend gate");
 assert(aggressive.gates.regime === true, "a gate the profile does not require reports true");
+const looseBelow = evaluateV3({ candles, btcAboveSma200: false, profile: "loose", atrBand: OPEN_BAND });
+assert(looseBelow.state === "entry", "and so does the loose default below the 200-day average");
 const strict = evaluateV3({ candles, btcAboveSma200: true, profile: "strict", atrBand: OPEN_BAND });
 assert(strict.state === "entry" && strict.gates.confluence === true,
   "strict profile still requires a survivor formation");
@@ -104,13 +112,12 @@ assert(strict.state === "entry" && strict.gates.confluence === true,
 const atr = atrSeries(candles);
 assert(Number(atr[atr.length - 1]) > 0 && atr[10] === null, "ATR warms up then produces a value");
 
-// 9. a stop closer than the round trip the order pays can never win: the fees
-// alone cost more than the trade risks, so the setup is refused rather than
-// opened and cut for nothing — the GRT trade that closed at $0.00
+// 9. no minimum stop: a stop closer than the round trip is still a plan (the
+// 0.68% floor was a hidden gate and is gone)
 const hairStop = v3Plan({ entryPx: 100, atr: 0.2 });
-assert(hairStop === null, "a 0.4% stop, inside the 0.68% round trip, has no plan");
+assert(hairStop != null && Math.abs(hairStop.risk_pct - 0.4) < 1e-9, "a 0.4% stop plans as a 0.4% stop");
 const feeStop = v3Plan({ entryPx: 100, atr: 0.34 });
-assert(feeStop === null, "a stop exactly at the round trip is refused too: it can only break even");
+assert(feeStop != null && feeStop.stop < 100, "a stop at the round trip is no longer refused");
 const realStop = v3Plan({ entryPx: 100, atr: 2 });
 assert(realStop != null && Math.abs(realStop.risk_pct - 4) < 1e-9, "a 4% stop plans as it always did");
 assert(v3Plan({ entryPx: 100, atr: 0 }) === null, "no ATR is no plan");

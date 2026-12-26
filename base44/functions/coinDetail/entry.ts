@@ -149,7 +149,7 @@ export default async function (req) {
     const medianChange24h = moves.length ? moves[Math.floor(moves.length / 2)] : 0;
     // the detail page reads the same score the scanner shows: the measured
     // direction read is priced on 1h and 4h, so the timeframe has to follow
-    const snapshot = analyzeCoin(coin, candles, { medianChange24h, dailyTargetPct: 2, minBars, timeframe });
+    const snapshot = analyzeCoin(coin, candles, { medianChange24h, dailyTargetPct: 2, minBars, timeframe, quote });
     if (!snapshot) {
       return Response.json({ error: "Not enough data to analyse this coin" }, { status: 422 });
     }

@@ -2,7 +2,6 @@
 // tested without a bot cycle. It decides *which* coins to buy; it never touches
 // how they are managed — the caller keeps its own stop, target, trailing, sizing,
 // cooldown, slot and risk rules.
-import { baseAsset, basesOf } from "./sources.ts";
 
 /**
  * How many picks may open in this pass. The desk's number is the TOTAL open
@@ -17,6 +16,20 @@ export function topPickRoom(args: any): number {
   return Math.max(0, count - open);
 }
 
+/**
+ * How many new top-pick entries this book may take now. The requested top-pick
+ * count and the book's free positions are both rules; neither may be exceeded.
+ * `openTop` counts the current cycle's still-open picks plus waiting proposals,
+ * while `openBook` and `pending` are the book's total positions and approvals.
+ */
+export function topPickSlots(args: any): number {
+  const topRoom = topPickRoom({ count: args && args.count, open: args && args.openTop });
+  const maxOpen = Math.max(1, Math.round(Number(args && args.maxOpen) || 8));
+  const openBook = Math.max(0, Math.round(Number(args && args.openBook) || 0));
+  const pending = Math.max(0, Math.round(Number(args && args.pending) || 0));
+  return Math.min(topRoom, Math.max(0, maxOpen - openBook - pending));
+}
+
 export type TopPickOptions = {
   blocked: Set<string>;
   openSymbols: Set<string>;
@@ -25,6 +38,8 @@ export type TopPickOptions = {
   requireEntry?: boolean;
   /** the book's score bar: rows under it are not picks. Omitted, there is none. */
   minScore?: number;
+  /** return the whole eligible ranked pool so the caller can replace a candidate that cannot be filled */
+  pool?: boolean;
 };
 
 /**
@@ -85,10 +100,6 @@ export function entryReady(row: any): boolean {
 export function pickTopPicks(rows: any[], options: TopPickOptions): any[] {
   const blocked = options.blocked || new Set();
   const open = options.openSymbols || new Set();
-  // one position per coin: a book may hold ADA/USD or ADA/USDT, never both, so
-  // a coin already open in the book is closed to its other quotes as well
-  const openBases = basesOf(open);
-  const pickedBases = new Set<string>();
   const allowShorts = options.allowShorts === true;
   // the user's own score bar: top picks selects among the setups that clear it,
   // so a book whose board never clears the bar opens nothing. With no bar passed
@@ -98,32 +109,33 @@ export function pickTopPicks(rows: any[], options: TopPickOptions): any[] {
   const count = Math.max(0, Math.min(10, Number(options.count) || 0));
   if (!count) return [];
 
+  const rankRows = (a: any, b: any) =>
+    Number(Boolean(b.paid_long && b.paid_long.priority)) -
+      Number(Boolean(a.paid_long && a.paid_long.priority)) ||
+    (Number(b.score) || 0) - (Number(a.score) || 0) ||
+    (Number(b.paid_long && b.paid_long.tie) || 0) - (Number(a.paid_long && a.paid_long.tie) || 0);
   const seen = new Set<string>();
   const eligible = (Array.isArray(rows) ? rows : [])
     .filter((row) => row && row.symbol && !seen.has(row.symbol))
-    .filter((row) => !blocked.has(row.symbol) && !open.has(row.symbol) && !openBases.has(baseAsset(row.symbol)))
+    .filter((row) => !blocked.has(row.symbol) && !open.has(row.symbol))
     .filter((row) => Number(row.entry) > 0 && Number(row.stop) > 0 && row.entry !== row.stop)
     .filter((row) => allowShorts || row.side !== "short")
     .filter((row) => (Number(row.score) || 0) >= minScore)
     .filter((row) => options.requireEntry !== true || entryReady(row))
-    .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0))
+    .sort(rankRows)
     .filter((row) => {
-      // dedupe after the sort, so the first (highest scoring) wins — by symbol,
-      // and by coin: two quotes of one coin are one wager, not two picks
+      // dedupe after the sort, so the first (highest scoring) wins — by symbol
       if (seen.has(row.symbol)) return false;
-      const base = baseAsset(row.symbol);
-      if (openBases.has(base) || pickedBases.has(base)) return false;
       seen.add(row.symbol);
-      pickedBases.add(base);
       return true;
     });
 
-  const picked = eligible.slice(0, count);
-  const byScore = (a: any, b: any) => (Number(b.score) || 0) - (Number(a.score) || 0);
+  const picked = eligible.slice(0, options.pool ? eligible.length : count);
+  const byScore = rankRows;
   // both sides, when the desk takes both: the best setup of the missing side
   // takes the weakest pick's place, so the list is never one way while the
   // other side had something worth taking
-  if (allowShorts && count > 1 && picked.length) {
+  if (allowShorts && !options.pool && count > 1 && picked.length) {
     const missing = picked.some((row) => row.side !== "short")
       ? picked.some((row) => row.side === "short")
         ? null

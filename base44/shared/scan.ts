@@ -270,13 +270,19 @@ function summarize(rows, coins) {
  * the live order.
  */
 export function orderBoard(rows: any[], sortBy: string = "score") {
+  const byPaidThenScore = (a: any, b: any) =>
+    Number(Boolean(b && b.paid_long && b.paid_long.priority)) -
+      Number(Boolean(a && a.paid_long && a.paid_long.priority)) ||
+    (b.score ?? 0) - (a.score ?? 0) ||
+    (Number(b && b.paid_long && b.paid_long.tie) || 0) -
+      (Number(a && a.paid_long && a.paid_long.tie) || 0);
   const withRead = rows.filter(
     (r) => r && r.measured_read && Number.isFinite(r.measured_read.score) && r.measured_read.score !== 0,
   );
   const byRead = [...withRead].sort(
     (a, b) =>
       Math.abs(b.measured_read.score) - Math.abs(a.measured_read.score) ||
-      (b.score ?? 0) - (a.score ?? 0),
+      byPaidThenScore(a, b),
   );
   const rankOf = new Map<any, number>();
   byRead.forEach((r, i) => rankOf.set(r, i + 1));
@@ -286,7 +292,7 @@ export function orderBoard(rows: any[], sortBy: string = "score") {
       const ra = a.read_rank ?? Infinity;
       const rb = b.read_rank ?? Infinity;
       if (ra !== rb) return ra - rb;
-      return (b.score ?? 0) - (a.score ?? 0);
+      return byPaidThenScore(a, b);
     });
   }
   // "read_long": the long side only, strongest read first, then the rest by
@@ -300,10 +306,10 @@ export function orderBoard(rows: any[], sortBy: string = "score") {
       const la = a.side === "long" ? readOf(a) : -Infinity;
       const lb = b.side === "long" ? readOf(b) : -Infinity;
       if (la !== lb) return lb - la;
-      return (b.score ?? 0) - (a.score ?? 0);
+      return byPaidThenScore(a, b);
     });
   }
-  return [...rows].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  return [...rows].sort(byPaidThenScore);
 }
 
 /**
@@ -313,7 +319,7 @@ export function orderBoard(rows: any[], sortBy: string = "score") {
 export async function scanBoard({
   timeframe = "1h",
   scope = "all",
-  count = 60,
+  count = Infinity,
   dailyTargetPct = 2,
   extraSymbols = [],
   onlySymbols = null,
@@ -326,15 +332,11 @@ export async function scanBoard({
 } = {}) {
   const safeScope = SCOPES.has(scope) ? scope : "all";
   const { coins, source, medianChange24h } = await loadUniverse(db, feed, quote, btcUsd);
-  // coins with no market-cap data (0) are out of consideration whenever the
-  // feed carries caps at all. The BTC book is ranked by turnover, not by a
-  // market cap: dropping its pairs for a missing cap would blank the book.
+  // every coin in the scope is a candidate: a missing market cap no longer
+  // drops a coin from the board, only the scope the desk chose narrows it
   const hasCaps = String(quote || "USD").toUpperCase() !== "BTC" && coins.some((c) => (c.market_cap || 0) > 0);
   const scoped = coins.filter(
-    (c) =>
-      inScope(c, safeScope) &&
-      (!hasCaps || (c.market_cap || 0) > 0) &&
-      (!onlySymbols || onlySymbols.has(c.symbol)),
+    (c) => inScope(c, safeScope) && (!onlySymbols || onlySymbols.has(c.symbol)),
   );
   // the pinned BTC row is context, never a dollar-book trade (see below)
   const candidates = tradeableCandidates(pickCandidates(scoped, count, extraSymbols), quote);
@@ -355,6 +357,7 @@ export async function scanBoard({
         confluenceV2,
         // the measured direction read is priced on 1h and 4h only
         timeframe,
+        quote,
       });
       if (row) rows.push(row);
     });

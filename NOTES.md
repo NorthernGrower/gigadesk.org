@@ -42,6 +42,31 @@ books). Anything that changes behaviour and is not settled goes here as well.
 
 ## Decisions
 
+- **The gates nobody asked for are off (2026-12-25).** An audit of the entry path
+  listed ten rules that were never a switch on the rules panel: the V3 BTC-200-day
+  regime gate, the $5m/$1m liquidity floor and the 90-bar history requirement, the
+  0.68% minimum stop, the 60-minute hold on a symbol whose order failed, the
+  30-minute churn floor after a time exit, the $10 quote/entry floor, the hidden
+  40% correlation cap, one position per coin, the exchange-listed / top-60-volume /
+  capped-coins-only universe, and pending proposals freezing their symbol. All ten
+  are gone: `V3.min_adv_usd` and every profile's are 0 (no floor = no liquidity
+  gate), `regime_required` is false on every profile, `V3.min_bars` is 30,
+  `v3Plan` has no round-trip stop floor, `runBot` has no failed-order hold, no
+  churn floor and no `heldBase` guard, `entryMinimum`/`liveEntrySize` floors default
+  to 0, `correlation_cap_pct` defaults to 0 (still honoured when a book sets it),
+  `pickTopPicks` dedupes by symbol only, `scanBoard` scans every coin in scope
+  (`count` unlimited, no market-cap or listing filter), and a proposal no longer
+  blocks its symbol. The exits with a switch — the stop, max loss per trade, the
+  profit lock, the failed-breakout exit, V3's 30-bar horizon — are untouched.
+- **The live Bitcoin desk shows its own blocked reason, not the dollar desk's
+  (2026-12-25).** `LiveDesk` printed `live.entry_blocked` for both books, and that
+  string is the dollar book's gate — computed from USD/USDT cash (`spendableQuote`).
+  A Kraken account holding only Bitcoin (0.00121933 BTC, ≈ $60) read "No spendable
+  quote currency on the account" on its Bitcoin desk even though the Bitcoin book's
+  own gate (`btc_markets.blocked_reason`, sized from `pickBtcBalance`) was clear.
+  `LiveDesk` now reads `btc.blocked_reason` when `book === 'BTC'` and
+  `live.entry_blocked` only on the dollar book; `vps/btcmarkets_selftest.ts` pins
+  the per-book choice. No balance, sizing or entry rule moved.
 - **One combined short engine, behind one switch, off by default (2026-12-11).**
   `shared/perp.ts` now holds the whole strategy as `perpShortEngine()`: the
   regime gate first (`perpShortGate` — the coin has just broken under its daily

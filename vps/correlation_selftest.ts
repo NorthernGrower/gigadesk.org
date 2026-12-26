@@ -104,11 +104,11 @@ assert(/correlation_threshold/.test(cycle), "and the correlation it needs");
 const books = Deno.readTextFileSync(new URL("../base44/shared/bookRules.ts", import.meta.url));
 assert(/"correlation_cap_pct"/.test(books) && /"correlation_threshold"/.test(books), "each book keeps its own cap");
 const live = Deno.readTextFileSync(new URL("../base44/shared/deskRules.ts", import.meta.url));
-assert(/correlation_cap_pct: 40/.test(live), "and the live desk has a default of its own");
+assert(/correlation_cap_pct: 0/.test(live), "the cap is off by default on the live desk");
 // the cap is not a setting a reader can change: the panels no longer offer it, and
-// they cannot save a value for it. It still runs at the share and threshold that
-// were measured, so a book that never set it keeps the protection, and a value
-// already saved in a book's rules is still honoured by the cycle.
+// they cannot save a value for it. Its default is 0 — a book that never set it
+// runs no cap at all — and a value already saved in a book's rules is still
+// honoured by the cycle.
 const panelKeys = Deno.readTextFileSync(new URL("../src/lib/bookRules.js", import.meta.url));
 assert(
   !/'correlation_cap_pct'/.test(panelKeys) && !/'correlation_threshold'/.test(panelKeys),
@@ -119,6 +119,6 @@ for (const panel of ["PaperRules", "LiveRules"]) {
   assert(!/correlation_cap_pct/.test(src), `the ${panel} panel carries no cap setting`);
 }
 assert(/"correlation_cap_pct"/.test(books), "while the book's own rule set still holds it");
-assert(/correlation_cap_pct: 40/.test(live), "so a book with none saved keeps the measured 40%");
+assert(/correlation_cap_pct: 0/.test(live), "so a book with none saved keeps no correlation cap");
 
 console.log(`\ncorrelation selftest passed: ${checks} checks`);

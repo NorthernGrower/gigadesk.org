@@ -347,7 +347,7 @@ assert(horizonDue.exit === true && horizonDue.reason !== "stop", "V3 exits at it
 const young = v3ExitDue({ trade: { v3_stop: 90, opened_at: new Date().toISOString() }, price: 100 });
 assert(young.exit === false, "a young V3 position is left alone");
 
-assert(V3_PROFILES.strict.min_adv_usd > V3_PROFILES.loose.min_adv_usd, "v3_profile sets its own liquidity floor");
+assert(V3_PROFILES.strict.min_adv_usd === 0 && V3_PROFILES.loose.min_adv_usd === 0, "no V3 profile sets a liquidity floor");
 assert(V3_PROFILES.strict.confluence_required === true && V3_PROFILES.loose.confluence_required === false, "v3_profile sets whether confluence is required");
 
 // isolation: a live-only profile must not read as the paper profile, and a BTC
@@ -357,7 +357,7 @@ assert(liveRulesView(liveProfileCfg).v3_profile === "aggressive", "the live V3 p
 assert(btcBookView(liveRulesView(liveProfileCfg), { v3_profile: "strict" }).v3_profile === "strict", "a BTC book keeps its own V3 profile");
 assert(btcBookView(liveRulesView(liveProfileCfg), {}).v3_profile === "aggressive", "an unsaved BTC profile falls back to its own desk's");
 assert(btcBookView({ v3_profile: "strict" }, { v3_profile: undefined }).v3_profile === "strict", "an unsaved paper-BTC profile reads the paper desk's, not the live desk's");
-assert(V3_PROFILES.aggressive.regime_required === false && V3_PROFILES.strict.regime_required === true, "v3_profile sets whether the BTC regime gates it");
+assert(V3_PROFILES.aggressive.regime_required === false && V3_PROFILES.strict.regime_required === false, "no V3 profile gates on the BTC regime");
 const v3Read = evaluateV3({ candles: rising, btcAboveSma200: true, profile: "loose" });
 assert(v3Read != null && typeof v3Read === "object", "V3 evaluates its gates and answers");
 assert(evaluateV3({ candles: series(30, 0.4), btcAboveSma200: true, profile: "loose" })?.ok !== true, "too few bars is never a V3 entry");
@@ -511,9 +511,9 @@ assert(
 );
 
 // the correlation cap is not a switch on the rules panels: two settings a reader
-// could not explain are gone from both panels and their save. The cap itself still
-// runs, at the share and threshold that were measured, so a book that never set it
-// keeps the protection and a saved value is still honoured by the engine.
+// could not explain are gone from both panels and their save. The cap runs only
+// once a book sets it — its default is 0, off — and a saved value is still
+// honoured by the engine.
 const fieldsSrc = Deno.readTextFileSync(new URL("../src/components/bot/ruleFields.jsx", import.meta.url));
 assert(!/Correlation cap %/.test(fieldsSrc), "the rules panel no longer offers a correlation cap");
 assert(!/Correlation threshold/.test(fieldsSrc), "nor its threshold");
@@ -523,9 +523,9 @@ for (const panel of ["PaperRules", "LiveRules"]) {
 }
 const usdKeys = Deno.readTextFileSync(new URL("../src/lib/bookRules.js", import.meta.url));
 assert(!/correlation_cap_pct/.test(usdKeys), "and the panel key list carries neither");
-assert(/Number\(view\.correlation_cap_pct \?\? 40\)/.test(cycle), "the cap still runs at its default share");
+assert(/Number\(view\.correlation_cap_pct \?\? 0\)/.test(cycle), "the cap is read from the book's rules, off by default");
 assert(/Number\(view\.correlation_threshold \?\? 0\.7\)/.test(cycle), "and its default threshold");
-assert(BOOK_RULE_DEFAULTS.correlation_cap_pct === 40, "a book with none saved keeps the measured 40%");
+assert(BOOK_RULE_DEFAULTS.correlation_cap_pct === 0, "a book with none saved runs no correlation cap");
 assert(BOOK_RULE_DEFAULTS.correlation_threshold === 0.7, "and the measured 0.7 threshold");
 
 // the profit lock is the owner's switch per book and never inherited: turning it

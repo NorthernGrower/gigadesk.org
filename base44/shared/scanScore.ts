@@ -70,9 +70,16 @@ export function rankScans(rows: any[], scoreBar?: any): any[] {
     if (score == null) continue;
     out.push({ ...row, scan_score: score, entered: enterable(score, scoreBar) });
   }
-  // the entered setups first, then the owner's score: the bar decides entry
-  // and the score orders both lists, so nothing is dropped by ranking it
+  // the entered setups first, then the paid-long priority, then the owner's
+  // score: the bar decides entry and the score orders both lists, so nothing
+  // is dropped by ranking it
+  const paid = (r: any) => Number(Boolean(r && r.paid_long && r.paid_long.priority));
+  const paidTie = (r: any) => Number((r && r.paid_long && r.paid_long.tie) || 0);
   return out.sort(
-    (a, b) => Number(b.entered) - Number(a.entered) || b.scan_score - a.scan_score,
+    (a, b) =>
+      Number(b.entered) - Number(a.entered) ||
+      paid(b) - paid(a) ||
+      b.scan_score - a.scan_score ||
+      paidTie(b) - paidTie(a),
   );
 }

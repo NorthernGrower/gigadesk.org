@@ -2,7 +2,7 @@
 //   deno run vps/toppicks_selftest.ts
 // Pure function, synthetic rows, non-zero exit on the first failed assertion.
 
-import { entryReady, pickTopPicks, topPickRoom } from "../base44/shared/topPicks.ts";
+import { entryReady, pickTopPicks, topPickRoom, topPickSlots } from "../base44/shared/topPicks.ts";
 
 function assert(ok: boolean, label: string) {
   if (!ok) throw new Error(`FAILED: ${label}`);
@@ -135,8 +135,8 @@ assert(
   "the paper Bitcoin picks are its own",
 );
 assert(
-  /topPicksFor\(btcTradableLive, "live", topCount\(liveBtcView\), undefined, true\)/.test(cycleSrc),
-  "the live Bitcoin picks are its own",
+  /topPicksFor\(btcTradableLive, "live", topCount\(liveBtcView\), undefined, true, true\)/.test(cycleSrc),
+  "the live Bitcoin picks read a backfill pool, so a sizing refusal does not leave a slot empty",
 );
 // the panels save the count into the book being edited, never into the other
 const bookRulesSrc = Deno.readTextFileSync(new URL("../src/lib/bookRules.js", import.meta.url));
@@ -163,17 +163,32 @@ assert(topPickRoom({ count: 2, open: 5 }) === 0, "more open than the number neve
 assert(topPickRoom({ count: 0, open: 0 }) === 0, "a count of zero takes nothing");
 assert(topPickRoom({}) === 0, "no arguments, no picks");
 assert(topPickRoom({ count: 50, open: 0 }) === 10, "the number is still clamped to ten");
+assert(topPickSlots({ count: 5, openTop: 1, maxOpen: 8, openBook: 1, pending: 0 }) === 4, "three plus an open pick refills to five");
+assert(topPickSlots({ count: 5, openTop: 2, maxOpen: 8, openBook: 2, pending: 2 }) === 3, "pending approvals hold a slot");
+assert(topPickSlots({ count: 5, openTop: 0, maxOpen: 1, openBook: 0, pending: 0 }) === 1, "max open positions remains a cap");
+assert(topPickSlots({ count: 5, openTop: 5, maxOpen: 8, openBook: 5, pending: 0 }) === 0, "a full count opens nothing");
+const poolRows = Array.from({ length: 8 }, (_, i) => row(`P${i}`, 95 - i));
+assert(
+  pickTopPicks(poolRows, { blocked: new Set(), openSymbols: new Set(), count: 2, minScore: 70, pool: true }).length === 8,
+  "the backfill pool returns every eligible ranked row beyond the requested count",
+);
+const priority = [row("PLAIN", 95), row("PAID", 70, { paid_long: { priority: true, tie: 0 } })];
+assert(
+  pickTopPicks(priority, { blocked: new Set(), openSymbols: new Set(), count: 1 })[0].symbol === "PAID",
+  "a recovered 4h long signal ranks ahead of a plain row above the same score bar",
+);
 // every desk and book asks the room from its own open top picks, so the count
 // is a total and never a per-cycle number
 assert(
-  /count: topPickRoom\(\{ count, open: openTop \}\)/.test(cycleSrc),
+  /const room = topPickRoom\(\{ count, open: openTop \}\)/.test(cycleSrc),
   "every desk and book caps its picks at what it already has open",
 );
 // a proposal is a position the moment it is taken: counting only the open rows
 // let approve mode open two more each cycle, so the desk ran past its number
 assert(
-  /const openTop = \[\.\.\.openTrades, \.\.\.pending\]\.filter\(/.test(cycleSrc),
-  "and the count includes what is waiting to be taken, not only what is open",
+  /const openTop = openTopPicksFor\(desk, btc\)/.test(cycleSrc) &&
+    /\[\.\.\.stillOpen, \.\.\.pending\]\.filter\(/.test(cycleSrc),
+  "the count is taken from positions still open after this pass's closes, never the pre-close snapshot",
 );
 assert(
   /t\.entry_source === "top_pick"/.test(cycleSrc),

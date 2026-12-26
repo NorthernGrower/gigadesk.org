@@ -7,7 +7,7 @@
 // exactly as before.
 //   deno run --allow-read vps/measured_selftest.ts
 // Pure functions, synthetic candles, non-zero exit on the first failed assertion.
-import { analyzeCoin, MEASURED_WEIGHT } from "../base44/shared/strategy.ts";
+import { analyzeCoin, MEASURED_WEIGHT, PAID_LONG_4H, paidLongSignals } from "../base44/shared/strategy.ts";
 import { directionRead, WEIGHTS_BY_TF } from "../base44/shared/direction.ts";
 import { INDICATORS, type Candle } from "../base44/shared/ranking_indicators.ts";
 
@@ -105,5 +105,17 @@ for (const tf of ["15m", "12h", "1w"]) {
   const row = analyzeCoin(coin, bars, { barsPerDay: 24, timeframe: tf })!;
   assert(row.measured_read === null && row.score === base.score && row.side === base.side, `${tf} is untouched: the read is 1h, 4h and 1d only`);
 }
+
+// ---- 4. the recovered long-only 4h signals: present, USDT/USD only
+assert(PAID_LONG_4H.length === 6 && PAID_LONG_4H.every((n: string) => !!byName.get(n)), "the six recovered 4h votes are in the pool");
+for (const name of PAID_LONG_4H) assert(!!byName.get(name), `${name} is a real vote`);
+const climb = paidLongSignals(bars);
+const usd4h = analyzeCoin(coin, bars, { barsPerDay: 6, timeframe: "4h", quote: "USD" })!;
+const btc4h = analyzeCoin(coin, bars, { barsPerDay: 6, timeframe: "4h", quote: "BTC" })!;
+assert(climb.includes("chop_14_trend") && climb.includes("three_white_soldiers"), "the rising tape fires the recovered CHOP and Three White Soldiers votes");
+assert(usd4h.paid_long != null && usd4h.paid_long.signals.length === climb.length && usd4h.paid_long.priority === true,
+  "the 4h USD row carries the recovered long signals, its priority, and the score boost");
+assert(btc4h.paid_long == null, "the BTC-quoted 4h book is untouched by USDT-measured signals");
+assert(analyzeCoin(coin, bars, { barsPerDay: 24, timeframe: "1h" })!.paid_long == null, "1h carries no recovered 4h signals");
 
 console.log("measured-read selftest passed");

@@ -44,12 +44,12 @@ assert(
   "a dollar order is still spread across its free slots",
 );
 assert(
-  liveEntrySize({ row: usdRow, balance: 9.9, budget: 1000, slots: 1, riskPct: 4 }) === 0,
-  "an account under $10 still places no dollar order",
+  close(liveEntrySize({ row: usdRow, balance: 9.9, budget: 1000, slots: 1, riskPct: 4 }), 9.85),
+  "an account under $10 still places its dollar order: no floor of ours stops it",
 );
 
 // ---- 2. the floor is the caller's, in the quote the pair settles in
-assert(entryMinimum(new Map(), "SOL", "USD", 100) === 10, "a dollar pair floors at $10 by default");
+assert(entryMinimum(new Map(), "SOL", "USD", 100) === 0, "with no floor passed a dollar pair has none");
 assert(
   close(entryMinimum(new Map([["SOLUSD", { minQty: 0.5 }]]), "SOL", "USD", 100), 50.5),
   "the exchange's own dollar minimum still wins over the floor",
@@ -408,26 +408,21 @@ assert(/cashUsd:/.test(savedHook), "a skipped cycle still shows the cash, not th
 // list was one set for both live books, so an order refused on a coin's Bitcoin
 // market froze that coin's dollar market for the hour, and the other way round;
 // a pending Bitcoin proposal did the same to the dollar book. The books are
-// separate money on separate markets, so each holds back only its own.
+// separate money on separate markets, so each blocks only its own — and no
+// failed-order hold or waiting proposal sits in front of a symbol at all.
 assert(!cycleSrc.includes("failedRecently"), "the one hold list shared by both live books is gone");
-assert(
-  /const failedDollar = failedAlerts\s*\.filter\(\(a\) => quoteOf\(a\.quote_asset\) !== "BTC"\)/.test(cycleSrc),
-  "the dollar book holds back only the coins its own orders failed on",
-);
-assert(
-  /const failedBtc = failedAlerts\s*\.filter\(\(a\) => quoteOf\(a\.quote_asset\) === "BTC"\)/.test(cycleSrc),
-  "and the Bitcoin book only its own",
-);
+assert(!cycleSrc.includes("failedAlerts"), "no failed-order hold sits in front of either book's entries");
+assert(!cycleSrc.includes("pendingLive") && !cycleSrc.includes("pendingPaper"), "and a waiting proposal freezes no symbol");
 assert(
   /filter\(\(t\) => \(t\.mode \|\| "paper"\) === "real" && quoteOf\(t\.quote_asset\) !== "BTC"\)/.test(cycleSrc),
-  "a live proposal on a Bitcoin market blocks no dollar coin",
+  "the live dollar book's open positions block only its own coins",
 );
 assert(
-  /filter\(\(t\) => \(t\.mode \|\| "paper"\) !== "real" && quoteOf\(t\.quote_asset\) !== "BTC"\)/.test(cycleSrc),
-  "and a paper one neither",
+  /filter\(\(t\) => \(t\.mode \|\| "paper"\) === "paper" && quoteOf\(t\.quote_asset\) !== "BTC"\)/.test(cycleSrc),
+  "and the paper dollar book blocks only its own",
 );
-// every failure alert records the book it was raised on, or the hold has nothing
-// to sort by and the bleed comes straight back
+// every failure alert records the book it was raised on, so the desk can still
+// name it: a refusal on a Bitcoin market is never read as a dollar one
 const alertSrc = Deno.readTextFileSync(new URL("../base44/entities/Alert.jsonc", import.meta.url));
 assert(alertSrc.includes('"quote_asset"'), "an alert records which book it is about");
 assert(/quote_asset: "BTC",/.test(cycleSrc), "a failed Bitcoin-market order says which book it was on");
@@ -483,8 +478,9 @@ assert(
 );
 const liveDeskSrc = Deno.readTextFileSync(new URL("../src/components/desk/LiveDesk.jsx", import.meta.url));
 assert(
-  /live\.entry_blocked && !live\.paused[\s\S]*?\{live\.entry_blocked\}/.test(liveDeskSrc),
-  "the live desk names the gate that keeps a qualifying setup from becoming an order",
+  /const blockedReason = btcMode \? btc\.blocked_reason : live\.entry_blocked;/.test(liveDeskSrc) &&
+    /blockedReason && !live\.paused[\s\S]*?\{blockedReason\}/.test(liveDeskSrc),
+  "the live desk names the gate of the book it is showing: the Bitcoin book's own reason, never the dollar desk's USD-cash message",
 );
 
 // ---- 16. the live Bitcoin book's money and its silence. A pick that clears the
@@ -597,8 +593,9 @@ assert(
   "the paper Bitcoin book opens its own slot count, not a fixed five",
 );
 assert(
-  /\.slice\(0, Math\.max\(0, liveBtcMaxOpen - liveBtcOpen\)\);/.test(cycleSrc),
-  "and so does the live one",
+  /topPickSlots\(\{[\s\S]*?openTop: openTopPicksFor\("live", true\)/.test(cycleSrc) &&
+    !/\.slice\(0, Math\.max\(0, liveBtcMaxOpen - liveBtcOpen\)\);/.test(cycleSrc),
+  "the live Bitcoin book fills its configured top-pick slots from the full ranked pool",
 );
 // a proposal names its desk and book, so one desk's slots count only its own
 // waiting picks

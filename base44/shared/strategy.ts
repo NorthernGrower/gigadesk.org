@@ -21,6 +21,7 @@ import { fibRead, elliottRead, zoneRead, breakoutAge } from "./confluence.ts";
 import { chartPattern } from "./patterns.ts";
 import { roundPrice } from "./quotes.ts";
 import { directionRead } from "./direction.ts";
+import { INDICATORS } from "./ranking_indicators.ts";
 
 const last = (arr) => (arr && arr.length ? arr[arr.length - 1] : null);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -45,6 +46,34 @@ const opt = (v, d = 2) => (v == null || !Number.isFinite(v) ? null : r2(v, d));
 // side the scanner picks. It is the wide tape's 1h, 4h and 1d tables
 // (direction.ts); on a timeframe it is not measured the desks stand alone.
 export const MEASURED_WEIGHT = 0.2;
+
+// Six signals that were left out of the 4h table but paid on long trades after
+// 0.68% round-trip costs in every tested segment. They are long-only by
+// evidence — their short signals lost. CHOP is the priority gate: promoting
+// qualifying 4h longs with a trending CHOP improved Top Picks in every replay
+// period; the other five break equal-score ties. USDT evidence only, never the
+// BTC-quoted book. The four-point boost matches the confirmed-pattern nudge.
+export const PAID_LONG_4H = [
+  "chop_14_trend",
+  "three_white_soldiers",
+  "eqh_eql_break",
+  "rmi_14_4",
+  "half_life_bands",
+  "rsi_price_level",
+];
+export const PAID_LONG_BOOST = 4;
+const PAID_LONG_INDICATORS: [string, any][] = PAID_LONG_4H.map((name) => [name, INDICATORS.find((i) => i.name === name)!]);
+
+/** The recovered 4h long signals firing on the last closed bar. */
+export function paidLongSignals(candles: any[]): string[] {
+  if (!candles || candles.length < 20) return [];
+  const out: string[] = [];
+  for (const [name, ind] of PAID_LONG_INDICATORS) {
+    const votes = ind.votes(candles);
+    if (votes[votes.length - 1] > 0) out.push(name);
+  }
+  return out;
+}
 
 export function gradeFor(score) {
   if (score >= 85) return "A+";
@@ -500,6 +529,10 @@ export function analyzeCoin(coin, candles, ctx = {}) {
     timeframe === "1h" || timeframe === "4h" || timeframe === "1d"
       ? directionRead(candles, { timeframe })
       : null;
+  const paidActive =
+    timeframe === "4h" && String(ctx.quote || "USD").toUpperCase() !== "BTC"
+      ? paidLongSignals(candles)
+      : [];
 
   const ema20s = ema(closes, 20);
   const ema50s = ema(closes, 50);
@@ -711,7 +744,8 @@ export function analyzeCoin(coin, candles, ctx = {}) {
     : shortRead.score;
   const side = longSide >= shortSide ? "long" : "short";
   const chosen = side === "long" ? longRead : shortRead;
-  const baseScore = side === "long" ? longSide : shortSide;
+  const paidBoost = side === "long" && paidActive.length ? PAID_LONG_BOOST : 0;
+  const baseScore = (side === "long" ? longSide : shortSide) + paidBoost;
   const readCategory = side === "long" ? readLong : readShort;
   const levels = side === "long" ? longLevels : shortLevels;
   // the pattern guide's rule: a chart pattern is not activated until its
@@ -726,6 +760,11 @@ export function analyzeCoin(coin, candles, ctx = {}) {
       `${chart.name} breakout ${patternAdj > 0 ? "supports" : "argues against"} the ${side}${
         chart.target ? `, measured-move target ${r2(chart.target, 6)}` : ""
       }`,
+    );
+  }
+  if (paidBoost) {
+    chosen.reasons.unshift(
+      `Recovered 4h long signal${paidActive.length === 1 ? "" : "s"} (${paidActive.join(", ")}) add${paidActive.length === 1 ? "s" : ""} +${paidBoost} to the score`,
     );
   }
   if (measured && measured.score !== 0) {
@@ -804,6 +843,16 @@ export function analyzeCoin(coin, candles, ctx = {}) {
         conviction: measured.conviction,
         weight: MEASURED_WEIGHT,
         category: r2(readCategory, 1),
+      }
+      : null,
+    // Long-only recovered 4h signals. priority puts a qualifying CHOP setup
+    // ahead of equal-bar picks; tie counts the other five for equal scores.
+    paid_long: paidActive.length && side === "long"
+      ? {
+        signals: paidActive,
+        boost: paidBoost,
+        priority: paidActive.includes("chop_14_trend"),
+        tie: paidActive.filter((name) => name !== "chop_14_trend").length,
       }
       : null,
     fib_phase: chosen.fib && chosen.fib.phase !== "none" ? chosen.fib.phase : null,

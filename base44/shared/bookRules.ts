@@ -97,8 +97,8 @@ export const BOOK_RULE_DEFAULTS: Record<string, any> = {
   max_trade_loss_pct: 20,
   // the correlation cap: a cluster of positions that move together may take at
   // most this share of the book, and two daily charts count as one bet at this
-  // correlation. 0 turns the cap off
-  correlation_cap_pct: 40,
+  // correlation. Off by default (0): it only runs once a book sets it
+  correlation_cap_pct: 0,
   correlation_threshold: 0.7,
   pyramid: false,
   // the profit lock is off unless the owner turns it on, and its arm starts at

@@ -50,5 +50,10 @@ assert(ranked[0].entered && ranked[1].entered && !ranked[2].entered, "the bar ma
 assert(ranked[2].scan_score > 0, "and a setup under the bar still carries its score");
 const all = rankScans(rows, 0);
 assert(all.length === 3 && all.every((r: any) => r.entered), "a bar of 0 enters every scored setup");
+const paidRanked = rankScans([
+  { symbol: "HIGH", hourly: { score: 90, side: "long" }, daily: { score: 90, side: "long" } },
+  { symbol: "PAID", hourly: { score: 70, side: "long", paid_long: { priority: true } }, daily: { score: 70, side: "long" } },
+], 70);
+assert(paidRanked[0].symbol === "PAID", "the recovered 4h long priority is the scanner's ranking key");
 
 console.log("all scanner-score assertions passed");

@@ -1,7 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.52';
 import { fetchMarkets, fetchBtcMarkets, fetchCandles, fetchLivePrices, chunk, asArray, round } from "../../shared/market.ts";
 import { analyzeCoin } from "../../shared/strategy.ts";
-import { scanBoard, resolveDeskVenue, resolveBtcVenue, resolveBtcSymbols } from "../../shared/scan.ts";
+import { scanBoard, resolveDeskVenue, resolveBtcVenue } from "../../shared/scan.ts";
 import { QUOTE_ASSET, placeMarketOrder, resolveLiveConnection } from "../../shared/orders.ts";
 import { readAccount, fetchListedSymbols, fetchMarketConstraints, accountValueUsd, pickFundingQuote, pickBtcBalance, btcUsdRate, keepBalances, isBackedOff, backoffUntil, balanceJustRead, krakenReachable, pauseReason, everVerified, edgeRefused, SHORT_VENUES } from "../../shared/exchanges.ts";
 import { entryContext, excursionOf, loadLessons, outcomeFields, recordLesson, riskPctAt, rulesSnapshot } from "../../shared/learn.ts";
@@ -25,8 +25,8 @@ import { capPositionSize, losingStreak, riskState, seedBaseline, singleExit, los
 import { sendWithIntent } from "../../shared/intents.ts";
 // the correlation cap: eight positions that move together are one wager
 import { correlationCap } from "../../shared/correlation.ts";
-import { pickTopPicks, topPickRoom } from "../../shared/topPicks.ts";
-import { mergeCandidates, openSymbolsFor, isDollarBtcTrade, isTopPick, baseAsset, basesOf } from "../../shared/sources.ts";
+import { pickTopPicks, topPickRoom, topPickSlots } from "../../shared/topPicks.ts";
+import { mergeCandidates, openSymbolsFor, isDollarBtcTrade, isTopPick } from "../../shared/sources.ts";
 // whose coins a close may sell: each trade sells only what it bought, and a book
 // never reaches into the other book's holding of the same coin
 import { bookOf, ownedQuantity } from "../../shared/holdings.ts";
@@ -737,10 +737,9 @@ export default async function (req) {
         // halve a position the guard already closed
         const fresh = await base44.asServiceRole.entities.Trade.get(t.id).catch(() => null);
         if (!fresh || fresh.status !== "open") return false;
-        // half the order under the exchange minimum: stay whole and let the
-        // full position close at its target instead of spamming refused orders
-        // (the floor is the dollar minimum this position's size is in)
-        if (!(size / 2 >= 10)) return false;
+        // no floor of ours on a scale-out: the exchange's own minimum decides
+        // whether half the order can be placed
+        if (!(size / 2 > 0)) return false;
         const sell = await placeMarketOrder(managed.conn, {
           symbol: t.symbol,
           side: side === "short" ? "buy" : "sell",
@@ -1194,7 +1193,7 @@ export default async function (req) {
               ? btcLiveCapUsd - btcLiveDeployedUsd
               : Infinity;
           if (
-            gainPct >= trigger && origSize >= 10 && addSize >= 5 &&
+            gainPct >= trigger && origSize > 0 && addSize > 0 &&
             bookCash >= addSize && capLeft >= addSize
           ) {
             let ok = true;
@@ -1598,37 +1597,11 @@ export default async function (req) {
       // scan only markets the account's funding currency can actually settle
       const listed = live.conn ? await fetchListedSymbols(live.conn, funding ? [funding.asset] : null) : null;
       if (listed) eligibleCount = listed.size;
-      // a symbol whose order just failed is left alone for an hour: every
-      // refused signed order still counts toward the exchange's temporary
-      // lockout, so re-firing into the same refusal each cycle never happens.
-      // The hold is per book: a refusal on a Bitcoin market says nothing about
-      // the same coin's dollar market, and the other way round, so each book
-      // holds back only the coins its own orders failed on. An alert saved
-      // before its book was recorded reads as the dollar book it defaulted to.
-      const failedAlerts = asArray(
-        await base44.entities.Alert.filter(
-          {
-            created_by_id: config.created_by_id,
-            kind: "order_failed",
-            mode: "live",
-            created_date: { $gte: new Date(Date.now() - 60 * 60000).toISOString() },
-          },
-          { limit: 50 },
-        ),
-      );
-      const failedDollar = failedAlerts
-        .filter((a) => quoteOf(a.quote_asset) !== "BTC")
-        .map((a) => a.symbol);
-      const failedBtc = failedAlerts
-        .filter((a) => quoteOf(a.quote_asset) === "BTC")
-        .map((a) => a.symbol);
       board = await scanBoard({
         timeframe: config.timeframe || "1h",
         scope: config.market_cap_scope || "all",
-        count: 60,
         dailyTargetPct: Number(config.daily_target_pct) || 2,
         extraSymbols: watch.map((w) => w.symbol),
-        ...(listed ? { onlySymbols: listed } : {}),
         confluenceV2: config.confluence_v2 !== false,
         // this desk's own board order: score by default, the read when it asks
         sortBy: String(config.board_sort || "score"),
@@ -1648,10 +1621,8 @@ export default async function (req) {
         liveBoard = await scanBoard({
           timeframe: liveView.timeframe || "1h",
           scope: liveView.market_cap_scope || "all",
-          count: 60,
           dailyTargetPct: Number(lrVal("daily_target_pct", 2)) || 2,
           extraSymbols: watch.map((w) => w.symbol),
-          ...(listed ? { onlySymbols: listed } : {}),
           confluenceV2: liveView.confluence_v2 !== false,
           sortBy: String(liveView.board_sort || "score"),
           feed: scanVenue,
@@ -1667,22 +1638,14 @@ export default async function (req) {
       // the desk's own and the bars ignore the desk.
       const btcBoardWanted =
         btcFeed != null && btcUsdNow > 0 && (btcMarketsOn(paperView) || btcMarketsOn(liveView));
-      // every connected venue's BTC pairs answer the BTC books, not just the
-      // one chosen for live orders: the paper book has nothing to settle and
-      // must not be narrowed by a live account's listing feed
-      const btcListed = btcBoardWanted ? await resolveBtcSymbols(base44, config) : null;
       if (btcBoardWanted) {
         try {
           btcBoard = await scanBoard({
             timeframe: paperBtcView.timeframe || "1h",
             scope: paperBtcView.market_cap_scope || "all",
-            count: 60,
             dailyTargetPct: Number(paperBtcView.daily_target_pct) || 2,
             // a watchlist coin without a BTC pair must never widen this board
             extraSymbols: [],
-            // an empty set means the listing read found nothing, not that
-            // nothing is listed: honouring it would blank the whole book
-            ...(btcListed && btcListed.size ? { onlySymbols: btcListed } : {}),
             confluenceV2: paperBtcView.confluence_v2 !== false,
             sortBy: String(paperBtcView.board_sort || "score"),
             feed: btcFeed,
@@ -1711,10 +1674,8 @@ export default async function (req) {
           liveBtcBoard = await scanBoard({
             timeframe: liveBtcView.timeframe || "1h",
             scope: liveBtcView.market_cap_scope || "all",
-            count: 60,
             dailyTargetPct: Number(liveBtcView.daily_target_pct) || 2,
             extraSymbols: [],
-            ...(btcListed && btcListed.size ? { onlySymbols: btcListed } : {}),
             confluenceV2: liveBtcView.confluence_v2 !== false,
             sortBy: String(liveBtcView.board_sort || "score"),
             feed: btcFeed,
@@ -1728,31 +1689,22 @@ export default async function (req) {
       }
 
       // cooldowns are per desk: each desk leaves its own closed trades alone
-      // for its own cooldown, both with the 30-minute churn floor that keeps
-      // a trade the stagnant rule just cut from being re-entered at once
-      const reentryMs = 30 * 60000;
-      const paperCooldownMs = (Number(config.cooldown_minutes) || 120) * 60000;
-      const liveCooldownMs = (Number(lrVal("cooldown_minutes", 120)) || 120) * 60000;
-      const paperBtcCooldownMs = (Number(paperBtcView.cooldown_minutes) || 120) * 60000;
-      const liveBtcCooldownMs = (Number(liveBtcView.cooldown_minutes) || 120) * 60000;
-      const since = new Date(Date.now() - Math.max(paperCooldownMs, liveCooldownMs, paperBtcCooldownMs, liveBtcCooldownMs, reentryMs)).toISOString();
+      // for its own cooldown
+      const cooldownMsFor = (minutes) => {
+        const n = minutes == null || minutes === "" ? NaN : Number(minutes);
+        return (Number.isFinite(n) ? Math.max(0, n) : 120) * 60000;
+      };
+      const paperCooldownMs = cooldownMsFor(config.cooldown_minutes);
+      const liveCooldownMs = cooldownMsFor(lrVal("cooldown_minutes", 120));
+      const paperBtcCooldownMs = cooldownMsFor(paperBtcView.cooldown_minutes);
+      const liveBtcCooldownMs = cooldownMsFor(liveBtcView.cooldown_minutes);
+      const since = new Date(Date.now() - Math.max(paperCooldownMs, liveCooldownMs, paperBtcCooldownMs, liveBtcCooldownMs)).toISOString();
       const recent = await readAll({ closed_at: { $gte: since } });
-      // proposals block their symbol while pending — but only fresh ones:
-      // proposals left over from an approve-mode era (never acted on) blocked
-      // their symbols forever and silently killed re-entries on both desks
       const pending = (await readAll({ status: "proposed" })).filter(
         (t) => (t.created_date || "") >= new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
       );
-      // proposals block their own desk only: a live proposal must not freeze the
-      // paper desk's symbol, and the other way around. They block their own book
-      // too: this is the dollar book's list, so a proposal on a Bitcoin market
-      // is left to the Bitcoin books, whose lists below read it with the quote.
-      const pendingLive = pending
-        .filter((t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) !== "BTC")
-        .map((t) => t.symbol);
-      const pendingPaper = pending
-        .filter((t) => (t.mode || "paper") !== "real" && quoteOf(t.quote_asset) !== "BTC")
-        .map((t) => t.symbol);
+      // a waiting proposal no longer freezes its symbol: the symbol is blocked
+      // only by a position that is open or by its own desk's cooldown
       const blockedLive = new Set([
         // the dollar book only: a Bitcoin-book position on the same coin is a
         // different market, and never blocks this book's entry
@@ -1763,12 +1715,9 @@ export default async function (req) {
           .filter((t) => {
             if ((t.mode || "paper") !== "real" || quoteOf(t.quote_asset) === "BTC") return false;
             const closedMs = t.closed_at ? Date.parse(t.closed_at) : 0;
-            const window = t.exit_reason === "time" ? reentryMs : liveCooldownMs;
-            return Date.now() - closedMs < window;
+            return Date.now() - closedMs < liveCooldownMs;
           })
           .map((t) => t.symbol),
-        ...pendingLive,
-        ...failedDollar,
       ]);
       const blockedPaper = new Set([
         // the dollar book only, as above
@@ -1779,15 +1728,13 @@ export default async function (req) {
           .filter((t) => {
             if ((t.mode || "paper") === "real" || quoteOf(t.quote_asset) === "BTC") return false;
             const closedMs = t.closed_at ? Date.parse(t.closed_at) : 0;
-            const window = t.exit_reason === "time" ? reentryMs : paperCooldownMs;
-            return Date.now() - closedMs < window;
+            return Date.now() - closedMs < paperCooldownMs;
           })
           .map((t) => t.symbol),
-        ...pendingPaper,
       ]);
-      // the Bitcoin book keeps its own cooldowns, its own proposals and its own
-      // blocked symbols: a dollar close on a coin says nothing about its Bitcoin
-      // market, and the other way round
+      // the Bitcoin book keeps its own cooldowns and its own blocked symbols:
+      // a dollar close on a coin says nothing about its Bitcoin market, and the
+      // other way round
       const blockedLiveBtc = new Set([
         ...stillOpen
           .filter((t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "BTC")
@@ -1796,14 +1743,9 @@ export default async function (req) {
           .filter((t) => {
             if ((t.mode || "paper") !== "real" || quoteOf(t.quote_asset) !== "BTC") return false;
             const closedMs = t.closed_at ? Date.parse(t.closed_at) : 0;
-            const window = t.exit_reason === "time" ? reentryMs : liveBtcCooldownMs;
-            return Date.now() - closedMs < window;
+            return Date.now() - closedMs < liveBtcCooldownMs;
           })
           .map((t) => t.symbol),
-        ...pending
-          .filter((t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "BTC")
-          .map((t) => t.symbol),
-        ...failedBtc,
       ]);
       const blockedPaperBtc = new Set([
         ...stillOpen
@@ -1813,41 +1755,10 @@ export default async function (req) {
           .filter((t) => {
             if ((t.mode || "paper") === "real" || quoteOf(t.quote_asset) !== "BTC") return false;
             const closedMs = t.closed_at ? Date.parse(t.closed_at) : 0;
-            const window = t.exit_reason === "time" ? reentryMs : paperBtcCooldownMs;
-            return Date.now() - closedMs < window;
+            return Date.now() - closedMs < paperBtcCooldownMs;
           })
           .map((t) => t.symbol),
-        ...pending
-          .filter((t) => (t.mode || "paper") !== "real" && quoteOf(t.quote_asset) === "BTC")
-          .map((t) => t.symbol),
       ]);
-
-      // One position per coin. A book may hold ADA/USD or ADA/USDT, never both:
-      // the two quotes are the same coin and therefore one wager, and the
-      // measured cost of allowing both was 25 trades and $11,880 with seven
-      // points more drawdown (vps/PORTFOLIO_RESULTS.md). The books stay
-      // separate — a Bitcoin position never blocks a dollar one — because they
-      // are different markets on different money. Cooldowns and blocked symbols
-      // stay per symbol: this rule is about positions, which is what was priced.
-      const heldBase = (desk, btc, symbol) => {
-        const base = baseAsset(symbol);
-        if (!base) return false;
-        const real = desk === "live";
-        const wantBtc = btc === true;
-        const matches = (t) => {
-          if (!t) return false;
-          if (((t.mode || "paper") === "real") !== real) return false;
-          return (quoteOf(t.quote_asset) === "BTC") === wantBtc;
-        };
-        for (const t of stillOpen) if (matches(t) && baseAsset(t.symbol) === base) return true;
-        for (const t of pending) if (matches(t) && baseAsset(t.symbol) === base) return true;
-        for (const o of opened) {
-          if ((o.mode === "real") !== real) continue;
-          if ((String(o.quote || "USD").toUpperCase() === "BTC") !== wantBtc) continue;
-          if (baseAsset(o.symbol) === base) return true;
-        }
-        return false;
-      };
 
       // Where each coin's move sits in its own leg distribution, read on the
       // same daily bars V3 uses (shared/legs.ts). It orders entries only: when
@@ -1866,7 +1777,12 @@ export default async function (req) {
           const diff = Number(av) - Number(bv);
           if (diff) return diff;
         }
-        return (Number(b && b.score) || 0) - (Number(a && a.score) || 0);
+        const paid = (r) => Number(Boolean(r && r.paid_long && r.paid_long.priority));
+        if (paid(b) !== paid(a)) return paid(b) - paid(a);
+        const score = (Number(b && b.score) || 0) - (Number(a && a.score) || 0);
+        if (score) return score;
+        return (Number(b && b.paid_long && b.paid_long.tie) || 0) -
+          (Number(a && a.paid_long && a.paid_long.tie) || 0);
       };
 
       // trading style bends the rules without touching what the user saved:
@@ -2089,7 +2005,7 @@ export default async function (req) {
       // closes, resizes or touches an open position: the stops own that.
       const correlationBlock = async (row, desk, sizeUsd) => {
         const view = desk === "live" ? liveView : paperView;
-        const limitPct = Math.max(0, Number(view.correlation_cap_pct ?? 40) || 0);
+        const limitPct = Math.max(0, Number(view.correlation_cap_pct ?? 0) || 0);
         if (!(limitPct > 0)) return null;
         const threshold = Math.min(0.95, Math.max(0.2, Number(view.correlation_threshold ?? 0.7) || 0.7));
         const candidate = await dailyCloses(row.symbol);
@@ -2133,11 +2049,12 @@ export default async function (req) {
       const paperBtcUseEngine = useEngineTargetFor(paperBtcEngine);
       const liveBtcUseEngine = useEngineTargetFor(liveBtcEngine);
       // ---- V3 algorithm: one board, a third rule set. The daily gates are
-      // read once per candidate per cycle (capped, in batches) and answer both
-      // desks, because none of them depends on the desk. The candidate list is
-      // every scanned symbol, not just the ones the intraday scan calls long:
-      // V3 is a daily strategy and must not inherit the 1h side. When BTC's
-      // daily trend cannot be read, the regime gate fails closed: no entries.
+      // read once per candidate per cycle (in batches) and answer both desks,
+      // because none of them depends on the desk. The candidate list is every
+      // scanned symbol, not just the ones the intraday scan calls long: V3 is a
+      // daily strategy and must not inherit the 1h side. No gate sits in front
+      // of the entry signal: the regime, liquidity and history requirements are
+      // off (see shared/v3algo.ts).
       const v3DeskOn = { live: v3On(liveView), paper: v3On(paperView) };
       // each desk's own V3 profile: a saved live profile must never be read as
       // the paper desk's, or a paper profile as live or Bitcoin. The daily
@@ -2155,7 +2072,7 @@ export default async function (req) {
           for (const r of [...tradable, ...tradableLive]) {
             if (r.symbol) candidates.add(r.symbol);
           }
-          const wanted = [...candidates].slice(0, 40);
+          const wanted = [...candidates];
           const btcDaily = await fetchCandles("BTC", "1d", 260, scanVenue).catch(() => null);
           const btcAbove = btcTrendUp(btcDaily);
           btcAbove200d = btcAbove;
@@ -2225,8 +2142,7 @@ export default async function (req) {
       // bars, for every symbol on the board that has no hit yet
       const readHarmonicHits = async (symbols, hits, fetchOne, btcAbove) => {
         const wanted = [...new Set((symbols || []).map((s) => String(s || "")).filter(Boolean))]
-          .filter((s) => !hits.has(s))
-          .slice(0, 40);
+          .filter((s) => !hits.has(s));
         for (const group of chunk(wanted, 6)) {
           const settled = await Promise.allSettled(group.map((s) => fetchOne(s)));
           settled.forEach((res, i) => {
@@ -2471,8 +2387,6 @@ export default async function (req) {
         if (isDollarBtcTrade({ symbol: r.symbol, quote_asset: "USD" })) return false;
         const blocked = desk === "live" ? blockedLive : blockedPaper;
         if (blocked.has(r.symbol)) return false;
-        // one position per coin in this book, whichever quote it is listed in
-        if (heldBase(desk, false, r.symbol)) return false;
         // the live dollar book's brake: a drawdown, a day's loss or a losing
         // streak stops new real entries on the same thresholds as paper
         if (desk === "live" && liveRisk && liveRisk.block_entries) return false;
@@ -2493,8 +2407,6 @@ export default async function (req) {
         // cooldown or a dollar drawdown never reaches this side
         const blocked = desk === "live" ? blockedLiveBtc : blockedPaperBtc;
         if (blocked.has(r.symbol)) return false;
-        // one position per coin in this book, whichever quote it is listed in
-        if (heldBase(desk, true, r.symbol)) return false;
         // the live Bitcoin book's brake, its own baseline and its own trades
         if (desk === "live" && liveBtcRisk && liveBtcRisk.block_entries) return false;
         if (desk === "paper" && btcRisk && btcRisk.block_entries) return false;
@@ -2554,7 +2466,18 @@ export default async function (req) {
       };
       // a Bitcoin book's picks use its own blocked set, its own open positions
       // and its own shorts setting; the dollar book's picks are unchanged
-      const topPicksFor = (rows, desk, count, exclude, btc = false) => {
+      const openTopPicksFor = (desk, btc = false) => {
+        const openBook = btc ? "BTC" : "USD";
+        return [...stillOpen, ...pending].filter(
+          (t) =>
+            t &&
+            String(t.status || "open") !== "closed" &&
+            t.entry_source === "top_pick" &&
+            ((t.mode || "paper") === "real" ? "live" : "paper") === desk &&
+            bookOf(t) === openBook,
+        ).length;
+      };
+      const topPicksFor = (rows, desk, count, exclude, btc = false, pool = false) => {
         const blocked = btc
           ? (desk === "live" ? blockedLiveBtc : blockedPaperBtc)
           : (desk === "live" ? blockedLive : blockedPaper);
@@ -2566,23 +2489,11 @@ export default async function (req) {
         const openSymbols = new Set(openSetFor(desk, btc));
         if (exclude) for (const symbol of exclude) openSymbols.add(symbol);
         // the number is the TOTAL open top picks for this desk and book, not a
-        // count per cycle: a desk with its number already open opens nothing
-        // this pass, and one closing frees exactly one place for the next.
-        // Anything not closed counts — a proposal becomes a position when it is
-        // taken — so two proposals can never become a third position.
-        const openBook = btc ? "BTC" : "USD";
-        // ... and a proposal counts: it becomes a position the moment it is
-        // taken, so the count is what is open OR waiting. Reading only the open
-        // rows let approve mode open two more every cycle until the desk ran
-        // past the number it set — the same over-count the open rows alone gave.
-        const openTop = [...openTrades, ...pending].filter(
-          (t) =>
-            t &&
-            String(t.status || "open") !== "closed" &&
-            t.entry_source === "top_pick" &&
-            ((t.mode || "paper") === "real" ? "live" : "paper") === desk &&
-            bookOf(t) === openBook,
-        ).length;
+        // count per cycle. stillOpen excludes positions closed earlier in this
+        // same pass; reading openTrades counted them and blocked their refill.
+        // Anything not closed counts, including a proposal waiting for approval.
+        const openTop = openTopPicksFor(desk, btc);
+        const room = topPickRoom({ count, open: openTop });
         return pickTopPicks(rows, {
           blocked,
           openSymbols,
@@ -2594,7 +2505,8 @@ export default async function (req) {
             : desk === "live"
               ? liveShorts && view.allow_shorts !== false
               : view.allow_shorts !== false,
-          count: topPickRoom({ count, open: openTop }),
+          count: pool ? Math.max(1, room) : room,
+          pool,
           // the point of top picks is to force the trades: the pick arms on this
           // cycle instead of waiting for price to come back to its mean. The
           // book's own score bar is what selects them — a board with nothing at
@@ -2664,13 +2576,11 @@ export default async function (req) {
         // only this book's own open positions keep a coin out, so the tool never
         // opens a second trade on a coin the gates or the picks already bought
         const openNow = openSetFor(desk, btc);
-        const openNowBases = basesOf(openNow);
         const out = [];
         for (const row of rows || []) {
           if (!row || !row.symbol) continue;
           if (blocked && blocked.has(row.symbol)) continue;
           if (openNow.has(row.symbol)) continue;
-          if (openNowBases.has(baseAsset(row.symbol))) continue;
           const hit = hits.get(row.symbol);
           if (!hit) continue;
           const plan = harmonicPlan({ hit, price: row.price, settings });
@@ -2747,7 +2657,7 @@ export default async function (req) {
           ? `The exchange key is locked until ${connRow.backoff_until} — no order can fire`
           : !liveVerified
             ? "The exchange key is not verified for trading — reconnect it under Settings"
-            : spendableQuote < 10
+            : !(spendableQuote > 0)
               ? "No spendable quote currency on the account — deposit it, or convert with the connection card"
               : liveOpenCount >= liveMaxOpen
                 ? `All ${liveMaxOpen} live positions are open`
@@ -2764,7 +2674,7 @@ export default async function (req) {
       // a desk with qualifying setups but nothing to pay with should say so
       // once (throttled), instead of firing order attempts into a wall of
       // exchange-side insufficient-funds failures every cycle
-      if (!dryRun && live.conn && liveWanted.length && spendableQuote < 10) {
+      if (!dryRun && live.conn && liveWanted.length && !(spendableQuote > 0)) {
         const recent = asArray(
           await base44.entities.Alert.filter(
             {
@@ -2818,7 +2728,7 @@ export default async function (req) {
       // old pre-claim starved the paper desk of every qualifying setup the
       // moment live trading was ready but the budget was small.
       const livePlans = [];
-      if (live.conn && liveVerified && !isBackedOff(connRow) && liveBudget >= 10 && spendableQuote >= 10) {
+      if (live.conn && liveVerified && !isBackedOff(connRow) && liveBudget > 0 && spendableQuote > 0) {
         let simBudget = liveBudget;
         let simQuote = quoteLeft;
         for (const r of liveWanted) {
@@ -2834,7 +2744,7 @@ export default async function (req) {
             riskPct: liveRiskPct,
             minimum: minimumFor(r),
           });
-          if (!(size >= 10)) continue;
+          if (!(size > 0)) continue;
           livePlans.push({ r, size: round(size, 2) });
           simBudget -= size;
           simQuote -= size * 1.005;
@@ -2936,7 +2846,7 @@ export default async function (req) {
         // concentration cap: no single position may exceed the desk's share of
         // its own equity, whatever the risk maths asked for
         const riskCapped = capPositionSize(sizeUsd, paperEquityBankroll);
-        if (riskCapped < sizeUsd && riskCapped >= 10) {
+        if (riskCapped < sizeUsd && riskCapped > 0) {
           sizeUsd = riskCapped;
           qty = sizeUsd / r.entry;
         }
@@ -2960,7 +2870,7 @@ export default async function (req) {
         // affordable plan was never claimed, so paper inherits it below
         const plan = desk === "live" ? livePlans.find((p) => p.r.symbol === r.symbol) : null;
         const rl = plan ? plan.r : atLive(r);
-        if (plan && live.conn && liveBudget >= 10 && spendableQuote >= 10) {
+        if (plan && live.conn && liveBudget > 0 && spendableQuote > 0) {
           realSizeUsd = plan.size;
           const isShort = r.side === "short";
           // the entry is its own intent — this setup, this side, this size — so
@@ -3105,7 +3015,7 @@ export default async function (req) {
         }
 
         // paper leg: booked against the paper cash balance only
-        if (desk !== "paper" || sizeUsd < 10) continue;
+        if (desk !== "paper" || !(sizeUsd > 0)) continue;
         const created = await base44.entities.Trade.create({
           symbol: r.symbol,
           name: r.name,
@@ -3533,8 +3443,8 @@ export default async function (req) {
                         ? "The Bitcoin rate is missing this cycle, so nothing can be sized."
                         : !(btcSpendableNow > 0)
                           ? `This book spends the account's spot Bitcoin, not its USD cash: the exchange holds ${round(pickBtcBalance(btcBalances), 8)} BTC. Deposit or buy Bitcoin, or sell dollars for it with Sell BTC on this desk.`
-                          : !(btcSpendableNow * btcUsdNow >= 10)
-                            ? `The usable Bitcoin is under the 10 USD minimum entry: ${round(btcSpendableNow, 8)} BTC ≈ ${round(btcSpendableNow * btcUsdNow, 2)} USD, out of ${round(pickBtcBalance(btcBalances), 8)} BTC held (share ${btcUsePct}%${btcCapBtc > 0 ? `, cap ${round(btcCapBtc, 8)} BTC` : ""}). Raise the share or the hard cap.`
+                          : !(btcSpendableNow * btcUsdNow > 0)
+                            ? `The usable Bitcoin is empty this cycle: ${round(btcSpendableNow, 8)} BTC ≈ ${round(btcSpendableNow * btcUsdNow, 2)} USD, out of ${round(pickBtcBalance(btcBalances), 8)} BTC held (share ${btcUsePct}%${btcCapBtc > 0 ? `, cap ${round(btcCapBtc, 8)} BTC` : ""}). Raise the share or the hard cap.`
                             : null;
         // the five gates above are read before a scan. With all of them clear
         // the book can still be idle, and then the reason is in its own scan —
@@ -3583,7 +3493,7 @@ export default async function (req) {
                   worst[0] === "regime"
                     ? `BTC is below its 200-day average — no Bitcoin-market setup is taken while that holds (${count} stood down).`
                     : worst[0] === "liquidity"
-                      ? `Average daily volume under the $5m floor on the Bitcoin markets (${count} setups) — nothing is sized there.`
+                      ? `Average daily volume under the book's liquidity floor on the Bitcoin markets (${count} setups) — nothing is sized there.`
                       : worst[0] === "confluence"
                         ? `No survivor candle formation behind a Bitcoin-market setup in the last 3 daily bars (${count} setups).`
                         : worst[0] === "history"
@@ -3618,8 +3528,10 @@ export default async function (req) {
                 .filter((r) => !takenBtc.has(r.symbol) && btcQualifies(r, "live"))
                 .map((r) => btcWithV3(r, "live"))
                 .filter((r) => r.side === "long");
-          const btcTopLive = btcTopLiveOnly
-            ? topPicksFor(btcTradableLive, "live", topCount(liveBtcView), undefined, true).filter((r) => r.side === "long")
+          const btcTopLive = btcTopLiveOnly &&
+              topCount(liveBtcView) > openTopPicksFor("live", true)
+            ? topPicksFor(btcTradableLive, "live", topCount(liveBtcView), undefined, true, true)
+                .filter((r) => r.side === "long")
             : [];
           // the tool's own patterns on the live Bitcoin book, longs only
           const btcHarmonicLive = btcTopLiveOnly
@@ -3637,9 +3549,7 @@ export default async function (req) {
             .filter((r, index, all) => all.findIndex((x) => x.symbol === r.symbol) === index)
             .filter((r) => !takenBtc.has(r.symbol))
             .map((r) => withDominance(r, liveBtcView))
-            .sort(byLegThenScore)
-            // the panel's slot count is the only cap here too
-            .slice(0, Math.max(0, liveBtcMaxOpen - liveBtcOpen));
+            .sort(byLegThenScore);
           // this book's slots are its own: the dollar plans were sized against
           // the dollar book, and neither can take the other's room. A proposal
           // waiting for approval holds a slot and spends its Bitcoin when taken,
@@ -3648,7 +3558,16 @@ export default async function (req) {
           const btcPendingList = pending.filter(
             (t) => (t.mode || "paper") === "real" && quoteOf(t.quote_asset) === "BTC",
           );
-          const btcSlots = liveBtcMaxOpen - liveBtcOpen - btcPendingList.length;
+          const btcBookRoom = Math.max(0, liveBtcMaxOpen - liveBtcOpen - btcPendingList.length);
+          const btcSlots = btcTopLiveOnly
+            ? topPickSlots({
+              count: topCount(liveBtcView),
+              openTop: openTopPicksFor("live", true),
+              maxOpen: liveBtcMaxOpen,
+              openBook: liveBtcOpen,
+              pending: btcPendingList.length,
+            })
+            : btcBookRoom;
           const btcPendingBtc = btcPendingList.reduce((a, t) => a + (Number(t.quantity) || 0) * (Number(t.entry_price) || 0), 0);
           let btcLeft = btcSpendableNow - btcPendingBtc * 1.005;
           // the budget is the Bitcoin the account actually holds — this book
@@ -3662,21 +3581,20 @@ export default async function (req) {
           // what became of each seed, by symbol, for the desk's own list
           const btcNote = new Map<string, string>();
           for (const seed of btcSeeds) {
-            if (!(btcSlots > 0)) break;
-            // only this book's own openings count against its slots: a dollar
-            // entry made earlier this cycle never blocks a Bitcoin one
-            if (opened.filter((o) => o.mode === "real" && o.quote === "BTC").length >= btcSlots) break;
-            if (!(btcLeft > 0) || btcBudgetUsd < 10) break;
+            // btcSized counts both filled orders and proposals made this pass;
+            // the pool is not truncated to the first pick-count, so a seed that
+            // fails the exchange minimum is replaced by the next qualifying row
+            if (btcSized >= btcSlots) break;
+            if (!(btcLeft > 0) || !(btcBudgetUsd > 0)) break;
             const btcLiveRow = seed;
             if (!(Number(btcLiveRow.entry) > 0)) continue;
             // one position per coin: an open row in the same symbol means
             // the seed filter above already skipped it, and this catches a row
             // whose open trade the read missed: one position per coin per book
             if (openSetFor("live", true).has(String(btcLiveRow.symbol || "").toUpperCase())) continue;
-            // the dollar floor in bitcoin — $10 of this market — or the
-            // exchange's own minimum, whichever is larger
-            const floorBtc = round(10 / btcUsdNow, 8);
-            if (!(floorBtc > 0)) continue;
+            // the exchange's own minimum is the only floor: no dollar amount
+            // of this desk's is imposed on a Bitcoin market
+            const floorBtc = 0;
             // the measured exit, if this desk runs it (see measuredExitFields):
             // its wider stop is what the order is risked against
             const btcLiveMeasured = measuredExitFields(btcLiveRow, liveBtcView, btcLiveRow.entry);
@@ -3685,7 +3603,7 @@ export default async function (req) {
               row: btcLiveMeasured ? { ...btcLiveRow, stop: btcLiveMeasured.v3_stop } : btcLiveRow,
               balance: btcLeft,
               budget: round(btcBudgetUsd / btcUsdNow, 8),
-              slots: btcSlots,
+              slots: Math.max(1, btcSlots - btcSized),
               riskPct: btcLiveRiskPct * (liveBtcRisk && liveBtcRisk.block_entries ? 0 : liveBtcRisk ? liveBtcRisk.size_multiplier : 1),
               minimum: minBtc,
               floor: floorBtc,
@@ -3697,9 +3615,9 @@ export default async function (req) {
               continue;
             }
             const sizeBtcUsd = round(sizeBtc * btcUsdNow, 2);
-            if (!(sizeBtcUsd >= 10)) {
+            if (!(sizeBtcUsd > 0)) {
               btcUnderMinimum += 1;
-              btcNote.set(btcLiveRow.symbol, `sized at ${round(sizeBtcUsd, 2)} USD, under the 10 USD floor`);
+              btcNote.set(btcLiveRow.symbol, `sized at ${round(sizeBtcUsd, 2)} USD, under the exchange minimum`);
               continue;
             }
             const baseQty = round(sizeBtc / btcLiveRow.entry, 8);

@@ -34,10 +34,18 @@ export default function ScreenerTable({ rows = [], onSelect, onWatch, onBuy, wat
 
   const sorted = useMemo(() => {
     const copy = [...rows];
+    const paid = (row) => Number(Boolean(row.paid_long && row.paid_long.priority));
+    const tie = (row) => Number((row.paid_long && row.paid_long.tie) || 0);
     copy.sort((a, b) => {
+      if (sortKey === 'score') {
+        const p = asc ? paid(a) - paid(b) : paid(b) - paid(a);
+        if (p) return p;
+      }
       const av = Number(a[sortKey]) || 0;
       const bv = Number(b[sortKey]) || 0;
-      return asc ? av - bv : bv - av;
+      const diff = asc ? av - bv : bv - av;
+      if (diff || sortKey !== 'score') return diff;
+      return asc ? tie(a) - tie(b) : tie(b) - tie(a);
     });
     return copy;
   }, [rows, sortKey, asc]);

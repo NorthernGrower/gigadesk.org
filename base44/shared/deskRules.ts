@@ -71,8 +71,9 @@ export const LIVE_DEFAULTS = {
   max_trade_loss_pct: 20,
   // the correlation cap, on the live desk's own entries: a cluster of positions
   // that move together may take at most this share of its budget, and two daily
-  // charts count as one bet at this correlation. 0 turns the cap off
-  correlation_cap_pct: 40,
+  // charts count as one bet at this correlation. Off by default (0): it only
+  // runs once a book sets it
+  correlation_cap_pct: 0,
   correlation_threshold: 0.7,
   // the profit lock: off unless switched on, and when armed it overrides every
   // other exit, the horizon and the sentiment flip included
