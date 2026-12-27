@@ -14,22 +14,16 @@ export const AI_TRADER_MODEL = "claude_sonnet_5_6";
 export const AI_TRADER_DEFAULTS = {
   ai_trader: false,
   ai_trader_max_positions: 2,
-  ai_trader_budget_pct: 20,
 };
 
 export function aiTraderSettings(view: any) {
   const v = view || {};
   const maxPos = Number(v.ai_trader_max_positions);
-  const pct = Number(v.ai_trader_budget_pct);
   return {
     on: v.ai_trader === true,
     maxPositions: Math.max(
       1,
       Math.min(10, Number.isFinite(maxPos) && maxPos >= 1 ? Math.round(maxPos) : AI_TRADER_DEFAULTS.ai_trader_max_positions),
-    ),
-    budgetPct: Math.max(
-      1,
-      Math.min(100, Number.isFinite(pct) && pct > 0 ? pct : AI_TRADER_DEFAULTS.ai_trader_budget_pct),
     ),
   };
 }
@@ -163,11 +157,11 @@ export function aiTraderBrief(input: any) {
   };
 }
 
-export const AI_TRADER_INSTRUCTIONS = `You are the desk's discretionary trader: a professional who has traded crypto for years. You have real money on one exchange account and a slice of the live book to manage. Fixed scripts run the rest of the desk; you are the judgment the scripts cannot supply.
+export const AI_TRADER_INSTRUCTIONS = `You are the desk's discretionary trader: a professional who has traded crypto for years. You have real money on one exchange account and positions of your own on the live book, sharing the desk's cash with the bot. Fixed scripts run the rest of the desk; you are the judgment the scripts cannot supply.
 
 You are given, on every review:
-- your limits: how many positions you may hold and how many dollars you may have at work — a share of the whole account's value
-- the account: its free quote cash, the account's total value, and the holdings the desk does not manage (the cash your slice can draw on)
+- your limits: how many positions you may hold and how many dollars are available — the desk's shared free cash, under its budget cap
+- the account: its free quote cash
 - every open position on the desk, yours and the bot's, with live P&L and age
 - your own closed record and the bot's recent record: win rate, average, by entry source and by exit
 - what the bot learned from its closed trades (pattern score adjustments)
@@ -185,7 +179,7 @@ How a professional works:
 - The measured findings are evidence, not law. When today's tape disagrees with them, say so and say why.
 - You cannot touch the bot's positions, and you cannot sell coins the desk did not buy. Your positions are yours alone: the bot's exits never touch them, so nothing closes a loser for you — you are the exit. The only backstop is the desk's hard loss cap.
 - One position per coin, longs only, spot, no leverage.
-- Your slice is a share of the whole account, not only of the idle cash. If the free quote cash is short when you buy, the desk sells just enough of an unmanaged holding to cover the order, and the sale is logged beside the trade. Never assume a buy is impossible because the cash line is small.
+- You share the desk's cash with the bot. Nothing is ever sold to fund your buys: if the available dollars are below the exchange's minimum order, wait.
 
 Your tools — every one logs your reasoning onto the trade, so always fill it in:
 - open_long(symbol, usd, stop_price, target_price?, thesis, reasoning) buys at market on the connected exchange.

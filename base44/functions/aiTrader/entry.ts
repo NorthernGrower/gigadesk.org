@@ -4,7 +4,7 @@ import { createOpenAICompatible } from "npm:@ai-sdk/openai-compatible@3.0.5";
 import { z } from "npm:zod@4.4.3";
 import { asArray, round, fetchLivePrices, fetchCandles } from "../../shared/market.ts";
 import { placeMarketOrder, resolveLiveConnection, QUOTE_ASSET } from "../../shared/orders.ts";
-import { readAccount, accountValueUsd, pickFundingQuote, fetchMarketConstraints, everVerified } from "../../shared/exchanges.ts";
+import { readAccount, pickFundingQuote, fetchMarketConstraints, everVerified } from "../../shared/exchanges.ts";
 import { sendWithIntent } from "../../shared/intents.ts";
 import { entryMinimum } from "../../shared/entryRules.ts";
 import { excursionOf, outcomeFields, riskPctAt, rulesSnapshot } from "../../shared/learn.ts";
@@ -31,7 +31,7 @@ import {
 // them — the trader is their exit, with the desk's hard loss cap as backstop.
 //
 // It is gated by the live desk's own switch (live_rules.ai_trader) and works
-// inside a slice: a position count and a share of the account's free quote cash.
+// within a position count, sharing the desk's free cash and budget cap.
 // With the switch off, or live trading paused, it makes no model call at all.
 const list = (page: any) => (Array.isArray(page) ? page : (page && page.items) || []);
 
@@ -90,15 +90,6 @@ export default async function (req) {
     const funding = pickFundingQuote(acct.ok ? acct.balances : connRow.balances || [], live.conn.exchange);
     const freeQuote = funding ? Number(funding.amount) || 0 : 0;
     const quoteAsset = funding ? funding.asset : QUOTE_ASSET[live.conn.exchange] || "USD";
-    // The slice is a share of the whole account, not only of the idle quote
-    // cash: a $117 account holding $6 of cash still has a fifth of itself to
-    // trade. The cash for a buy is raised from holdings the desk does not manage
-    // (see `sellable`), so the slice is never a fraction of a fraction.
-    const accountTotalUsd = await accountValueUsd(live.conn, acct.ok ? acct.balances : connRow.balances || []).catch(() => 0);
-    const budgetUsd = (Math.max(accountTotalUsd, freeQuote) * settings.budgetPct) / 100;
-    if (!(budgetUsd > 0)) {
-      return Response.json({ enabled: true, reason: "The account holds no value for the AI trader to trade" });
-    }
     live.conn.quoteAsset = quoteAsset;
 
     stage = "trades";
@@ -129,20 +120,14 @@ export default async function (req) {
     const openLive = openAll.filter(isLiveDollar);
     const closedLive = closedAll.filter(isLiveDollar);
 
-    // Holdings the desk does not manage: coin balances with no open real
-    // position behind them. A buy bigger than the free quote cash is funded by
-    // selling just enough of one of these — never bitcoin (the dollar desk
-    // never sells it) and never a coin an open position holds.
-    const heldSymbols = new Set(
-      openAll
-        .filter((t: any) => (t.mode || "paper") === "real")
-        .map((t: any) => String(t.symbol || "").toUpperCase().replace(/\/.*$/, "")),
-    );
-    const sellable = (acct.ok ? acct.balances : connRow.balances || [])
-      .map((b: any) => ({ asset: String(b.asset || "").toUpperCase(), total: Number(b.total) || 0 }))
-      .filter((b: any) => b.total > 0)
-      .filter((b: any) => !["USD", "USDT", "USDC", "CAD", "EUR", "GBP", "BTC", "XBT"].includes(b.asset))
-      .filter((b: any) => !heldSymbols.has(b.asset));
+    // The AI trader shares the desk's money with the bot: the free quote cash,
+    // held under the live budget cap minus what every open position already
+    // uses. It never sells a holding to raise cash.
+    const sumSize = (rows: any[]) => rows.reduce((a: number, t: any) => a + (Number(t.size_usd) || 0), 0);
+    const cap = Number(liveView.live_cap_usd) || 0;
+    const capLeft = cap > 0 ? Math.max(0, cap - sumSize(openLive)) : Infinity;
+    const availableUsd = Math.min(freeQuote / 1.005, capLeft);
+    const budgetUsd = sumSize(openLive.filter((t: any) => t.ai_trader === true)) + availableUsd;
 
     stage = "board";
     const venue = await resolveDeskVenue(base44, config);
@@ -164,7 +149,6 @@ export default async function (req) {
       ...new Set([
         ...openLive.map((t: any) => t.symbol),
         ...board.rows.slice(0, 12).map((r: any) => r.symbol),
-        ...sellable.map((b: any) => b.asset),
       ]),
     ];
     const px: Map<string, number> = await fetchLivePrices(symbols).catch(() => new Map());
@@ -222,13 +206,7 @@ export default async function (req) {
       account: {
         quote_asset: quoteAsset,
         free_quote_usd: freeQuote,
-        account_value_usd: round(accountTotalUsd, 2),
         budget_usd: budgetUsd,
-        // the unmanaged holdings a buy may be funded from, largest first
-        holdings: sellable
-          .map((b: any) => ({ asset: b.asset, value_usd: round(b.total * priceOf(b.asset), 2) }))
-          .filter((h: any) => h.value_usd >= 1)
-          .sort((a: any, b: any) => b.value_usd - a.value_usd),
       },
       positions,
       closed: closedLive,
@@ -251,62 +229,6 @@ export default async function (req) {
       runId: new Date().toISOString(),
     };
     const actions: any[] = [];
-
-    // Sells just enough of the unmanaged holdings to put `need` USD of quote
-    // cash in the account: largest first, each at market, one order per coin.
-    // Every sale is logged beside the trade it funded.
-    const raiseQuote = async (need: number) => {
-      let short = need;
-      for (const h of sellable) {
-        if (!(short > 0)) break;
-        const px = priceOf(h.asset);
-        if (!(px > 0)) continue;
-        const valueUsd = h.total * px;
-        const minUsd = entryMinimum(constraints, h.asset, state.quoteAsset, px);
-        if (valueUsd < Math.max(minUsd, 1)) continue;
-        // a little over the shortfall covers the sale's own fee
-        const qty = Math.min(h.total, (short / px) * 1.01);
-        if (!(qty * px >= minUsd)) continue;
-        const res = await sendWithIntent(
-          base44,
-          {
-            desk: "live",
-            book: "USD",
-            symbol: h.asset,
-            side: "sell",
-            purpose: "close",
-            identity: `ai-fund:${h.asset}:${state.runId}`,
-            amount: round(qty, 8),
-            exchange: state.exchange,
-            created_by_id: owner,
-          },
-          (clientId: string) =>
-            placeMarketOrder(live.conn, {
-              symbol: h.asset,
-              side: "sell",
-              quantity: round(qty, 8),
-              price: px,
-              clientId,
-              book: "USD",
-              quote: state.quoteAsset,
-            }),
-        );
-        const got = res.ok ? (Number(res.filled_qty) || qty) * px * 0.997 : 0;
-        actions.push({
-          type: "fund",
-          symbol: h.asset,
-          usd: round(got, 2),
-          ok: res.ok,
-          ...(res.ok ? {} : { message: res.message || "the sale was refused" }),
-        });
-        if (res.ok) {
-          state.freeQuote += got;
-          short -= got;
-          h.total -= qty;
-        }
-      }
-      return need - short;
-    };
 
     const { baseURL, token, headers } = base44.asServiceRole.aiGateway.connection();
     const models = createOpenAICompatible({ name: "base44", baseURL, apiKey: token, headers });
@@ -348,24 +270,12 @@ export default async function (req) {
             let size = Math.min(Number(usd) || 0, remaining);
             if (minOrder > 0 && size < minOrder) size = Math.min(minOrder, remaining);
             if (!(size > 0)) {
-              return { ok: false, message: `No budget left: ${round(remaining, 2)} USD remains of your ${round(state.budgetUsd, 2)} slice` };
+              return { ok: false, message: `No shared budget left: ${round(state.freeQuote, 2)} USD of cash is free` };
             }
             if (minOrder > 0 && size < minOrder) {
-              return { ok: false, message: `${sym} needs at least ${round(minOrder, 2)} USD at this price and your slice has ${round(remaining, 2)} USD left` };
+              return { ok: false, message: `${sym} needs at least ${round(minOrder, 2)} USD at this price and the desk has ${round(remaining, 2)} USD available` };
             }
             const want = round(size, 2);
-            // the slice is a share of the whole account, so the cash for it may
-            // be sitting in a holding the desk does not manage: sell just enough
-            // of one to cover the order when the free quote cash is short
-            const cashNeeded = want * 1.005;
-            if (state.freeQuote < cashNeeded) {
-              await raiseQuote(cashNeeded - state.freeQuote);
-              if (state.freeQuote < cashNeeded) {
-                const message = `Only ${round(state.freeQuote, 2)} USD of quote cash is free and no unmanaged holding could be sold to cover the ${round(want, 2)} USD order`;
-                actions.push({ type: "open", symbol: sym, usd: want, ok: false, message });
-                return { ok: false, message };
-              }
-            }
             const res = await sendWithIntent(
               base44,
               {

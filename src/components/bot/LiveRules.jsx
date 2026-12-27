@@ -72,7 +72,6 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
       analyst_on: lr.analyst_on === true,
       ai_trader: lr.ai_trader === true,
       ai_trader_max_positions: lr.ai_trader_max_positions ?? 2,
-      ai_trader_budget_pct: lr.ai_trader_budget_pct ?? 20,
       btc_markets: lr.btc_markets === true,
       v3_exit: lr.v3_exit === true,
       failed_exit: lr.failed_exit === true,
@@ -177,7 +176,6 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
         analyst_on: live.analyst_on === true,
         ai_trader: live.ai_trader === true,
         ai_trader_max_positions: Math.max(1, Math.min(10, Math.round(Number(live.ai_trader_max_positions) || 2))),
-        ai_trader_budget_pct: Math.max(1, Math.min(100, roundTo(Number(live.ai_trader_budget_pct) || 20, 0))),
         btc_markets: live.btc_markets === true,
         v3_exit: live.v3_exit === true,
         failed_exit: live.failed_exit === true,
@@ -195,7 +193,7 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
         // top-pick mode and its count are the desk's rules too: they are read
         // the same on both books and written at the desk level below, never into
         // a book's own set
-        .filter((key) => !['btc_markets', 'analyst_on', 'always_take_top', 'always_take_count', 'ai_trader', 'ai_trader_max_positions', 'ai_trader_budget_pct'].includes(key) && (isBtc || !['btc_use_pct', 'btc_cap_btc'].includes(key)) && all[key] != null)
+        .filter((key) => !['btc_markets', 'analyst_on', 'always_take_top', 'always_take_count', 'ai_trader', 'ai_trader_max_positions'].includes(key) && (isBtc || !['btc_use_pct', 'btc_cap_btc'].includes(key)) && all[key] != null)
         .map((key) => [key, all[key]]));
       // both books save into live_rules; the Bitcoin book under its own key, so
       // the dollar values it was seeded from stay exactly as they are. The
@@ -214,7 +212,6 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
         // carries a copy of them
         ai_trader: live.ai_trader === true,
         ai_trader_max_positions: Math.max(1, Math.min(10, Math.round(Number(live.ai_trader_max_positions) || 2))),
-        ai_trader_budget_pct: Math.max(1, Math.min(100, roundTo(Number(live.ai_trader_budget_pct) || 20, 0))),
         // the top-pick mode and its count are the desk's rules, shown on both
         // books: a save from either book sets them for the desk. A copy of them
         // inside the Bitcoin book's own set is what stood that book down while
@@ -291,6 +288,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
           apply to, and this is the figure that decides whether an entry can
           fire at all. It shows whether or not real orders are switched on. */}
       {isBtc ? <BtcBalanceNote book={btcBook} rate={btcRate} blocked={btcBlocked} /> : null}
+
+      <SectionTitle title="AI agent" hint="One switch for the whole live desk. It trades the dollar book only." />
+      <AiTraderRules live={live} setLiveNum={setLiveNum} setLiveV={setLiveV} />
 
       <SectionTitle title="Account" hint="The exchange the live orders go to, and how much of it this book may spend." />
       <Toggle
@@ -404,16 +404,6 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
 
       <SectionTitle title="Exits" hint="How an open trade is protected and when it is let go." />
       {exitFields(live, setLiveNum, setLiveV)}
-
-      {!isBtc ? (
-        <>
-          <SectionTitle
-            title="AI trader"
-            hint="A discretionary trader that reads the desk's own data and manages its own live positions with judgment instead of the fixed scripts."
-          />
-          <AiTraderRules live={live} setLiveNum={setLiveNum} setLiveV={setLiveV} />
-        </>
-      ) : null}
 
       <WarningsBox warnings={deskRuleWarnings(live)} />
 
