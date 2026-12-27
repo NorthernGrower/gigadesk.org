@@ -4,6 +4,7 @@ import { base44 } from '@/api/base44Client';
 import PerformancePanel from '@/components/journal/PerformancePanel';
 import TradeCalendar from '@/components/journal/TradeCalendar';
 import TradeForm from '@/components/journal/TradeForm';
+import AiTraderLog from '@/components/journal/AiTraderLog';
 import { ErrorNotice } from '@/components/common/States';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { onTradesChange } from '@/lib/live';
@@ -144,6 +145,7 @@ export default function Journal() {
         </div>
 
         <div className="space-y-4">
+          {desk === 'live' ? <AiTraderLog /> : null}
           <TradeForm onSaved={() => loadRef.current({})} />
         </div>
       </div>

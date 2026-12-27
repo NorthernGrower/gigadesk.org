@@ -17,7 +17,7 @@ export default function AiTraderPanel({ config }) {
 
   const load = async () => {
     try {
-      const res = await base44.entities.AiTraderDecision.filter({ desk: 'live' }, { sort: '-ran_at', limit: 5 });
+      const res = await base44.entities.AiTraderDecision.filter({ desk: 'live' }, { sort: '-ran_at', limit: 10 });
       setRows(Array.isArray(res) ? res : res?.items || []);
     } catch (err) {
       setError(err.message);
@@ -42,9 +42,6 @@ export default function AiTraderPanel({ config }) {
     }
   };
 
-  const last = rows[0] || null;
-  const actions = Array.isArray(last?.actions) ? last.actions : [];
-
   return (
     <div className="surface space-y-2.5 p-3">
       <div className="flex items-center justify-between gap-2">
@@ -68,55 +65,58 @@ export default function AiTraderPanel({ config }) {
 
       {!on ? (
         <p className="text-[11px] text-muted-foreground">
-          Off for the live desk. Switch it on under AI trader in the live rules.
+          Off for the live desk — it has not run a review. Switch it on under AI trader in the live rules.
         </p>
       ) : error ? (
         <p className="text-[11px] text-destructive">{error}</p>
-      ) : !last ? (
+      ) : !rows.length ? (
         <p className="text-[11px] text-muted-foreground">
           No review yet — the trader checks in every 20 minutes, or press refresh.
         </p>
       ) : (
-        <>
-          {last.reasoning ? (
-            <p className="text-[11px] leading-snug text-muted-foreground">{last.reasoning}</p>
-          ) : (
-            <p className="text-[11px] text-muted-foreground">
-              No journal entry this review{last.model_error ? ` (${last.model_error})` : ''}.
-            </p>
-          )}
-
-          {actions.length ? (
-            <div className="space-y-1">
-              <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Actions</p>
-              {actions.map((a, i) => (
-                <p key={`${a.type}-${a.symbol}-${i}`} className="num text-[11px] text-muted-foreground">
-                  <span className={a.ok ? 'text-foreground' : 'text-destructive'}>
-                    {ACTION_LABEL[a.type] || a.type} {a.symbol}
-                  </span>
-                  {a.ok
-                    ? a.type === 'open'
-                      ? ` · ${a.usd} USD at ${a.entry} · stop ${a.stop}`
-                      : a.type === 'close'
-                        ? ` · exit ${a.exit} · ${a.pnl_usd} USD (${a.pnl_pct}%)`
-                        : ` · stop ${a.stop}`
-                    : ` · refused: ${a.message || 'exchange said no'}`}
+        <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
+          {rows.map((row) => {
+            const actions = Array.isArray(row.actions) ? row.actions : [];
+            return (
+              <div key={row.id} className="space-y-1 border-t border-border/50 pt-2 first:border-t-0 first:pt-0">
+                <p className="num text-[10px] text-muted-foreground">
+                  {row.ran_at ? new Date(row.ran_at).toLocaleString() : ''} ·{' '}
+                  {actions.length ? `${actions.length} action${actions.length === 1 ? '' : 's'}` : 'no action'}
                 </p>
-              ))}
-            </div>
-          ) : null}
-
-          {last.limits ? (
-            <p className="num text-[10px] text-muted-foreground">
-              Slice: {last.limits.open_positions_of_yours ?? 0}/{last.limits.max_positions ?? 0} positions ·{' '}
-              {last.limits.deployed_usd ?? 0} of {last.limits.budget_usd ?? 0} USD at work
-            </p>
-          ) : null}
+                {row.reasoning ? (
+                  <p className="whitespace-pre-line text-[11px] leading-snug text-muted-foreground">{row.reasoning}</p>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">
+                    No journal entry this review{row.model_error ? ` (${row.model_error})` : ''}.
+                  </p>
+                )}
+                {actions.map((a, i) => (
+                  <p key={`${a.type}-${a.symbol}-${i}`} className="num text-[11px] text-muted-foreground">
+                    <span className={a.ok ? 'text-foreground' : 'text-destructive'}>
+                      {ACTION_LABEL[a.type] || a.type} {a.symbol}
+                    </span>
+                    {a.ok
+                      ? a.type === 'open'
+                        ? ` · ${a.usd} USD at ${a.entry} · stop ${a.stop}`
+                        : a.type === 'close'
+                          ? ` · exit ${a.exit} · ${a.pnl_usd} USD (${a.pnl_pct}%)`
+                          : ` · stop ${a.stop}`
+                      : ` · refused: ${a.message || 'exchange said no'}`}
+                  </p>
+                ))}
+                {row.limits ? (
+                  <p className="num text-[10px] text-muted-foreground">
+                    Slice: {row.limits.open_positions_of_yours ?? 0}/{row.limits.max_positions ?? 0} positions ·{' '}
+                    {row.limits.deployed_usd ?? 0} of {row.limits.budget_usd ?? 0} USD at work
+                  </p>
+                ) : null}
+              </div>
+            );
+          })}
           <p className="text-[10px] text-muted-foreground">
-            {last.ran_at ? new Date(last.ran_at).toLocaleString() : ''} · it trades its own positions; the bot's exits never
-            touch them.
+            It trades its own positions; the bot's exits never touch them.
           </p>
-        </>
+        </div>
       )}
     </div>
   );
