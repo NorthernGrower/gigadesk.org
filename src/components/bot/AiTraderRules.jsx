@@ -26,7 +26,7 @@ export default function AiTraderRules({ live, setLiveNum, setLiveV }) {
                 onChange={setLiveNum('ai_trader_max_positions')}
               />
             </Field>
-            <Field label="Share of cash it may use %" hint="The most of the account's spendable quote cash its open positions may take. 20 uses a fifth.">
+            <Field label="Share of account it may use %" hint="The most of the account's total value its open positions may take. 20 uses a fifth; when free cash is short the desk sells a slice of an unmanaged holding to fund the buy.">
               <Input
                 className="num"
                 inputMode="decimal"

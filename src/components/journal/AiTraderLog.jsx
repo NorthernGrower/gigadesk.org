@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 
-const ACTION_LABEL = { open: 'Opened', close: 'Closed', stop: 'Moved stop' };
+const ACTION_LABEL = { open: 'Opened', close: 'Closed', stop: 'Moved stop', fund: 'Sold' };
 
 // The AI trader's own journal on the journal page: every review it ran on the
 // live desk, in its words — including the reviews where it chose to do nothing.
@@ -70,7 +70,9 @@ export default function AiTraderLog() {
                         ? ` · ${a.usd} USD at ${a.entry} · stop ${a.stop}`
                         : a.type === 'close'
                           ? ` · exit ${a.exit} · ${a.pnl_usd} USD (${a.pnl_pct}%)`
-                          : ` · stop ${a.stop}`
+                          : a.type === 'fund'
+                            ? ` · ${a.usd} USD raised to fund a buy`
+                            : ` · stop ${a.stop}`
                       : ` · refused: ${a.message || 'exchange said no'}`}
                   </p>
                 ))}

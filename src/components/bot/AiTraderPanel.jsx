@@ -4,7 +4,7 @@ import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
 import { aiTrader } from '@/lib/market';
 
-const ACTION_LABEL = { open: 'Opened', close: 'Closed', stop: 'Moved stop' };
+const ACTION_LABEL = { open: 'Opened', close: 'Closed', stop: 'Moved stop', fund: 'Sold' };
 
 // The AI trader's journal: what the desk's discretionary trader read and did on
 // its own reviews, and a button to ask for one now. The switch lives in the
@@ -100,7 +100,9 @@ export default function AiTraderPanel({ config }) {
                         ? ` · ${a.usd} USD at ${a.entry} · stop ${a.stop}`
                         : a.type === 'close'
                           ? ` · exit ${a.exit} · ${a.pnl_usd} USD (${a.pnl_pct}%)`
-                          : ` · stop ${a.stop}`
+                          : a.type === 'fund'
+                            ? ` · ${a.usd} USD raised to fund a buy`
+                            : ` · stop ${a.stop}`
                       : ` · refused: ${a.message || 'exchange said no'}`}
                   </p>
                 ))}
