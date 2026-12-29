@@ -259,6 +259,22 @@ export function riskFields(form, setNum) {
   );
 }
 
+// The AI trader switch is desk-wide, so it sits at the top of every rules panel
+// instead of being buried among the scan engines. Turning it off stops every AI
+// integration call; the trading rules and the bot's own cycles do not need it.
+export function aiFields(form, setV) {
+  return (
+    <div id="ai-trader">
+      <Toggle
+        label="AI trader (desk analyst)"
+        hint="Read-only AI commentary on this desk. Once a day it writes a short note from the desk's own trades and rules, the scanner's setups, BTC's tape and your watchlist. It cannot place, close, size or approve a trade. It is the switch that makes AI integration calls — turn it off if the app reports the monthly integration limit."
+        checked={form.analyst_on === true}
+        onChange={setV('analyst_on')}
+      />
+    </div>
+  );
+}
+
 // What the desk buys: the score a setup must reach, and the top-pick option for
 // buying the best of the board even when a setup misses the gates.
 export function entryFields(form, setNum, setV) {
@@ -465,19 +481,10 @@ export function scanEngineFields(form, setNum, setV, market = null) {
             The weight above is the one harmonic input that runs inside V3, the
             only strategy that cleared the promotion bar. A book still carrying
             the old switch is told so under the panel's warnings. */}
-        <Toggle
-          label="Desk analyst"
-          hint="A read-only analyst on this desk: once a day it writes a short note from the desk's own trades and rules, plus the scanner's setups, BTC's tape, recent alerts and your watchlist. It cannot place, close, size or approve anything — it only tells you what it sees."
-          checked={form.analyst_on === true}
-          onChange={setV('analyst_on')}
-        />
+        {/* The desk analyst switch moved to the top of every rules panel
+            (aiFields), so it is not buried here and cannot be missed on one
+            book or one desk. */}
       </div>
-      {form.analyst_on === true ? (
-        <p className="rounded-xl border border-border/60 bg-secondary/20 px-3 py-2 text-[11px] leading-snug text-muted-foreground">
-          The analyst writes a note under this desk's panels, once a day. It has no order path — it cannot open, close,
-          size or approve a trade — and with the switch off nothing of it runs.
-        </p>
-      ) : null}
     </>
   );
 }

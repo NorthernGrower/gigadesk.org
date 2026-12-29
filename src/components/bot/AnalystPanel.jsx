@@ -109,7 +109,7 @@ export default function AnalystPanel({ desk = 'paper', config }) {
 
       {!on ? (
         <p className="text-[11px] text-muted-foreground">
-          Off for the {desk} desk. Switch it on under Scan &amp; engines in the desk rules.
+          Off for the {desk} desk. Switch it on under AI trader at the top of the desk rules.
         </p>
       ) : loading && !data ? (
         <p className="text-[11px] text-muted-foreground">Reading the desk…</p>

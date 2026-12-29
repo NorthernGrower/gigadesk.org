@@ -11,7 +11,7 @@ import { roundTo } from '@/lib/market';
 import { readConnections } from '@/lib/reads';
 import { bookRuleKeys, bookRuleSet, lockRead } from '@/lib/bookRules';
 import { bestRulesFor } from '@/lib/bestRules';
-import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, marginFields, pyramidFields, BtcBalanceNote, SectionTitle } from '@/components/bot/ruleFields';
+import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, marginFields, pyramidFields, BtcBalanceNote, SectionTitle, aiFields } from '@/components/bot/ruleFields';
 
 const EXCHANGE_LABELS = {
   binance_us: 'Binance US',
@@ -272,6 +272,9 @@ export default function LiveRules({ config, onSaved, book = 'USD', btcBook = nul
           These rules govern this live book only — the other book and the paper desk keep their own saved values. Both books run the same trade logic.
         </p>
       </div>
+
+      <SectionTitle title="AI trader" hint="The desk-wide AI commentary switch. It is read-only and never opens or closes a trade." />
+      {aiFields(live, setLiveV)}
 
       {/* the account's Bitcoin belongs at the top of the Bitcoin book's rules:
           the share and cap below are meaningless without the holding they
