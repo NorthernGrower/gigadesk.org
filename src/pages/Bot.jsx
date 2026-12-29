@@ -7,6 +7,7 @@ import RiskSettings from '@/components/bot/RiskSettings';
 import LearnedPanel from '@/components/bot/LearnedPanel';
 import LiveVsPaper from '@/components/bot/LiveVsPaper';
 import AnalystPanel from '@/components/bot/AnalystPanel';
+import AiTraderPanel from '@/components/bot/AiTraderPanel';
 import { ErrorNotice, LoadingBlock } from '@/components/common/States';
 import { bookRuleSet } from '@/lib/bookRules';
 import { useToast } from '@/components/ui/use-toast';
@@ -190,7 +191,19 @@ export default function Bot() {
     }
   };
 
-  const turnOffAi = async () => {
+  const turnOffAiTrader = async () => {
+    if (!config?.id) return;
+    try {
+      const liveRules = { ...(config.live_rules || {}), ai_trader: false };
+      await base44.entities.BotConfig.update(config.id, { live_rules: liveRules });
+      setConfig((prev) => (prev ? { ...prev, live_rules: liveRules } : prev));
+      toast({ title: 'AI trader off', description: 'It will make no further AI calls or trades.' });
+    } catch (err) {
+      toast({ title: 'Could not turn off the AI trader', description: err.message, variant: 'destructive' });
+    }
+  };
+
+  const turnOffAnalyst = async () => {
     if (!config?.id) return;
     try {
       const patch = { analyst_on: false };
@@ -205,9 +218,9 @@ export default function Bot() {
             }
           : prev,
       );
-      toast({ title: 'AI trader off', description: 'No more AI integration calls will be made from this desk.' });
+      toast({ title: 'Desk analyst off', description: 'No more AI commentary calls will be made from this desk.' });
     } catch (err) {
-      toast({ title: 'Could not turn off AI trader', description: err.message, variant: 'destructive' });
+      toast({ title: 'Could not turn off the desk analyst', description: err.message, variant: 'destructive' });
     }
   };
 
@@ -216,7 +229,8 @@ export default function Bot() {
   // the page follows the desk: the paper desk shows paper stats and paper
   // positions, the live desk keeps its exchange-reported view
   const desk = config?.active_desk === 'live' ? 'live' : 'paper';
-  const aiOn = desk === 'live' ? config?.live_rules?.analyst_on === true : config?.analyst_on === true;
+  const aiTraderOn = config?.live_rules?.ai_trader === true;
+  const analystOn = desk === 'live' ? config?.live_rules?.analyst_on === true : config?.analyst_on === true;
   const integrationLimit = Boolean(error && /limit of integrations/i.test(error));
   // the bot page follows the desk's book: the rules panel shows only that book's
   // rules. The desk's own switch saves active_book, so a reload keeps the choice.
@@ -262,13 +276,18 @@ export default function Bot() {
       {integrationLimit ? (
         <div className="space-y-2">
           <ErrorNotice
-            message="The app has reached its monthly integration limit, so the bot cycle did not run. If the AI trader is on, turn it off below to stop AI integration calls; the limit resets monthly."
+            message="The app has reached its monthly integration limit, so the bot cycle did not run. Turn off the AI trader or desk analyst below to stop AI integration calls; the limit resets monthly."
             onRetry={() => cycle(false)}
           />
           <div className="flex flex-wrap gap-2">
-            {aiOn ? (
-              <Button size="sm" onClick={turnOffAi}>
+            {aiTraderOn ? (
+              <Button size="sm" onClick={turnOffAiTrader}>
                 Turn off AI trader
+              </Button>
+            ) : null}
+            {analystOn ? (
+              <Button size="sm" variant="outline" onClick={turnOffAnalyst}>
+                Turn off desk analyst
               </Button>
             ) : null}
             <Button
@@ -400,6 +419,7 @@ export default function Bot() {
         <div className="space-y-4">
           <LearnedPanel />
           <AnalystPanel desk={desk} config={config} />
+          {desk === 'live' && !isBtc ? <AiTraderPanel config={config} /> : null}
           <div id="risk-rules">
             <RiskSettings
               config={config}

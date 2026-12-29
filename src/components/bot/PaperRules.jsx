@@ -12,6 +12,7 @@ import { fmtUsd } from '@/lib/format';
 import { bookRuleKeys, bookRuleSet, lockRead } from '@/lib/bookRules';
 import { bestRulesFor } from '@/lib/bestRules';
 import { Field, Toggle, WarningsBox, deskRuleWarnings, riskFields, entryFields, exitFields, scanEngineFields, pyramidFields, SectionTitle, aiFields } from '@/components/bot/ruleFields';
+import { AiTraderDeskToggle } from '@/components/bot/AiTraderRules';
 // The margin engine is live-desk only — the paper panel never shows or saves it.
 // The exchange holding is the live book's funding, so it is never shown here
 // either: the paper book trades the bankroll below, and nothing of the account's.
@@ -287,7 +288,10 @@ export default function PaperRules({ config, onSaved, book = 'USD', btcRate = 0,
         </p>
       </div>
 
-      <SectionTitle title="AI trader" hint="The desk-wide AI commentary switch. It is read-only and never opens or closes a trade." />
+      <SectionTitle title="AI trader" hint="The live desk's discretionary AI trader. It trades the live dollar book only and is shared by the whole desk." />
+      <AiTraderDeskToggle config={config} onSaved={onSaved} />
+
+      <SectionTitle title="Desk analyst" hint="The desk-wide, read-only AI commentary switch. It never opens or closes a trade." />
       {aiFields(paper, setPaperV)}
 
       <SectionTitle title="Money" hint="The paper bankroll and what this book risks on each trade." />

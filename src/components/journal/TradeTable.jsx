@@ -186,6 +186,15 @@ export default function TradeTable({ trades = [], onChanged, showMode = true }) 
               </div>
             ) : null}
 
+            {trade.agent_reasoning ? (
+              <div className="mt-2 space-y-1 border-t border-border/50 pt-2">
+                <p className="text-[10px] uppercase tracking-[0.14em] text-primary">AI trader reasoning</p>
+                <p className="whitespace-pre-line text-[11px] leading-relaxed text-muted-foreground">
+                  {trade.agent_reasoning}
+                </p>
+              </div>
+            ) : null}
+
             {trade.notes ? (
               <p className="mt-2 border-t border-border/50 pt-2 text-[11px] leading-relaxed text-muted-foreground">
                 {trade.notes}

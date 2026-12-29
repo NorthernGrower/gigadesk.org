@@ -266,7 +266,7 @@ export function aiFields(form, setV) {
   return (
     <div id="ai-trader">
       <Toggle
-        label="AI trader (desk analyst)"
+        label="Desk analyst (AI commentary)"
         hint="Read-only AI commentary on this desk. Once a day it writes a short note from the desk's own trades and rules, the scanner's setups, BTC's tape and your watchlist. It cannot place, close, size or approve a trade. It is the switch that makes AI integration calls — turn it off if the app reports the monthly integration limit."
         checked={form.analyst_on === true}
         onChange={setV('analyst_on')}

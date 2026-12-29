@@ -1,0 +1,69 @@
+{
+  "name": "AiTraderDecision",
+  "type": "object",
+  "properties": {
+    "owner": {
+      "type": "string",
+      "description": "The user whose desk this review was made for"
+    },
+    "desk": {
+      "type": "string",
+      "enum": [
+        "live"
+      ],
+      "default": "live",
+      "description": "Which desk the review was made on; the AI trader only ever trades the live dollar book"
+    },
+    "ran_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "reasoning": {
+      "type": "string",
+      "description": "The trader's journal entry for this review, in its own words: what it read, what it did and why, and what it is watching next"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "description": "Every order action taken in this review \u2014 opens, closes, stop moves \u2014 with the symbol, size, price and the venue's answer. An empty list means the trader looked and chose to do nothing"
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "The slice the trader was working with: max positions, budget, deployed, remaining"
+    },
+    "brief": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "The numbers the review was made from: open positions, records, the board's top rows, BTC's regime"
+    },
+    "model": {
+      "type": "string"
+    },
+    "model_error": {
+      "type": "string",
+      "description": "Why the written read is missing, when it is"
+    }
+  },
+  "required": [
+    "owner",
+    "ran_at"
+  ],
+  "rls": {
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}
