@@ -1,0 +1,5 @@
+horizon_bars,side,signal_events,nonoverlap_trades,gross_mean_pct,win_rate_pct,net_mean_68bps_pct,net_mean_130bps_pct,monthly_block_ci95_68bps_low,monthly_block_ci95_68bps_high
+6,long,487,453,0.120,47.2,-0.560,-1.180,-1.222,0.102
+6,short,566,530,-0.053,47.2,-0.733,-1.353,-1.251,-0.104
+24,long,487,335,0.714,45.1,0.034,-0.586,-1.635,1.973
+24,short,566,400,0.067,54.0,-0.613,-1.233,-2.503,1.422

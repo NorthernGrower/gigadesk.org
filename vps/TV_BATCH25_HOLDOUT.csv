@@ -1,0 +1,13 @@
+candidate,group,side,trades,gross_mean_pct,win_rate_pct,net_68bps_pct,net_130bps_pct,net68_month_bootstrap_ci_low_pct,net68_month_bootstrap_ci_high_pct
+fib_reaction,up_leg,long,440,-0.401,45.5,-1.081,-1.701,-1.529,-0.699
+fib_reaction,down_leg,short,379,0.171,49.3,-0.509,-1.129,-0.935,-0.149
+graded_structure,all,long,631,-0.122,49.9,-0.802,-1.422,-1.135,-0.486
+graded_structure,all,short,716,0.173,52.2,-0.507,-1.127,-0.809,-0.230
+graded_structure,BOS strong,long,181,-0.370,44.2,-1.050,-1.670,-1.474,-0.028
+graded_structure,BOS strong,short,205,0.080,51.7,-0.600,-1.220,-1.339,0.063
+graded_structure,BOS weak,long,119,-0.447,46.2,-1.127,-1.747,-1.903,-0.546
+graded_structure,BOS weak,short,184,0.342,54.9,-0.338,-0.958,-0.922,0.291
+graded_structure,CHoCH strong,long,203,0.179,55.2,-0.501,-1.121,-1.258,0.205
+graded_structure,CHoCH strong,short,174,0.251,55.2,-0.429,-1.049,-1.192,0.205
+graded_structure,CHoCH weak,long,136,0.141,54.4,-0.539,-1.159,-1.065,-0.084
+graded_structure,CHoCH weak,short,163,0.091,47.9,-0.589,-1.209,-1.213,0.067

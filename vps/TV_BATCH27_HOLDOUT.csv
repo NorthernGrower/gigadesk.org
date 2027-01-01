@@ -1,0 +1,13 @@
+side,depth,subset,n,react,break,time,react_pct_including_timeouts,react_pct_of_resolved,monthly_block_ci95_low_pct,monthly_block_ci95_high_pct
+long,all,all_visits,1165,467,612,86,40.086,43.281,36.410,43.661
+long,all,unresolved_only,989,393,510,86,39.737,43.522,35.521,43.794
+long,shallow,all_visits,672,342,278,52,50.893,55.161,45.176,55.453
+long,shallow,unresolved_only,625,295,278,52,47.200,51.483,41.757,52.006
+long,deep,all_visits,493,125,334,34,25.355,27.233,22.698,27.962
+long,deep,unresolved_only,364,98,232,34,26.923,29.697,22.656,31.671
+short,all,all_visits,1116,474,508,134,42.473,48.269,39.134,45.641
+short,all,unresolved_only,947,407,406,134,42.978,50.062,39.274,46.298
+short,shallow,all_visits,659,323,229,107,49.014,58.514,45.032,52.997
+short,shallow,unresolved_only,609,273,229,107,44.828,54.382,40.545,49.226
+short,deep,all_visits,457,151,279,27,33.042,35.116,27.670,37.967
+short,deep,unresolved_only,338,134,177,27,39.645,43.087,33.231,45.921
